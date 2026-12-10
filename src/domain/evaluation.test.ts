@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   missingQuestions,
+  overallScaleOf,
   pooledAnswerCounts,
   questionMean,
   QUESTIONS,
@@ -117,6 +118,13 @@ describe("missingQuestions", () => {
     expect(missingQuestions(rounds, 0.1)).toEqual([{ academicYear: 2026, question: "teaching", missing: 2, rounds: 2 }]);
   });
 
+  it("asks a question only of the years since the survey template that added it", () => {
+    const { relevance: _relevance, collaboration: _collaboration, ...oldTemplate } = allMeans;
+    const { relevance: _onlyRelevance, ...withoutRelevance } = allMeans;
+    const rounds = [round(2025, 10, oldTemplate), round(2026, 10, withoutRelevance), round(2026, 12, withoutRelevance)];
+    expect(missingQuestions(rounds, 0.1)).toEqual([{ academicYear: 2026, question: "relevance", missing: 2, rounds: 2 }]);
+  });
+
   it("finds every question in a year where no round matched any", () => {
     const missing = missingQuestions([round(2025, 10, allMeans), round(2026, 10, {})], 0.1);
     expect(missing.map((m) => m.question)).toEqual([...QUESTIONS]);
@@ -129,5 +137,13 @@ describe("missingQuestions", () => {
 
   it("ignores rounds nobody answered", () => {
     expect(missingQuestions([round(2026, 10, allMeans), round(2026, 0, {})], 0.1)).toEqual([]);
+  });
+});
+
+describe("overallScaleOf", () => {
+  it("names the scale the overall question had in every round, or null when the rounds mix templates", () => {
+    expect(overallScaleOf([round(2024, 10, {}), round(2025, 10, {})])).toBe("impression");
+    expect(overallScaleOf([round(2026, 10, {})])).toBe("agreement");
+    expect(overallScaleOf([round(2025, 10, {}), round(2026, 10, {})])).toBeNull();
   });
 });

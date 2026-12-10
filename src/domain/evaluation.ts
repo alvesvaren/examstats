@@ -14,6 +14,8 @@ export const OTHER_QUESTIONS = [
   "administration",
   "learningOutcomes",
   "prerequisites",
+  "relevance",
+  "collaboration",
   "workload",
 ] as const;
 /** Standard questions in Chalmers course surveys. All use the answer scale below. */
@@ -22,6 +24,11 @@ export type OtherQuestion = (typeof OTHER_QUESTIONS)[number];
 export const isOtherQuestion = (value: string): value is OtherQuestion => (OTHER_QUESTIONS as readonly string[]).includes(value);
 export const isQuestion = (value: string): value is Question => (QUESTIONS as readonly string[]).includes(value);
 export type Question = (typeof QUESTIONS)[number];
+
+/** The academic year Chalmers' current survey template started in. */
+const TEMPLATE_YEAR = 2026;
+/** The academic year a survey template first asked a question. Questions not listed have been asked since before 2021/22. */
+const FIRST_ASKED: Partial<Record<Question, number>> = { relevance: TEMPLATE_YEAR, collaboration: TEMPLATE_YEAR };
 
 export const ANSWER_SCALE = { min: 1, max: 5 } as const;
 const ANSWER_OPTIONS = ANSWER_SCALE.max - ANSWER_SCALE.min + 1;
@@ -131,9 +138,9 @@ export const compareRounds = (a: EvaluationRound, b: EvaluationRound) =>
   b.academicYear - a.academicYear || (b.periods ?? "").localeCompare(a.periods ?? "");
 
 /**
- * Standard questions missing from more than `maxShare` of the answered rounds of an academic year. Every answered
- * round has had every standard question, so a high share means the survey reworded a question and the crawl no
- * longer recognises it.
+ * Standard questions missing from more than `maxShare` of the answered rounds of an academic year that asked them.
+ * Every answered round has had every standard question of its year, so a high share means the survey reworded a
+ * question and the crawl no longer recognises it.
  */
 export function missingQuestions(rounds: readonly EvaluationRound[], maxShare: number) {
   const answered = Map.groupBy(
@@ -141,9 +148,18 @@ export function missingQuestions(rounds: readonly EvaluationRound[], maxShare: n
     (r) => r.academicYear,
   );
   return [...answered].flatMap(([academicYear, yearRounds]) =>
-    QUESTIONS.flatMap((question) => {
+    QUESTIONS.filter((question) => academicYear >= (FIRST_ASKED[question] ?? academicYear)).flatMap((question) => {
       const missing = yearRounds.filter((r) => r.means[question] === undefined).length;
       return missing > yearRounds.length * maxShare ? [{ academicYear, question, missing, rounds: yearRounds.length }] : [];
     }),
   );
+}
+
+/**
+ * What the ends of the overall question's scale meant in every one of `rounds`: from very poor to excellent, or, in the
+ * current template, from strongly disagree to strongly agree. Null when the rounds span both templates.
+ */
+export function overallScaleOf(rounds: readonly EvaluationRound[]): "impression" | "agreement" | null {
+  const scales = new Set(rounds.map((r) => (r.academicYear >= TEMPLATE_YEAR ? "agreement" : "impression")));
+  return scales.size === 1 ? [...scales][0]! : null;
 }
