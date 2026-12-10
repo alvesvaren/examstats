@@ -53,6 +53,50 @@ describe("parseReport", () => {
     });
   });
 
+  it("reads the standard questions of the survey template that Chalmers uses from 2026/2027", () => {
+    const html = [
+      `<h1 style="text-align: center;">DAT026 Mathematical modelling and problem solving lp1HT26</h1><hr /><hr /><p style="text-align: center;">Respondents: 161<br />Answer Count: 59<br />Answer Frequency: 36.65%<br /></p>`,
+      meanTable("In my view, the course worked well.", "4.54", "c1", "Mean"),
+      meanTable("I had sufficient prior knowledge to follow the course.", "4.49", "c2", "Mean"),
+      meanTable("The learning outcomes clearly described what I was expected to learn.", "4.53", "c3", "Mean"),
+      meanTable("The relevance of the course to my studies and/or my program is clear.", "4.69", "c4", "Mean"),
+      meanTable(
+        "The organization of the course into lectures, exercises, laboratories, simulations, etc. is appropriate for achieving the",
+        "4.70",
+        "c5",
+        "Mean",
+      ),
+      meanTable("The teaching worked well from a pedagogical perspective.", "4.74", "c6", "Mean"),
+      meanTable(
+        "The course literature (e.g., textbook, compendia, scientific articles, and online resources) supported for the learning",
+        "4.19",
+        "c7",
+        "Mean",
+      ),
+      meanTable("The course administration (ongoing information, course-PM, Canvas page, etc.) worked well.", "4.61", "c8", "Mean"),
+      meanTable(
+        "The assessment (including compulsory components, written examination, assignments, etc.) tested whether I had",
+        "4.63",
+        "c9",
+        "Mean",
+      ),
+      meanTable("How did you experience the workload in relation to the number of the course credits?", "3.30", "c10", "Mean"),
+      meanTable("The collaboration between students and teachers has worked well.", "4.60", "c11", "Mean"),
+    ].join("\n");
+
+    expect(parseReport(html).means).toEqual({
+      overall: 4.54,
+      prerequisites: 4.49,
+      learningOutcomes: 4.53,
+      structure: 4.7,
+      teaching: 4.74,
+      literature: 4.19,
+      administration: 4.61,
+      assessment: 4.63,
+      workload: 3.3,
+    });
+  });
+
   it("fails on a page without answer counts, such as the site's error page", () => {
     expect(() => parseReport("<title>Survey&amp;Report - Error</title>")).toThrow("no answer counts");
   });
@@ -81,6 +125,8 @@ describe("parseTitle", () => {
     ["TIF083 Experimentell fysik 1 - mätteknik 2024/2025 LP1-LP4", { code: "TIF083", academicYear: 2024, periods: "LP1-LP4" }],
     ["ACEX17 Kandidatarbete 2025/2026 LP3-LP4", { code: "ACEX17", academicYear: 2025, periods: "LP3-LP4" }],
     ["SSY010 Sommarkurs 2023/2024", { code: "SSY010", academicYear: 2023, periods: null }],
+    ["TEK830 Sustainable digitalization in practice lp1HT26", { code: "TEK830", academicYear: 2026, periods: "LP1" }],
+    ["DAT026 Mathematical modelling and problem solving lp4VT27", { code: "DAT026", academicYear: 2026, periods: "LP4" }],
   ])("reads %s", (title, expected) => {
     expect(parseTitle(title)).toEqual(expected);
   });
