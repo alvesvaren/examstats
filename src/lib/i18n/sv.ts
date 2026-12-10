@@ -127,8 +127,10 @@ export const sv: Messages = {
     answered: (answers, respondents) => `${f.count(answers)} av ${f.count(respondents)} svarade`,
     answers: (count) => counted(count, "svar", "svar"),
     tooFewAnswers: "För få svar",
-    veryPoor: "Mycket dåligt",
-    excellent: "Utmärkt",
+    scale: {
+      impression: { min: "Mycket dåligt", max: "Utmärkt" },
+      agreement: { min: "Instämmer inte alls", max: "Instämmer helt" },
+    },
     columns: { round: "Omgång", overall: "Helhet", answers: "Svar", minutes: "Protokoll" },
     allRounds: "Alla omgångar",
   },

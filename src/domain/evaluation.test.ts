@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   missingQuestions,
+  overallScaleOf,
   pooledAnswerCounts,
   questionMean,
   QUESTIONS,
@@ -136,5 +137,13 @@ describe("missingQuestions", () => {
 
   it("ignores rounds nobody answered", () => {
     expect(missingQuestions([round(2026, 10, allMeans), round(2026, 0, {})], 0.1)).toEqual([]);
+  });
+});
+
+describe("overallScaleOf", () => {
+  it("names the scale the overall question had in every round, or null when the rounds mix templates", () => {
+    expect(overallScaleOf([round(2024, 10, {}), round(2025, 10, {})])).toBe("impression");
+    expect(overallScaleOf([round(2026, 10, {})])).toBe("agreement");
+    expect(overallScaleOf([round(2025, 10, {}), round(2026, 10, {})])).toBeNull();
   });
 });

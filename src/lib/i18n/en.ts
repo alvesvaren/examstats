@@ -136,8 +136,10 @@ export const en = {
     answered: (answers: number, respondents: number) => `${f.count(answers)} of ${f.count(respondents)} answered`,
     answers: (count: number) => counted(count, "answer", "answers"),
     tooFewAnswers: "Too few answers",
-    veryPoor: "Very poor",
-    excellent: "Excellent",
+    scale: {
+      impression: { min: "Very poor", max: "Excellent" },
+      agreement: { min: "Strongly disagree", max: "Strongly agree" },
+    },
     columns: { round: "Round", overall: "Overall", answers: "Answers", minutes: "Minutes" },
     allRounds: "All rounds",
   },

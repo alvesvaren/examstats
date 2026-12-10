@@ -25,8 +25,10 @@ export const isOtherQuestion = (value: string): value is OtherQuestion => (OTHER
 export const isQuestion = (value: string): value is Question => (QUESTIONS as readonly string[]).includes(value);
 export type Question = (typeof QUESTIONS)[number];
 
+/** The academic year Chalmers' current survey template started in. */
+const TEMPLATE_YEAR = 2026;
 /** The academic year a survey template first asked a question. Questions not listed have been asked since before 2021/22. */
-const FIRST_ASKED: Partial<Record<Question, number>> = { relevance: 2026, collaboration: 2026 };
+const FIRST_ASKED: Partial<Record<Question, number>> = { relevance: TEMPLATE_YEAR, collaboration: TEMPLATE_YEAR };
 
 export const ANSWER_SCALE = { min: 1, max: 5 } as const;
 const ANSWER_OPTIONS = ANSWER_SCALE.max - ANSWER_SCALE.min + 1;
@@ -151,4 +153,13 @@ export function missingQuestions(rounds: readonly EvaluationRound[], maxShare: n
       return missing > yearRounds.length * maxShare ? [{ academicYear, question, missing, rounds: yearRounds.length }] : [];
     }),
   );
+}
+
+/**
+ * What the ends of the overall question's scale meant in every one of `rounds`: from very poor to excellent, or, in the
+ * current template, from strongly disagree to strongly agree. Null when the rounds span both templates.
+ */
+export function overallScaleOf(rounds: readonly EvaluationRound[]): "impression" | "agreement" | null {
+  const scales = new Set(rounds.map((r) => (r.academicYear >= TEMPLATE_YEAR ? "agreement" : "impression")));
+  return scales.size === 1 ? [...scales][0]! : null;
 }
