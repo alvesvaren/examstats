@@ -8,7 +8,7 @@ import { ANSWER_SCALE, QUESTIONS, type EvaluationRound, type Question } from "..
 
 /**
  * Question text in Swedish and English surveys, in the template used until 2025/2026 and in the one from 2026/2027.
- * Teachers' own questions, and the questions only the newer template asks, match none of these and are left out.
+ * Teachers' own questions match none of these and are left out.
  */
 const QUESTION_TEXT: Record<Question, RegExp> = {
   overall: /^(Vad är ditt sammanfattande intryck|What is your overall impression|In my view, the course worked well)/i,
@@ -20,6 +20,8 @@ const QUESTION_TEXT: Record<Question, RegExp> = {
   learningOutcomes: /^(Lärandemålen|The learning outcomes)/i,
   prerequisites: /^(Jag hade tillräckliga förkunskaper|I had (enough|sufficient) prior knowledge)/i,
   workload: /^(Kursens arbetsbelastning|The course workload|How did you experience the workload)/i,
+  relevance: /^The relevance of the course to my studies/i,
+  collaboration: /^The collaboration between students and teachers/i,
 };
 
 const DECIMALS = 100;

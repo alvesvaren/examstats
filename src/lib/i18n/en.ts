@@ -29,6 +29,8 @@ const QUESTIONS = {
   administration: { label: "Administration", short: "Admin" },
   learningOutcomes: { label: "Clear learning outcomes", short: "Outcomes" },
   prerequisites: { label: "Enough prior knowledge", short: "Prereqs" },
+  relevance: { label: "Clear relevance", short: "Relevance" },
+  collaboration: { label: "Collaboration with teachers", short: "Collaboration" },
   workload: { label: "Workload", short: "Workload" },
 } satisfies Record<Question, { label: string; short: string }>;
 

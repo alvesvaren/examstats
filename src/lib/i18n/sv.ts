@@ -24,6 +24,8 @@ const QUESTIONS = {
   administration: { label: "Administration", short: "Admin" },
   learningOutcomes: { label: "Tydliga lärandemål", short: "Lärandemål" },
   prerequisites: { label: "Tillräckliga förkunskaper", short: "Förkunskaper" },
+  relevance: { label: "Tydlig relevans", short: "Relevans" },
+  collaboration: { label: "Samarbete med lärarna", short: "Samarbete" },
   workload: { label: "Arbetsbelastning", short: "Belastning" },
 } satisfies Record<Question, { label: string; short: string }>;
 

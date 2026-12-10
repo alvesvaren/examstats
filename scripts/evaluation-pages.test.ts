@@ -94,6 +94,8 @@ describe("parseReport", () => {
       administration: 4.61,
       assessment: 4.63,
       workload: 3.3,
+      relevance: 4.69,
+      collaboration: 4.6,
     });
   });
 
