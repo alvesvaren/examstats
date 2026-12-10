@@ -15,6 +15,14 @@ describe("guideYear", () => {
     expect(guideYear(pages)).toBe("2027/2028");
   });
 
+  it("reads a title page that writes the second year in full, as version 2 of the 2027/2028 guide does", () => {
+    const title =
+      "Valav masterprogramför Chalmersstudenter\nBehörighetsguide:\nkurskrav,ackrediteringar,villkoradeackrediteringaroch förtur\n" +
+      "Dokumentetkompletterarfastställd\nAntagningsordningför grundutbildning,förutbildningsamt fort- och\n" +
+      "vidareutbildningvid Chalmerstekniskahögskolaför läsåret2027/2028\nversion2\nMed rättningar av version1";
+    expect(guideYear([title])).toBe("2027/2028");
+  });
+
   it("is null for the admission regulations, which the same page links to", () => {
     expect(guideYear(["Beslut av: Typ av styrdokument: Diarienummer\nVicerektor för utbildning Regler C 2026-0643"])).toBeNull();
   });
