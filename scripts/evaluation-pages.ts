@@ -6,17 +6,20 @@ import { PNG } from "pngjs";
 import { z } from "zod";
 import { ANSWER_SCALE, QUESTIONS, type EvaluationRound, type Question } from "../src/domain/evaluation.ts";
 
-/** Question text in Swedish and English surveys. Teachers' own questions match none of these and are left out. */
+/**
+ * Question text in Swedish and English surveys, in the template used until 2025/2026 and in the one from 2026/2027.
+ * Teachers' own questions, and the questions only the newer template asks, match none of these and are left out.
+ */
 const QUESTION_TEXT: Record<Question, RegExp> = {
-  overall: /^(Vad är ditt sammanfattande intryck|What is your overall impression)/i,
+  overall: /^(Vad är ditt sammanfattande intryck|What is your overall impression|In my view, the course worked well)/i,
   teaching: /^(Undervisningen fungerade|The teaching worked)/i,
-  structure: /^(Kursens struktur \(|The course structure \()/i,
+  structure: /^(Kursens struktur \(|The course structure \(|The organization of the course into)/i,
   literature: /^(Kurslitteraturen|The course literature)/i,
   assessment: /^(Examinationen|The assessment)/i,
   administration: /^(Kursadministrationen|The course administration)/i,
   learningOutcomes: /^(Lärandemålen|The learning outcomes)/i,
-  prerequisites: /^(Jag hade tillräckliga förkunskaper|I had enough prior knowledge)/i,
-  workload: /^(Kursens arbetsbelastning|The course workload)/i,
+  prerequisites: /^(Jag hade tillräckliga förkunskaper|I had (enough|sufficient) prior knowledge)/i,
+  workload: /^(Kursens arbetsbelastning|The course workload|How did you experience the workload)/i,
 };
 
 const DECIMALS = 100;
@@ -69,12 +72,23 @@ export function parseSurveyRows(html: string) {
 }
 
 const TITLE = /^([A-Z]{3}[A-Z\d]{3})\b.*?\b(\d{4})\/\d{4}(?:\s+(LP\d)(?:-(LP\d))?)?/;
+/** Titles from 2026/2027 name only the study period the round ends in, and its term, such as "lp1HT26" or "lp4VT27". */
+const TERM_TITLE = /^([A-Z]{3}[A-Z\d]{3})\b.*\blp(\d)(HT|VT)(\d{2})$/;
+const CENTURY = 2000;
 
 /**
  * "TIF083 Experimentell fysik 1 2024/2025 LP1-LP4" is course TIF083, academic year 2024, periods "LP1-LP4".
+ * "TEK830 Sustainable digitalization in practice lp1HT26" is course TEK830, academic year 2026, period "LP1".
  * Null for surveys that are not about one course round.
  */
 export function parseTitle(title: string): (Pick<EvaluationRound, "academicYear" | "periods"> & { code: string }) | null {
+  const term = title.trim().match(TERM_TITLE);
+  if (term) {
+    const [, code, period, season, year] = term;
+    // An autumn term starts an academic year. A spring term ends the one that started the year before.
+    const offset = season === "VT" ? -1 : 0;
+    return { code: code!, academicYear: CENTURY + Number(year) + offset, periods: `LP${period}` };
+  }
   const match = title.match(TITLE);
   if (!match) return null;
   const [, code, year, from, to = from] = match;
