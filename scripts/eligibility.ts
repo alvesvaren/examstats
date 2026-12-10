@@ -59,8 +59,9 @@ export function documentLinks(html: string, pageUrl: string): string[] {
 export function guideYear(pages: readonly string[]): string | null {
   // The title's font drops spaces between words.
   const title = (pages[0] ?? "").replace(/\s+/g, "");
-  const year = /^Valavmasterprogram.*Behörighetsguide.*läsåret(\d{2})(\d{2})\/(\d{2})/.exec(title);
-  return year ? `${year[1]}${year[2]}/${year[1]}${year[3]}` : null;
+  // The title writes the year as "2027/28" or "2027/2028". The first year alone names it.
+  const start = /^Valavmasterprogram.*Behörighetsguide.*läsåret(\d{4})\/\d{2}/.exec(title)?.[1];
+  return start ? `${start}/${Number(start) + 1}` : null;
 }
 
 const space = (text: string) => text.replace(/\s+/g, " ").trim();
