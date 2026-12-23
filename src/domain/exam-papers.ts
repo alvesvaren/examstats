@@ -40,10 +40,6 @@ const FULL_DATE_LENGTH = 10;
 /** The length of a date without its day, such as "2026-01". */
 const MONTH_LENGTH = 7;
 
-/** Papers of the same day, kind and variant are the same exam. A month or a year can have several exams, so there only the address tells. */
-const examKey = (paper: ExamPaper) =>
-  paper.date?.length === FULL_DATE_LENGTH ? `${paper.date} ${paper.kind} ${paper.variant ?? ""}` : linkOf(paper);
-
 const has = ({ paper, solution }: ExamPaper) => Number(paper !== null) + Number(solution !== null);
 
 const examSittings = (parts: readonly Part[]) => parts.filter(isExam).flatMap((part) => part.sittings);
@@ -54,11 +50,13 @@ const examSittings = (parts: readonly Part[]) => parts.filter(isExam).flatMap((p
  */
 function withDays(papers: readonly ExamPaper[], parts: readonly Part[]): ExamPaper[] {
   const sittings = new Set(examSittings(parts).map((sitting) => sitting.date));
-  const read = papers.map(({ otherDate, ...paper }) =>
-    paper.kind === "exam" && otherDate && !sittings.has(paper.date ?? "") && sittings.has(otherDate)
-      ? { ...paper, date: otherDate }
-      : paper,
-  );
+  const firstSitting = [...sittings].toSorted()[0] ?? "";
+  const read = papers.map(({ otherDate, ...paper }) => {
+    const isKnown = sittings.has(paper.date ?? "") || papers.some((other) => other.date === paper.date && !other.otherDate);
+    // The results do not go back to every exam, so they say nothing of a day before the first.
+    const isMoved = paper.kind === "exam" && otherDate && !isKnown && (paper.date ?? "") > firstSitting && sittings.has(otherDate);
+    return isMoved ? { ...paper, date: otherDate } : paper;
+  });
   const days = new Set([
     ...sittings,
     ...read.flatMap(({ date, kind }) => (kind === "exam" && date?.length === FULL_DATE_LENGTH ? [date] : [])),
@@ -72,11 +70,27 @@ function withDays(papers: readonly ExamPaper[], parts: readonly Part[]): ExamPap
 }
 
 /**
+ * Groups the papers of the same exam: those of the same day, kind and variant, and those of a month that every site has
+ * only one paper of. A year, or a month with several papers on a site, can have several exams, so there only the address tells.
+ */
+function byExam(papers: readonly ExamPaper[], parts: readonly Part[]): ExamPaper[][] {
+  const sittings = examSittings(parts);
+  return [...Map.groupBy(papers, ({ date, kind, variant = "" }) => `${date} ${kind} ${variant}`).values()].flatMap((same) => {
+    const { date } = same[0]!;
+    if (date?.length === FULL_DATE_LENGTH) return [same];
+    const hosts = new Set(same.map((paper) => new URL(linkOf(paper)).host));
+    const days = new Set(sittings.flatMap((sitting) => (date && sitting.date.startsWith(date) ? [sitting.date] : [])));
+    if (date?.length === MONTH_LENGTH && hosts.size === same.length && days.size <= 1) return [same];
+    return [...Map.groupBy(same, linkOf).values()];
+  });
+}
+
+/**
  * A course's papers, newest first and those without a date last, with one per exam. When sources share
  * an exam, the first one with both the paper and solutions wins. When none has both, each link comes from the first that has it.
  */
 export const papersOf = (papers: readonly ExamPaper[], parts: readonly Part[]): ExamPaper[] =>
-  [...Map.groupBy(withDays(papers, parts), examKey).values()]
+  byExam(withDays(papers, parts), parts)
     .map(
       (same) =>
         same.find((paper) => has(paper) === 2) ?? {

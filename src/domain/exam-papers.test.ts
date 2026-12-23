@@ -15,7 +15,7 @@ const part = (type: string, date: string, U: number): Part => ({ type, code: typ
 
 /** The dates of a paper called "270325" in a course with exams on `days`. */
 const datesWithExamsOn = (...days: string[]) => {
-  const parts = days.map((day) => part("Tentamen", day, 7));
+  const parts = ["2015-01-15", ...days].map((day) => part("Tentamen", day, 7));
   return papersOf([paper("2027-03-25", { otherDate: "2025-03-27" })], parts).map((p) => p.date);
 };
 
@@ -47,6 +47,22 @@ describe("papersOf", () => {
     expect(dates(parts)).toEqual(["2019-01-15"]);
     expect(dates([...parts, part("Tentamen", "2019-01-16", 7)])).toEqual(["2019-01"]);
     expect(papersOf([paper("2019-01"), paper("2019-01-15")], parts)).toHaveLength(1);
+  });
+
+  it("does not move a day from before the results, or that another paper has", () => {
+    const early = paper("2009-01-12", { otherDate: "2012-01-09" });
+    expect(papersOf([early], [part("Tentamen", "2012-01-09", 7)])[0]!.date).toBe("2009-01-12");
+    const parts = ["2020-01-15", "2023-08-21"].map((day) => part("Tentamen", day, 7));
+    const both = [paper("2021-08-23", { otherDate: "2023-08-21" }), paper("2021-08-23", { paper: "https://b.example/exam.pdf" })];
+    expect(papersOf(both, parts).map((p) => p.date)).toEqual(["2021-08-23"]);
+  });
+
+  it("takes the only papers that two sites have of a month for the same exam", () => {
+    const other = { paper: "https://b.example/exam.pdf" };
+    expect(papersOf([paper("2017-08"), paper("2017-08", other)], [])).toHaveLength(1);
+    const parts = ["2017-08-15", "2017-08-29"].map((day) => part("Tentamen", day, 7));
+    expect(papersOf([paper("2017-08"), paper("2017-08", other)], parts)).toHaveLength(2);
+    expect(papersOf([paper("2017"), paper("2017", other)], [])).toHaveLength(2);
   });
 
   it("keeps the exams of a morning and an afternoon apart", () => {

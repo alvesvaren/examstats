@@ -8,7 +8,7 @@ const both = { hasPaper: true, hasSolution: true };
 const file = (url: string, content: typeof paper): LinkedFile => ({ code: "ABC123", date: "2023-03-15", kind: "exam", url, ...content });
 const pair = (...files: LinkedFile[]) => pairFiles(files).map((p) => [p.paper, p.solution]);
 
-const read = (name: string): LinkedFile => ({ ...readFileName(name)!, code: "ABC123", url: name });
+const read = (name: string): LinkedFile => ({ ...readFileName([name])!, code: "ABC123", url: name });
 
 // "291024" can only be 2024-10-29 until 2029.
 beforeAll(() => vi.useFakeTimers({ now: new Date("2026-12-01") }));
@@ -16,7 +16,7 @@ afterAll(() => vi.useRealTimers());
 
 /** The dates that `names` of one file say. */
 const dates = (...names: string[]) => {
-  const { date, otherDate } = readFileName(...names)!;
+  const { date, otherDate } = readFileName(names)!;
   return [date, otherDate];
 };
 
@@ -61,6 +61,7 @@ describe("readFileName", () => {
     ["Tenta 2012-10.pdf", "2012-10", paper],
     ["MVE650_Statistik_och_sannolikhet___Tenta_1_2024-1.pdf", "2024", paper],
     ["tenta_MMGF20_juni_2026.pdf", "2026-06", paper],
+    ["210817_beräkning_svar.pdf", "2021-08-17", solution],
     ["exam04Apri23.pdf", "2023-04-04", paper],
     ["exam10Jan23.pdf", "2023-01-10", paper],
     ["Tenta 1 mars 2023.pdf", "2023-03-01", paper],
@@ -91,11 +92,11 @@ describe("readFileName", () => {
     ["Tentamen geoteknik grundkurs BOM355 20201026_med lösningsförslag.pdf", "2020-10-26", both],
     ["BOM320 och BOM365 tenta del BA 2022-01-10 med EXEMPEL PÅ LÖSNING.pdf", "2022-01-10", both],
   ])("reads %s", (name, date, content) => {
-    expect(readFileName(name)).toMatchObject({ date, kind: "exam", ...content });
+    expect(readFileName([name])).toMatchObject({ date, kind: "exam", ...content });
   });
 
   it("reads a quiz", () => {
-    expect(readFileName("Dugga 280921_sol.pdf")).toMatchObject({ date: "2021-09-28", kind: "quiz", ...solution });
+    expect(readFileName(["Dugga 280921_sol.pdf"])).toMatchObject({ date: "2021-09-28", kind: "quiz", ...solution });
   });
 
   it("reads the date from each name of a file, and lets one settle the other", () => {
@@ -107,8 +108,17 @@ describe("readFileName", () => {
     expect(dates("20071022-tenta.pdf")).toEqual(["2007-10-22", undefined]);
   });
 
+  it("takes a date beside the names for what they lack, and not for a sign of an exam", () => {
+    expect(readFileName(["Tenta 2018 - November.pdf"], "2018-11-01")!.date).toBe("2018-11-01");
+    expect(readFileName(["tenta_201011.pdf"], "2011-10")!.date).toBe("2011-10-20");
+    expect(readFileName(["Tenta 2023-01-12.pdf"], "2022-08-20")!.date).toBe("2023-01-12");
+    expect(readFileName(["tes"], "2023-04-26")!.date).toBe("2023-04-26");
+    expect(readFileName(["repetition.pdf"], "2026-10-29")).toBeNull();
+    expect(readFileName(["tes"])).toBeNull();
+  });
+
   it("reads letters that macOS splits from their accents", () => {
-    expect(readFileName("230315_Lösning.pdf".normalize("NFD"))).toMatchObject(solution);
+    expect(readFileName(["230315_Lösning.pdf".normalize("NFD")])).toMatchObject(solution);
   });
 
   it.each([
@@ -138,7 +148,7 @@ describe("readFileName", () => {
     "BOM205-formelsamling.pdf",
     "Teorifrågor SAT.apkg",
   ])("does not take %s for an exam", (name) => {
-    expect(readFileName(name)).toBeNull();
+    expect(readFileName([name])).toBeNull();
   });
 });
 
@@ -171,7 +181,34 @@ describe("examFilesIn", () => {
   });
 });
 
+/** The dates of the files in one folder. */
+const datesInFolder = (...names: string[]) =>
+  examFilesIn(
+    names.map((name) => ({ name, url: name })),
+    ["KAA095"],
+  ).map(({ date, otherDate }) => [date, otherDate]);
+
+describe("dates of six digits in a folder", () => {
+  it("have the year first when the other names of the folder do", () => {
+    expect(datesInFolder("090112_tes.pdf", "090527_tes.pdf")[0]).toEqual(["2009-01-12", undefined]);
+    expect(datesInFolder("tenta 090112.pdf", "tenta 270509.pdf")[0]).toEqual(["2009-01-12", "2012-01-09"]);
+    expect(datesInFolder("090112_tes.pdf")).toEqual([["2009-01-12", "2012-01-09"]]);
+  });
+});
+
 describe("pairFiles", () => {
+  it("shares solutions without a variant between the exams of the day", () => {
+    const files = [
+      { ...file("johanneberg", paper), variant: "Johanneberg" },
+      { ...file("lindholmen", paper), variant: "Lindholmen" },
+      file("solution", solution),
+    ];
+    expect(pair(...files)).toEqual([
+      ["johanneberg", "solution"],
+      ["lindholmen", "solution"],
+    ]);
+  });
+
   it("puts the solutions with their exam, and uses a file with both only for what no other file has", () => {
     expect(pair(file("tes", paper), file("losning", solution))).toEqual([["tes", "losning"]]);
     expect(pair(file("both", both))).toEqual([["both", "both"]]);
@@ -233,7 +270,7 @@ describe("pairFiles", () => {
     const names = ["tenta1-VT21.pdf", "tenta1-VT21-sol.pdf", "sol-tenta2-VT21.pdf"];
     const numbered = ["TMA976_2020_Tenta3.pdf", "LösningsförslagTMA976_2020-2021_Tenta3.pdf"];
     expect(pair(...numbered.map(read))).toEqual([numbered]);
-    const files = names.map((name) => ({ ...readFileName(name.replace("VT21", "2021"))!, code: "TMA373", url: name }));
+    const files = names.map((name) => ({ ...readFileName([name.replace("VT21", "2021")])!, code: "TMA373", url: name }));
     expect(pair(...files)).toEqual([
       ["tenta1-VT21.pdf", "tenta1-VT21-sol.pdf"],
       [null, "sol-tenta2-VT21.pdf"],

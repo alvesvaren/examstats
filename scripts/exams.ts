@@ -9,11 +9,12 @@ import { z } from "zod";
 import { examPapersFileSchema, type SourcedPaper } from "../src/domain/exam-papers.ts";
 import { canvas, guCanvas } from "./exam-sources/canvas.ts";
 import { chalmerstenta } from "./exam-sources/chalmerstenta.ts";
+import { coursePages } from "./exam-sources/course-pages.ts";
 import { eSection } from "./exam-sources/dropbox.ts";
 import { ftek } from "./exam-sources/ftek.ts";
-import { g3dflow } from "./exam-sources/g3dflow.ts";
 import {
   advancedPython,
+  appliedMachineLearning,
   dataStructures,
   dslsOfMath,
   functionalProgramming,
@@ -40,12 +41,13 @@ const SOURCES: readonly ExamSource[] = [
   functionalProgramming,
   programmingLanguages,
   vectorFields,
-  g3dflow,
+  coursePages,
   canvas,
   guCanvas,
   chalmerstenta,
   ftek,
   skip,
+  appliedMachineLearning,
   indomet,
   kSection,
   vSection,

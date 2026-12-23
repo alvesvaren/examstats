@@ -39,7 +39,7 @@ async function entriesOf(path: string): Promise<Entry[]> {
 async function readFolder(path: readonly string[], onLeftOut: OnLeftOut): Promise<LinkedFile[]> {
   const pathTo = (...names: string[]) => [...path, ...names].map((name) => `/${name}`).join("");
   const entries = await entriesOf(pathTo());
-  const exams = entries.filter((entry) => entry[".tag"] === "file" && readFileName(entry.name));
+  const exams = entries.filter((entry) => entry[".tag"] === "file" && readFileName([entry.name]));
   // A listing has no addresses, so each exam takes a request of its own.
   const files = await readMost(exams, CONCURRENCY, onLeftOut, async ({ name }) => ({
     name,

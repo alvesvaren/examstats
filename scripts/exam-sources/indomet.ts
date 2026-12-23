@@ -23,7 +23,7 @@ export const coursePagesOf = (sitemap: string) => [...new Set([...sitemap.matchA
 export function examFilesOf(html: string, pageUrl: string): LinkedFile[] {
   const files = [...html.matchAll(PDF)].flatMap(([, href = ""]) => {
     const { href: url } = new URL(href, BASE_URL);
-    const file = readFileName(url.split("/").at(-1) ?? "");
+    const file = readFileName([url.split("/").at(-1) ?? ""]);
     return file ? [{ ...file, url }] : [];
   });
   return files.flatMap((file) => {

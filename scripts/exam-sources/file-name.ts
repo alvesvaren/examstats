@@ -101,7 +101,7 @@ const COURSE_CODE = /(?<![a-zåäö])([a-z]{3})[ -]?(\d{3})(?=(?:\d{6}|\d{8})?(?
 const YEARS = /(20\d\d)[-–](20\d\d)(?!\d)/g;
 /** Practice material, and files with only a part of an exam. Courses are about modelling, statistics and project management. */
 const NOT_AN_EXAM =
-  /exemp(?!el på l)|prov(tenta|dugga)|mock(?![a-z])|exercise|example|övn|ovn|demo(?!gra|kra)|fiktiv|model(?!ing|ling|ler)|tr[äa]ning|practice|formel|formula|blankett|(?<![a-z])cover|kriteri|(exam|tenta(men)?)[-_ ]*info|instruktion|teorilista|summary|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t(?![-_ ]?(led|manag|ekonom|plan|styr|org))|labb?(?![a-z])|workshop|examens|instudering|fig(?![a-z])|figur|topics|sample|samling|presentation|protokoll|typtent|resultat|results|(tenta(mens?)?|exam)[-_ ]*statisti|statisti(k|cs)[-_ ]*(för|for|från|of|over)|granskning|genomgång|anteckn|kandidat|expectation|räkning|examinat|student|(?<![a-z])ss?\d\d(?!\d)|fel facit/;
+  /exemp(?!el på l)|prov(tenta|dugga)|mock(?![a-z])|exercise|example|övn|ovn|demo(?!gra|kra)|fiktiv|model(?!ing|ling|ler)|tr[äa]ning|practice|formel|formula|blankett|(?<![a-z])cover|kriteri|(exam|tenta(men)?)[-_ ]*info|instruktion|teorilista|summary|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t(?![-_ ]?(led|manag|ekonom|plan|styr|org))|labb?(?![a-z])|workshop|examens|instudering|fig(?![a-z])|figur|topics|sample|samling|presentation|protokoll|typtent|resultat|results|(tenta(mens?)?|exam)[-_ ]*statisti|statisti(k|cs)[-_ ]*(för|for|från|of|over)|granskning|genomgång|anteckn|kandidat|expectation|(?<!be)räkning|examinat|student|(?<![a-z])ss?\d\d(?!\d)|fel facit/;
 /** The solutions or formulas that a file says it lacks or comes with, which are no reason to take it for something else. */
 const ASIDE = /(without|utan|no)[-_ ]*(lös|los|l_s|svar|facit|sol|ans)[a-zåäö]*|(med|with|and|och|inkl)[-_ ]*form(el|ul)[-_ ]?[a-zåäö]*/g;
 const SOLUTION =
@@ -131,6 +131,15 @@ const variantName = (text: string) => (text.length <= 2 ? text.toUpperCase() : `
 /** A folder of notes or exercises, where a file named by its date is no exam. */
 const NOTES = /anteckning|föreläsning|övning|sammanfattning|lecture|exercise|labb/i;
 
+/** Whether most of the names in `folder` that can only mean one day have their six digits with the year first. */
+function isYearFirst(folder: readonly { name: string; file: ExamFile | null }[]): boolean {
+  const orders = folder.flatMap(({ name, file }) => {
+    const [, first, month, last] = SIX_DIGITS.exec(name) ?? [];
+    return file && !file.otherDate && first !== last ? [file.date === `20${first}-${month}-${last}`] : [];
+  });
+  return orders.filter(Boolean).length * 2 > orders.length;
+}
+
 /**
  * The exams among `files` in the folder at `path` of an archive with a folder per course. A file counts for the courses
  * in its own name and in the nearest folder that names one.
@@ -138,10 +147,16 @@ const NOTES = /anteckning|föreläsning|övning|sammanfattning|lecture|exercise|
 export function examFilesIn(files: readonly { name: string; url: string }[], path: readonly string[]): LinkedFile[] {
   const kindOfFolder = path.findLast((folder) => NOTES.test(folder) || mentionsExams(folder)) ?? "";
   const folderCodes = path.map(courseCodesIn).findLast((codes) => codes.length > 0) ?? [];
-  return files.flatMap(({ name, url }) => {
-    const file = readFileName(name);
+  const read = files.map(({ name, url }) => ({ name, url, file: readFileName([name]) }));
+  const hasYearFirst = isYearFirst(read);
+  return read.flatMap(({ name, url, file }) => {
     if (!file || (NOTES.test(kindOfFolder) && !mentionsExams(name))) return [];
-    return [...new Set([...folderCodes, ...courseCodesIn(name)])].map((code) => ({ ...file, code, url }));
+    return [...new Set([...folderCodes, ...courseCodesIn(name)])].map((code) => ({
+      ...file,
+      ...(hasYearFirst && { otherDate: undefined }),
+      code,
+      url,
+    }));
   });
 }
 
@@ -189,6 +204,14 @@ function dateOf(names: readonly string[]): Pick<ExamFile, "otherDate"> & { date?
   return { date, ...(date && readings.includes(date) && otherDate && { otherDate }) };
 }
 
+type ReadDate = ReturnType<typeof dateOf>;
+
+/** "Tenta 2018 - November.pdf" can stand beside its day, and "tenta_201011.pdf" beside its month. */
+function withDateBeside(own: ReadDate, beside: string): ReadDate {
+  if (beside.startsWith(own.date ?? "")) return { date: beside || undefined };
+  return beside.length > YEAR_LENGTH && own.otherDate?.startsWith(beside) ? { date: own.otherDate } : own;
+}
+
 /** The date in `text`, unless it has several and so does not say which one counts. */
 export function onlyDateIn(text: string): string | undefined {
   const years = text.match(/(?<!\d)(20\d\d|\d{6}|\d{8})(?!\d)/g) ?? [];
@@ -221,15 +244,17 @@ const plainName = (fileName: string) =>
 
 /**
  * What the names of a file say of an exam, such as its own name and the text of a link to it. Null when they have no
- * date, or name something other than an exam.
+ * date, or name something other than an exam. A date beside the names, as in "2023-04-26: exam, solutions", fills in
+ * what they lack, but does not make a file an exam.
  */
-export function readFileName(...fileNames: string[]): ExamFile | null {
+export function readFileName(fileNames: readonly string[], dateBeside = ""): ExamFile | null {
   const names = fileNames.map(plainName);
   const name = names.join(" ");
   // "june_solns_2022" has a word inside its date.
   const withoutWords = names.map((part) => part.replaceAll(SOLUTION, "").replaceAll(/[-_ ]+/g, " "));
   const read = dateOf(names);
-  const { date, otherDate } = read.date && read.date.length > YEAR_LENGTH ? read : dateOf(withoutWords);
+  const own = read.date && read.date.length > YEAR_LENGTH ? read : dateOf(withoutWords);
+  const { date, otherDate } = withDateBeside(own, dateBeside);
   const isOther = fileNames.some((part) => HIDDEN.test(part)) || names.some((part) => OTHER_EXTENSION.test(part));
   // A span of several years is a collection.
   if (!date || isOther || NOT_AN_EXAM.test(name) || name.search(YEARS) >= 0) return null;
@@ -278,13 +303,15 @@ export const pairFiles = (files: readonly LinkedFile[]): Omit<SourcedPaper, "sou
     // Solutions in several parts can belong to one exam, so the papers decide when there are any.
     const papers = sameDate.filter(({ hasPaper }) => hasPaper);
     const hasVariants = new Set((papers.length > 0 ? papers : sameDate).flatMap(({ variant }) => variant ?? [])).size > 1;
-    const exams = [...Map.groupBy(sameDate, ({ label, variant }) => (isYear ? label : hasVariants && variant)).values()];
+    // Solutions without a variant are of every exam that has none of its own.
+    const shared = hasVariants && !isYear && papers.length > 0 ? sameDate.filter(({ variant, hasPaper }) => !variant && !hasPaper) : [];
+    const own = sameDate.filter((file) => !shared.includes(file));
+    const exams = [...Map.groupBy(own, ({ label, variant }) => (isYear ? label : hasVariants && variant)).values()];
     return exams.map((same) => {
       const { code, date, otherDate, kind, variant } = same[0]!;
       const urlOf = (hasPaper: boolean, hasSolution: boolean) =>
         same.find((file) => file.hasPaper === hasPaper && file.hasSolution === hasSolution)?.url;
       const both = urlOf(true, true);
-      const solution = urlOf(false, true);
       return {
         code,
         date,
@@ -292,7 +319,7 @@ export const pairFiles = (files: readonly LinkedFile[]): Omit<SourcedPaper, "sou
         kind,
         ...(hasVariants && variant && { variant }),
         paper: urlOf(true, false) ?? both ?? null,
-        solution: solution ?? both ?? null,
+        solution: urlOf(false, true) ?? both ?? shared[0]?.url ?? null,
       };
     });
   });

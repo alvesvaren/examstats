@@ -86,10 +86,11 @@ describe("examFilesOf", () => {
     expect(read(["Länk", "pdf-fil"], "", "Övningstenta 27 april 2024 med lösningar")).toEqual([]);
   });
 
-  it("takes a file named by its date for an exam only when its place or a course code in the name says so", () => {
+  it("takes a file named by its date for an exam only when its place or name says so", () => {
     expect(read(["240405.pdf"], "Föreläsningar")).toEqual([]);
     expect(read(["240405.pdf"], "Gamla tentor")).toHaveLength(2);
-    expect(read(["tda357_240405_svar.pdf"], "Filer")).toHaveLength(2);
+    expect(read(["TMA285_MMA711_230117.pdf"], "Itô's integral")).toEqual([]);
+    expect(read(["tda357_240405_tes.pdf"], "Filer")).toHaveLength(2);
     expect(read(["Lösningar 240405.pdf"], "Räkneövningar")).toEqual([]);
   });
 });

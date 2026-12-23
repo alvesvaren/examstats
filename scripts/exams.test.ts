@@ -3,10 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { SourcedPaper } from "../src/domain/exam-papers.ts";
 import { courseCodesOf, papersOfPage } from "./exam-sources/chalmerstenta.ts";
 import * as ftek from "./exam-sources/ftek.ts";
-import * as g3dflow from "./exam-sources/g3dflow.ts";
+import * as coursePages from "./exam-sources/course-pages.ts";
 import {
   readAdvancedPythonPath,
   readAfpPath,
+  readAppliedMlPath,
   readDataStructuresPath,
   readDslPath,
   readPltPath,
@@ -237,6 +238,11 @@ describe("archives of one course", () => {
   });
 
   it("takes the course from the file name", () => {
+    const folder = "DAT341_Applied_machine_learning/Exam";
+    expect(readAll(readAppliedMlPath, `${folder}/DIT867_DAT341_2023_mar.pdf`, `${folder}/DAT341_Take-home exam.pdf`)).toEqual([
+      ["DIT867", "2023-03", false],
+      ["DAT341", "2023-03", false],
+    ]);
     expect(readAll(readVectorFieldsPath, "doc/static/2019/pub/download/tentamina/ffm232-150817_losn.pdf")).toEqual([
       ["FFM232", "2015-08-17", true],
     ]);
@@ -274,10 +280,10 @@ describe("quizzes at indomet.github.io", () => {
   });
 });
 
-describe("courses.g3dflow.com", () => {
+describe("teachers' course pages", () => {
   it("reads the linked exams, and not the ones the teacher has commented out", () => {
     const html = `<a href="pre2020/2019-10-31.pdf">Exam 2019</a><!--<a href="2020-08-17.pdf">x</a>--><a href="2025-10-31.pdf">x</a>`;
-    const papers = g3dflow.papersOfPage(html, { code: "MTF053", page: "https://courses.g3dflow.com/fluidmech/exams/" });
+    const papers = coursePages.papersOfPage(html, { codes: ["MTF053"], page: "https://courses.g3dflow.com/fluidmech/exams/" });
     expect(papers.map((p) => p.paper)).toEqual([
       "https://courses.g3dflow.com/fluidmech/exams/pre2020/2019-10-31.pdf",
       "https://courses.g3dflow.com/fluidmech/exams/2025-10-31.pdf",

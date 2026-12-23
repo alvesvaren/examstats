@@ -91,7 +91,7 @@ export const readPythonPath: ReadPath = (path) => {
     hasSolution,
   }));
   const name = PYTHON_PATH.exec(path)?.[1] ?? "";
-  const file = readFileName(name);
+  const file = readFileName([name]);
   if (!file) return inFolder;
   const codes = courseCodesIn(name);
   return (codes.length > 0 ? codes : ["DAT455"]).map((code) => ({ ...file, code }));
@@ -152,7 +152,16 @@ export const readVectorFieldsPath: ReadPath = (path) => {
     const hasSolution = name.includes("losn");
     return [{ code: "FFM234", date: knownDate(`20${year}`, month), kind: "exam", hasPaper: !hasSolution, hasSolution }];
   }
-  const file = readFileName(name);
+  const file = readFileName([name]);
+  return file ? courseCodesIn(name).map((code) => ({ ...file, code })) : [];
+};
+
+const APPLIED_ML_PATH = /^DAT341_Applied_machine_learning\/Exam\/((?:DIT\d+_)?DAT34\d_[^/]+\.pdf)$/;
+
+/** "DAT341_Applied_machine_learning/Exam/DIT867_DAT341_2023_mar.pdf". The files without a code or a date are something else. */
+export const readAppliedMlPath: ReadPath = (path) => {
+  const name = APPLIED_ML_PATH.exec(path)?.[1] ?? "";
+  const file = readFileName([name]);
   return file ? courseCodesIn(name).map((code) => ({ ...file, code })) : [];
 };
 
@@ -170,3 +179,5 @@ export const dslsOfMath = githubSource("dsls-of-math", "DSLsofMath/DSLsofMath", 
 export const functionalProgramming = githubSource("functional-programming", "teach-afp/www", readAfpPath);
 export const programmingLanguages = githubSource("programming-languages", "teach-plt/www", readPltPath);
 export const vectorFields = githubSource("vector-fields", "physics-chalmers/ffm234", readVectorFieldsPath);
+/** The notes of a student, with the exams in applied machine learning. */
+export const appliedMachineLearning = githubSource("applied-machine-learning", "tianshuoxiao/Chalmers", readAppliedMlPath);

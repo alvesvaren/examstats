@@ -142,34 +142,29 @@ export function itemsOfModules(html: string, courseUrl: string): ModuleItems {
   return items;
 }
 
-/** What Canvas and teachers call a link whose line says what it is, as in "Tenta 2 juni 2023 med lösningar: pdf-fil". */
-const SAYS_NOTHING = /^(länk|link|pdf|pdf-fil|fil|file|bilaga|här|here)?[.:]?$/i;
-
-/** A name such as "mve335_240821_svar.pdf", which only exams have. */
-const BARE_NAME = /^([a-z]{3}\d{3}[-_ ]?)+\d{6,8}([-_ ]?(svar|l[öo]sn\w*|sol\w*|facit))?\.pdf$/i;
+/**
+ * What Canvas and teachers call a link whose line says what it is, as in "Tenta 2 juni 2023 med lösningar: pdf-fil", and
+ * the name that a scanner gives a file, with the date of the scan.
+ */
+const SAYS_NOTHING =
+  /^(länk|link|pdf|pdf-file?|file?|bilaga|här|here|förhandsgranska dokumentet|preview the document|(skanna|scan)[ _-].*)?[.:]?$/i;
 
 /** The exam files among `links`, for every course code that the course goes by or that a file's name mentions. */
 export const examFilesOf = (links: readonly FileLink[], course: Pick<Course, "course_code" | "name">): LinkedFile[] =>
   links.flatMap(({ url, names: given, context, line }) => {
     const telling = given.filter((name) => !SAYS_NOTHING.test(name));
-    const names = telling.length > 0 ? telling : [line];
-    const unique = [...new Set(names)];
-    const [name = ""] = unique;
-    if (!isDocument(name)) return [];
-    const dateOfLine = onlyDateIn(line);
-    // "Lösning" on a link and "MVE013_231023.pdf" on its file say more together than apart, and "2023-04-26: exam,
-    // solutions" has its date before the links.
-    const file = readFileName(...unique) ?? readFileName(...unique, dateOfLine ?? "");
+    // Canvas cuts long link texts short, so one that only starts the file's name says nothing more.
+    const names = [...new Set(telling.length > 0 ? telling : [line])].filter(
+      (name, _, all) => !all.some((other) => other !== name && other.startsWith(name)),
+    );
+    if (!isDocument(names[0] ?? "")) return [];
+    // "Lösning" on a link and "MVE013_231023.pdf" on its file say more together than apart.
+    const file = readFileName(names, onlyDateIn(line));
     // A link such as "Series solutions" on a line with a year is seldom of an exam.
     const isVague = file?.date.length === YEAR_LENGTH && !mentionsExams([...names, line].join(" "));
-    if (!file || isVague || !(BARE_NAME.test(name) || mentionsExams([...names, context].join(" ")))) return [];
-    // "Tenta 2018 - November.pdf" can stand on a line with its day, and "tenta_201011.pdf" on one with its month.
-    const { date, otherDate } = file;
-    const dated = { ...file };
-    if (dateOfLine?.startsWith(date)) dated.date = dateOfLine;
-    else if (otherDate && dateOfLine && dateOfLine.length > YEAR_LENGTH && otherDate.startsWith(dateOfLine)) dated.date = otherDate;
+    if (!file || isVague || !mentionsExams([...names, context].join(" "))) return [];
     const codes = courseCodesIn([course.course_code, course.name, ...names].join(" "));
-    return codes.map((code) => ({ ...dated, code, url }));
+    return codes.map((code) => ({ ...file, code, url }));
   });
 
 /** The text at `url`, or null when Canvas keeps it from visitors or no longer has it. */
