@@ -32,16 +32,29 @@ const LOGIN_PAGE = /^https:\/\/[^/]*\blogin\.|\/login(\/|\?|$)/;
 /** Whether a file opens for anyone, only for those who sign in, or not at all. */
 export type Access = "open" | "login" | "gone";
 
-/** Who can open `url`. Only an answer that says no counts, not a site that is down for a moment. */
+/** How long to wait before the next attempt, much longer when the site is busy. */
+const waitAfter = (attempt: number, status: number) => attempt * (BUSY_STATUSES.includes(status) ? BUSY_WAIT_MS : 1000);
+
+/**
+ * Who can open `url`. Only an answer that says no counts, so a site that does not answer for a moment is asked again, and a
+ * file whose site stays silent passes as open.
+ */
 export async function accessTo(url: string): Promise<Access> {
   const isDropbox = DROPBOX_FILE.test(url);
-  try {
-    const response = await fetch(isDropbox ? downloadOf(url) : url, { method: "HEAD", signal: AbortSignal.timeout(TIMEOUT_MS) });
-    if (isDropbox && response.ok && response.headers.get("content-type")?.startsWith("text/html")) return "gone";
-    if (LOGIN_PAGE.test(response.url)) return "login";
-    return FINAL_STATUSES.includes(statusOf(response)) ? "gone" : "open";
-  } catch {
-    return "open";
+  for (let attempt = 1; ; attempt++) {
+    let status = 0;
+    try {
+      const response = await fetch(isDropbox ? downloadOf(url) : url, { method: "HEAD", signal: AbortSignal.timeout(TIMEOUT_MS) });
+      if (isDropbox && response.ok && response.headers.get("content-type")?.startsWith("text/html")) return "gone";
+      if (LOGIN_PAGE.test(response.url)) return "login";
+      if (response.ok) return "open";
+      status = statusOf(response);
+      if (FINAL_STATUSES.includes(status)) return "gone";
+    } catch {
+      // A timeout or a lost connection says nothing of the file.
+    }
+    if (attempt >= RETRIES) return "open";
+    await sleep(waitAfter(attempt, status));
   }
 }
 
@@ -75,7 +88,7 @@ export async function fetchText(url: string, init: Omit<RequestInit, "signal"> =
         const reason = error instanceof Error ? error.message : String(error);
         throw new Error(`${init.method ?? "GET"} ${url} failed: ${reason}`, { cause: error });
       }
-      await sleep(attempt * (BUSY_STATUSES.includes(status) ? BUSY_WAIT_MS : 1000));
+      await sleep(waitAfter(attempt, status));
     }
   }
 }

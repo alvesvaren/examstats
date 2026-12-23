@@ -35,6 +35,9 @@ const DAYS_ON_COVERS: Readonly<Record<string, string>> = {
   "/courses/38982/files/4807688": "2026-06-01",
   "/courses/36868/files/4874395": "2026-08-20",
   "/courses/22309/files/2849549": "2023-08-21",
+  "/courses/36868/files/4523743": "2026-01-16",
+  "/courses/36868/files/4858566": "2026-04-09",
+  "/courses/7576/files/335338": "2020-01-08",
 };
 
 const addressOf = ({ paper, solution }: Paper) => paper ?? solution ?? "";

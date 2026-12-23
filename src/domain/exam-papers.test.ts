@@ -41,6 +41,12 @@ describe("papersByCourse", () => {
     expect(datesOf([paper("2020-01")])).toEqual(["2020-01-08"]);
   });
 
+  it("keeps only the month when it has two shared exams", () => {
+    const two = [...shared, { date: "2020-01-20", codes: ["AAA111", "BBB222"] }];
+    const papers = [{ ...paper("2020-01"), code: "AAA111", source: "a" }];
+    expect(papersByCourse(papers, two).get("AAA111")?.[0]?.date).toBe("2020-01");
+  });
+
   it("drops the course's own link to a shared exam when that knows less of the date", () => {
     expect(datesOf([paper("2020-01-08"), paper("2020")])).toEqual(["2020-01-08"]);
   });

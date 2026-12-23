@@ -52,14 +52,18 @@ export type SharedExamsFile = z.infer<typeof sharedExamsFileSchema>;
 
 /**
  * The papers by course code, where a shared exam that any of its courses has comes after what each course has of its own.
- * A shared exam also gives its day to a paper with only its month.
+ * A shared exam also gives its day to a paper with only its month, when that month has no other shared exam.
  */
 export function papersByCourse(sourced: readonly SourcedPaper[], shared: SharedExamsFile["exams"]): Map<string, SourcedPaper[]> {
-  const days = new Map(shared.flatMap(({ date, codes }) => codes.map((code) => [`${code} ${date.slice(0, MONTH_LENGTH)}`, date])));
-  const papers = sourced.map((paper) => ({
-    ...paper,
-    date: (paper.kind === "exam" ? days.get(`${paper.code} ${paper.date}`) : undefined) ?? paper.date,
-  }));
+  const days = Map.groupBy(
+    shared.flatMap(({ date, codes }) => codes.map((code) => ({ month: `${code} ${date.slice(0, MONTH_LENGTH)}`, date }))),
+    ({ month }) => month,
+  );
+  const dayOf = ({ code, date, kind }: SourcedPaper) => {
+    const [only, ...others] = days.get(`${code} ${date}`) ?? [];
+    return kind === "exam" && others.length === 0 ? only?.date : undefined;
+  };
+  const papers = sourced.map((paper) => ({ ...paper, date: dayOf(paper) ?? paper.date }));
   const byCode = Map.groupBy(papers, ({ code }) => code);
   const borrowed = shared.flatMap(({ date, codes }) => {
     const ofDay = codes.flatMap((code) => (byCode.get(code) ?? []).filter((paper) => paper.date === date && paper.kind === "exam"));

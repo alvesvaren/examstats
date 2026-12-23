@@ -6,6 +6,7 @@ const answer = (url: string, status = 200, type = "application/pdf") => {
   const response = Object.defineProperty(new Response(null, { status, headers: { "content-type": type } }), "url", { value: url });
   vi.stubGlobal("fetch", () => Promise.resolve(response));
 };
+vi.mock("node:timers/promises", () => ({ setTimeout: () => Promise.resolve() }));
 afterEach(() => vi.unstubAllGlobals());
 
 const FILE = "https://canvas.chalmers.se/courses/22398/files/2591629";
@@ -20,6 +21,15 @@ describe("accessTo", () => {
   ])("says who can open %s", async (_, url, final, status, expected) => {
     answer(final, status);
     expect(await accessTo(url)).toBe(expected);
+  });
+
+  it("asks again when the connection is lost, so a removed file does not pass as open", async () => {
+    const lostOnce = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new Error("lost"))
+      .mockResolvedValue(new Response(null, { status: 404 }));
+    vi.stubGlobal("fetch", lostOnce);
+    expect(await accessTo(FILE)).toBe("gone");
   });
 
   it("takes a web page for a Dropbox download as a removed file", async () => {
