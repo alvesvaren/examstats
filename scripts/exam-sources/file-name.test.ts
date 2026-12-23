@@ -117,6 +117,7 @@ describe("readFileName", () => {
     const twoYears = { date: "2026-01-17", otherDate: "2025-01-17" };
     expect(readFileName(["Tentamen_2025_january.pdf"], "Exam 17/1/2026")).toMatchObject(twoYears);
     expect(readFileName(["Tentamen_2025_january.pdf", "20260117"])).toMatchObject(twoYears);
+    expect(readFileName(["Tenta feb 2023.pdf"], "29/2/2024")).not.toHaveProperty("otherDate");
     expect(readFileName(["tma043_ht13_deltenta210913.pdf"])).toMatchObject({ date: "2013-09-21" });
     expect(readFileName(["tma043_ht13_tenta150114.pdf"])).toMatchObject({ date: "2014-01-15" });
     // "16-01-04" settles what six digits mean, and the same six digits do not.

@@ -200,13 +200,12 @@ function datesIn(text: string): string[] {
  * `day` in the year of `month`, when they are the same month of different years. One of them is then wrong, as in
  * "Tentamen_2025_january.pdf" beside "Exam 17/1/2026", and the results tell which.
  */
-const inYearOf = (month: string | undefined, day: string): string | undefined =>
-  month?.length === MONTH_LENGTH &&
-  day.length === DAY_LENGTH &&
-  !day.startsWith(month) &&
-  day.slice(YEAR_LENGTH).startsWith(month.slice(YEAR_LENGTH))
-    ? knownDate(month.slice(0, YEAR_LENGTH), month.slice(-2), day.slice(-2)) || undefined
-    : undefined;
+function inYearOf(month: string | undefined, day: string): string | undefined {
+  if (month?.length !== MONTH_LENGTH || day.length !== DAY_LENGTH || day.startsWith(month)) return undefined;
+  const moved = knownDate(month.slice(0, YEAR_LENGTH), day.slice(5, 7), day.slice(8));
+  // A leap day has no other year.
+  return moved.length === DAY_LENGTH && moved.startsWith(month) ? moved : undefined;
+}
 
 /** Six digits in a row, which can start with the year or the day. */
 const SIX_DIGITS = /(?<!\d)(\d\d)(\d\d)(\d\d)(?!\d)/;
