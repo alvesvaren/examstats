@@ -7,6 +7,7 @@ import {
   ANSWER_SCALE,
   OTHER_QUESTIONS,
   answerFrequencies,
+  overallScaleOf,
   pooledAnswerCounts,
   questionMean,
   summarizeEvaluations,
@@ -81,6 +82,7 @@ function SurveySummary({ rounds }: { rounds: readonly EvaluationRound[] }) {
   const t = useMessages();
   const { format } = t;
   const evaluation = summarizeEvaluations(rounds);
+  const scale = overallScaleOf(rounds);
   const years = rounds.map((r) => r.academicYear);
   const oldest = Math.min(...years);
   const newest = Math.max(...years);
@@ -126,11 +128,11 @@ function SurveySummary({ rounds }: { rounds: readonly EvaluationRound[] }) {
             <DistributionMark frequencies={answerFrequencies(evaluation.overallAnswers)} {...ANSWER_SCALE} className="w-full" />
             <div className="flex justify-between text-xs text-muted-foreground tabular-nums">
               <span>
-                {ANSWER_SCALE.min} {t.survey.veryPoor}
+                {ANSWER_SCALE.min} {scale && t.survey.scale[scale].min}
               </span>
               <span>{t.medianAndSd(evaluation.median, evaluation.sd)}</span>
               <span>
-                {ANSWER_SCALE.max} {t.survey.excellent}
+                {ANSWER_SCALE.max} {scale && t.survey.scale[scale].max}
               </span>
             </div>
           </>

@@ -24,6 +24,8 @@ const QUESTIONS = {
   administration: { label: "Administration", short: "Admin" },
   learningOutcomes: { label: "Tydliga lärandemål", short: "Lärandemål" },
   prerequisites: { label: "Tillräckliga förkunskaper", short: "Förkunskaper" },
+  relevance: { label: "Tydlig relevans", short: "Relevans" },
+  collaboration: { label: "Samarbete med lärarna", short: "Samarbete" },
   workload: { label: "Arbetsbelastning", short: "Belastning" },
 } satisfies Record<Question, { label: string; short: string }>;
 
@@ -125,8 +127,10 @@ export const sv: Messages = {
     answered: (answers, respondents) => `${f.count(answers)} av ${f.count(respondents)} svarade`,
     answers: (count) => counted(count, "svar", "svar"),
     tooFewAnswers: "För få svar",
-    veryPoor: "Mycket dåligt",
-    excellent: "Utmärkt",
+    scale: {
+      impression: { min: "Mycket dåligt", max: "Utmärkt" },
+      agreement: { min: "Instämmer inte alls", max: "Instämmer helt" },
+    },
     columns: { round: "Omgång", overall: "Helhet", answers: "Svar", minutes: "Protokoll" },
     allRounds: "Alla omgångar",
   },
