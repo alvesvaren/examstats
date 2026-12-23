@@ -110,7 +110,7 @@ const YEAR_BEFORE_EXAM = /^(1\d|2\d)[-_ ](?:re-?)?(?:exam|tenta)/;
 const LAST_YEARS = /last year|förra året/i;
 /** The solutions or formulas that a file says it lacks or comes with, which are no reason to take it for something else. */
 const ASIDE =
-  /(without|utan|inga|no)[-_ ]*(lös|los|l_s|svar|facit|sol|ans)[a-zåäö]*|(med|with|and|och|inkl)[-_ ]*form(el|ul)[-_ ]?[a-zåäö]*/g;
+  /(without|utan|inga|ingen|ej|no)[-_ ]*(lös|los|l_s|svar|facit|sol|ans)[a-zåäö]*|(med|with|and|och|inkl)[-_ ]*form(el|ul)[-_ ]?[a-zåäö]*/g;
 const SOLUTION =
   /(l(ö|oe|o|_|o_)?sn(ing)?|solution|(?<![a-z])soln?s?(?![a-z])|(?<![a-z])l(ö|oe?)s(?![a-zåäö])|(?<![a-z])lsgt?(?![a-z])|(?<!un)solved|rättningsmall|svar|facit|(?<![a-z])ans(?=wer|[^a-z]|$))[a-zåäö]*/g;
 const EXAM =
@@ -388,14 +388,17 @@ export const pairFiles = (files: readonly LinkedFile[]): Omit<SourcedPaper, "sou
       const urlOf = (hasPaper: boolean, hasSolution: boolean) =>
         same.find((file) => file.hasPaper === hasPaper && file.hasSolution === hasSolution)?.url;
       const both = urlOf(true, true);
+      const paper = urlOf(true, false) ?? both ?? null;
+      // A page can link to the exam by mistake where its solutions should be, when another page has them.
+      const solution = same.find((file) => !file.hasPaper && file.hasSolution && file.url !== paper)?.url;
       return {
         code,
         date,
         ...(otherDate && { otherDate }),
         kind,
         ...(hasVariants && variant && { variant }),
-        paper: urlOf(true, false) ?? both ?? null,
-        solution: urlOf(false, true) ?? both ?? shared[0]?.url ?? null,
+        paper,
+        solution: solution ?? urlOf(false, true) ?? both ?? shared[0]?.url ?? null,
       };
     });
   });

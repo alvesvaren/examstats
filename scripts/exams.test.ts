@@ -296,6 +296,14 @@ describe("teachers' course pages", () => {
       "https://courses.g3dflow.com/fluidmech/exams/2025-10-31.pdf",
     ]);
   });
+
+  it("takes only the files of the course from a folder with several, each with its solutions", () => {
+    const html = `<a href="MOP-EDA488%202022-03-14-Losningsforslag.pdf"></a><a href="MOP-2024-03-11-6hp-Losningsforslag.pdf"></a>
+      <a href="MOP-2024-03-11-7,5hp-Losningsforslag.pdf"></a><a href="MOP-2026-Exempeltentamen-EDA488-Losningsforslag.pdf"></a>`;
+    const papers = coursePages.papersOfPage(html, { codes: ["EDA488"], page: "https://a.example/exams/", together: /EDA488|-6hp/ });
+    expect(papers.map((p) => p.date)).toEqual(["2022-03-14", "2024-03-11"]);
+    expect(papers.every((p) => p.paper === p.solution)).toBe(true);
+  });
 });
 
 const failOn = (failing: readonly number[]) => async (page: number) => {

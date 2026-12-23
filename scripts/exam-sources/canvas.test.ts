@@ -128,6 +128,12 @@ describe("examFilesOf", () => {
     ]);
   });
 
+  it("reads a space that the address of an old file encodes twice", () => {
+    const html = `<a href="E2%2520del1%2520dugga1%252013sep05.pdf">Dugga 1</a>`;
+    const [file] = examFilesOf(linksOfText(html, "", "https://fy.chalmers.se/~teacher/"), { course_code: "FFY141", name: "" });
+    expect(file!.date).toBe("2005-09-13");
+  });
+
   it("reads before a link whether its file has the solutions too, or lacks them", () => {
     const html = `<p>Tenta 14/03/09 med lösningar <a href="tenta140309.pdf">PDF</a></p> <p><a href="050824.pdf">240805 (inga lösningar)</a></p>`;
     const files = examFilesOf(linksOfText(html, "Tentor", "https://www.math.chalmers.se/~teacher/"), { course_code: "TMV140", name: "" });

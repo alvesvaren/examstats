@@ -84,7 +84,8 @@ function fileUrlOf(href: string, siteUrl: string): string | null {
 function fileNameOf(url: string): string {
   const name = url.split("/").at(-1) ?? "";
   try {
-    return decodeURIComponent(name);
+    // Some files have a "%20" in the name itself, which its address then encodes again.
+    return decodeURIComponent(name).replaceAll("%20", " ");
   } catch {
     // Old servers have names in the encoding from before UTF-8, with "%F6" for "ö".
     return name.replaceAll(/%([\da-f]{2})/gi, (_, code: string) => String.fromCharCode(Number.parseInt(code, 16)));

@@ -224,6 +224,10 @@ describe("dates of six digits in a folder", () => {
 });
 
 describe("pairFiles", () => {
+  it("prefers other solutions to a link that gives the exam as its own solutions", () => {
+    expect(pair(file("exam", paper), file("exam", solution), file("solution", solution))).toEqual([["exam", "solution"]]);
+  });
+
   it("shares solutions without a variant between the exams of the day", () => {
     const files = [
       { ...file("johanneberg", paper), variant: "Johanneberg" },
