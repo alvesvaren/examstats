@@ -4,7 +4,7 @@ import type { SourcedPaper } from "../src/domain/exam-papers.ts";
 import { courseCodesOf, papersOfPage } from "./exam-sources/chalmerstenta.ts";
 import * as ftek from "./exam-sources/ftek.ts";
 import * as g3dflow from "./exam-sources/g3dflow.ts";
-import { readDataStructuresPath, readSkipPath } from "./exam-sources/github.ts";
+import { readAdvancedPythonPath, readDataStructuresPath, readPythonPath, readSkipPath } from "./exam-sources/github.ts";
 import { examFilesOf, itemsOfPage } from "./exam-sources/google-drive.ts";
 import type { ExamSource } from "./exam-sources/source.ts";
 import { refreshPapers } from "./exams.ts";
@@ -175,6 +175,27 @@ describe("GitHub archives", () => {
     ]);
     const others = ["2022-01-13/DIT961/exam.pdf", "2023-01-12/cover-page.pdf", "old exams/DAT036/2001-12/exam.pdf"];
     expect(others.flatMap(readDataStructuresPath)).toEqual([]);
+  });
+});
+
+const readPython = (path: string) => readPythonPath(path).map(({ code, date, hasSolution }) => [code, date, hasSolution]);
+
+describe("Python archives", () => {
+  it("takes the course from the name of the file or the folder", () => {
+    expect(readPython("unsolved/exam-june-2021-tin214.pdf")).toEqual([["TIN214", "2021-06", false]]);
+    expect(readPython("unsolved/python-omtenta-201010.pdf")).toEqual([["DAT455", "2020-10-10", false]]);
+    expect(readPython("2303/facit.org")).toEqual([["DAT445", "2023-03", true]]);
+    expect(["2310/python_exam_2310.pdf", "2303/q1.py"].flatMap(readPython)).toEqual([]);
+  });
+
+  it("reads the exams in advanced Python for each code of the course, without extras and demos", () => {
+    const solution = readAdvancedPythonPath("exams/solutions_2026_08.py");
+    expect(solution.map(({ code, hasSolution }) => [code, hasSolution])).toEqual([
+      ["DAT515", true],
+      ["DAT516", true],
+      ["DAT690", true],
+    ]);
+    expect(["exams/exam_2026_04 Q4 API.pdf", "exams/demo_exam_HT26_1.md"].flatMap(readAdvancedPythonPath)).toEqual([]);
   });
 });
 

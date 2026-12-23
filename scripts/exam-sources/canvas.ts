@@ -9,7 +9,16 @@ import type { SourcedPaper } from "../../src/domain/exam-papers.ts";
 import { mapConcurrent } from "../map-concurrent.ts";
 import { paragraphsOf } from "../plain-text.ts";
 import { fetchText, FINAL_STATUSES, StatusError } from "./fetch-text.ts";
-import { courseCodesIn, mentionsExams, pairFiles, readFileName, type LinkedFile } from "./file-name.ts";
+import {
+  courseCodesIn,
+  onlyDateIn,
+  mentionsExams,
+  isDocument,
+  pairFiles,
+  readFileName,
+  YEAR_LENGTH,
+  type LinkedFile,
+} from "./file-name.ts";
 import type { ExamSource } from "./source.ts";
 
 const BASE_URL = "https://canvas.chalmers.se";
@@ -36,6 +45,8 @@ export interface FileLink {
   names: readonly string[];
   /** The words around the link, which say whether a file named only by a date is an exam. */
   context: string;
+  /** What stands before the link on its own line or table row, which can hold the date of an exam. */
+  line: string;
 }
 
 const textOf = (html: string) => paragraphsOf(html).join(" ");
@@ -44,6 +55,7 @@ const attribute = (tag: string, name: string) => textOf(new RegExp(`\\s${name}="
 /** How much text before a link belongs to it. */
 const CONTEXT_LENGTH = 200;
 const LINK = /<a(\s[^>]*)>(.*?)<\/a>/gs;
+const LINE_START = /<(?:p|li|div|br|h\d|tr)\b/g;
 const HEADING = /<(h\d|strong|summary)\b[^>]*>(.*?)<\/\1>/gs;
 const CANVAS_FILE = /\/courses\/\d+\/files\/\d+/;
 const CHALMERS_PDF = /^https?:\/\/([\w-]+\.)*chalmers\.se\/.*\.pdf$/i;
@@ -59,6 +71,13 @@ function fileUrlOf(href: string): string | null {
   return CHALMERS_PDF.test(url.href) ? url.href : null;
 }
 
+/** The text of the line or table row that ends where `html` ends. */
+function lastLineOf(html: string): string {
+  const row = html.lastIndexOf("<tr");
+  const start = row > html.lastIndexOf("</tr") ? row : ([...html.matchAll(LINE_START)].at(-1)?.index ?? 0);
+  return textOf(html.slice(start));
+}
+
 /** The files that text written in Canvas links to: a page with `title`, or a syllabus. */
 export function linksOfText(html: string, title: string): FileLink[] {
   const headings = [...html.matchAll(HEADING)].map((match) => ({ end: match.index + match[0].length, text: textOf(match[2] ?? "") }));
@@ -67,9 +86,9 @@ export function linksOfText(html: string, title: string): FileLink[] {
     const url = fileUrlOf(attribute(tag, "href"));
     if (!url) return [];
     const heading = headings.findLast(({ end }) => end <= match.index)?.text ?? "";
-    const before = textOf(html.slice(0, match.index)).slice(-CONTEXT_LENGTH);
+    const before = html.slice(0, match.index);
     const names = url.startsWith(BASE_URL) ? [attribute(tag, "title"), textOf(content)] : [url.split("/").at(-1) ?? "", textOf(content)];
-    return [{ url, names, context: `${title} ${heading} ${before}` }];
+    return [{ url, names, context: `${title} ${heading} ${textOf(before).slice(-CONTEXT_LENGTH)}`, line: lastLineOf(before) }];
   });
 }
 
@@ -91,7 +110,7 @@ export function itemsOfModules(html: string, courseId: number): ModuleItems {
     const title = attribute(tag, "title");
     const context = modules.findLast(({ start }) => start < match.index)?.name ?? "";
     const file = /\bAttachment_(\d+)/.exec(item)?.[1];
-    if (file) items.files.push({ url: `${BASE_URL}/courses/${courseId}/files/${file}`, names: [title], context });
+    if (file) items.files.push({ url: `${BASE_URL}/courses/${courseId}/files/${file}`, names: [title], context, line: "" });
     const page = /\bWikiPage_(\d+)/.exec(item)?.[1];
     if (page && mentionsExams(`${title} ${context}`)) items.pages.push(`page_id:${page}`);
   }
@@ -103,12 +122,21 @@ const BARE_NAME = /^([a-z]{3}\d{3}[-_ ]?)+\d{6,8}([-_ ]?(svar|l[öo]sn\w*|sol\w*
 
 /** The exam files among `links`, for every course code that the course goes by or that a file's name mentions. */
 export const examFilesOf = (links: readonly FileLink[], course: Pick<Course, "course_code" | "name">): LinkedFile[] =>
-  links.flatMap(({ url, names, context }) => {
+  links.flatMap(({ url, names, context, line }) => {
     const [name = "", ...rest] = [...new Set(names.filter(Boolean))];
+    if (!isDocument(name)) return [];
     const base = name.replace(/\.\w+$/, "");
     // "Lösning" on a link and "MVE013_231023.pdf" on its file say more together than apart.
-    const file = readFileName([base, ...rest].join(" ")) ?? readFileName(name) ?? rest.map(readFileName).find(Boolean);
-    if (!file || !(BARE_NAME.test(name) || mentionsExams([...names, context].join(" ")))) return [];
+    const together = [base, ...rest].join(" ");
+    // "2023-04-26: exam, solutions" has its date before the links.
+    const file =
+      readFileName(together) ??
+      readFileName(name) ??
+      rest.map(readFileName).find(Boolean) ??
+      readFileName(`${together} ${onlyDateIn(line) ?? ""}`);
+    // A link such as "Series solutions" on a line with a year is seldom of an exam.
+    const isVague = file?.date.length === YEAR_LENGTH && !mentionsExams([...names, line].join(" "));
+    if (!file || isVague || !(BARE_NAME.test(name) || mentionsExams([...names, context].join(" ")))) return [];
     const codes = courseCodesIn([course.course_code, course.name, ...names].join(" "));
     return codes.map((code) => ({ ...file, code, url }));
   });

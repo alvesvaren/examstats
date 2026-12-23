@@ -55,9 +55,17 @@ export function examFilesOf(items: readonly DriveItem[], path: readonly string[]
   });
 }
 
+let lastFetch: Promise<unknown> = Promise.resolve();
+
+/** The text at `url`, after every fetch before it, since all the sources here read the same site. */
+function fetchInTurn(url: string): Promise<string> {
+  const text = lastFetch.then(() => fetchText(url));
+  lastFetch = text.catch(() => null).then(() => sleep(PAUSE_MS));
+  return text;
+}
+
 async function readFolder(id: string, path: readonly string[]): Promise<LinkedFile[]> {
-  const items = itemsOfPage(await fetchText(`https://drive.google.com/drive/folders/${id}`));
-  await sleep(PAUSE_MS);
+  const items = itemsOfPage(await fetchInTurn(`https://drive.google.com/drive/folders/${id}`));
   if (items.length >= MAX_LISTED) console.warn(`Drive lists only the first ${MAX_LISTED} files of ${path.join("/")}`);
   const files = examFilesOf(items, path);
   for (const folder of items.filter((item) => item.type === FOLDER)) files.push(...(await readFolder(folder.id, [...path, folder.name])));
@@ -75,6 +83,15 @@ const driveSource = (name: string, folders: Readonly<Record<string, string>>): E
 
 /** "Gamla tentor för K-teknologer", linked from ktek.se. */
 export const kSection = driveSource("k-section", { K: "1tsJjzEy86Hg-p2KY_1JtbTg7rvw-yc87" });
+
+/** "The Jedi Archives", linked from kfkb.se/snkfkb, for chemical engineering and biotechnology. */
+export const kfkbSection = driveSource("kfkb-section", { KfKb: "1Gkkqj6twZajSIn2Kbc1DF8_pXuw4wZNx" });
+
+/** The folders linked from globalasystem.se/kurser, for global systems engineering and its master's in physics-based production. */
+export const gsSection = driveSource("gs-section", {
+  GS: "1DIeVYLAtmF524MlpbZRZceFtBxlcCKj6",
+  MPTSE: "1rRrhgCYu9MkGjD6sIZnPkm0iJrbY1plL",
+});
 
 /** The folders of V-sektionen, for civil engineering. */
 export const vSection = driveSource("v-section", {

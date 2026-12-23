@@ -11,15 +11,28 @@ import { canvas } from "./exam-sources/canvas.ts";
 import { chalmerstenta } from "./exam-sources/chalmerstenta.ts";
 import { ftek } from "./exam-sources/ftek.ts";
 import { g3dflow } from "./exam-sources/g3dflow.ts";
-import { dataStructures, python, skip } from "./exam-sources/github.ts";
-import { kSection, vSection } from "./exam-sources/google-drive.ts";
+import { advancedPython, dataStructures, python, skip } from "./exam-sources/github.ts";
+import { gsSection, kfkbSection, kSection, vSection } from "./exam-sources/google-drive.ts";
 import type { ExamSource } from "./exam-sources/source.ts";
 import { toJsonLines } from "./json-lines.ts";
 
 const parseEnv = () => z.object({ OUT_FILE: z.string().default("data/exams.json") }).parse(process.env);
 
 /** In order of preference, for a paper that several of them have. */
-const SOURCES: readonly ExamSource[] = [dataStructures, python, g3dflow, canvas, chalmerstenta, ftek, skip, kSection, vSection];
+const SOURCES: readonly ExamSource[] = [
+  dataStructures,
+  advancedPython,
+  python,
+  g3dflow,
+  canvas,
+  chalmerstenta,
+  ftek,
+  skip,
+  kSection,
+  vSection,
+  kfkbSection,
+  gsSection,
+];
 
 /** A source that suddenly has less than this share of its papers has more likely broken than removed them. */
 const MIN_KEPT_SHARE = 0.5;

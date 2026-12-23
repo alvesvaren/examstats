@@ -31,6 +31,10 @@ describe("readFileName", () => {
     ["2026-april_TMV137_Tentamen.pdf", "2026-04", paper],
     ["mve535 tentamen 2022 Aug 23 em.pdf", "2022-08-23", paper],
     ["MVE155MSG200March2026WithSolutions.pdf", "2026-03", both],
+    ["TMA970tentaokt23.pdf", "2023-10", paper],
+    ["MVE595 - 25 augusti, 2023.pdf", "2023-08-25", paper],
+    ["june_solns_2022.pdf", "2022-06", solution],
+    ["MVE630 svar augusti 24.pdf", "2024-08", solution],
     ["Loesningar_jan_2026.pdf", "2026-01", solution],
     ["lsnMVE013_605_231023.pdf", "2023-10-23", solution],
     ["230315_Lösning.pdf", "2023-03-15", solution],
@@ -50,11 +54,11 @@ describe("readFileName", () => {
     ["Tentamen geoteknik grundkurs BOM355 20201026_med lösningsförslag.pdf", "2020-10-26", both],
     ["BOM320 och BOM365 tenta del BA 2022-01-10 med EXEMPEL PÅ LÖSNING.pdf", "2022-01-10", both],
   ])("reads %s", (name, date, content) => {
-    expect(readFileName(name)).toEqual({ date, kind: "exam", ...content });
+    expect(readFileName(name)).toMatchObject({ date, kind: "exam", ...content });
   });
 
   it("reads a quiz", () => {
-    expect(readFileName("Dugga 280921_sol.pdf")).toEqual({ date: "2021-09-28", kind: "quiz", ...solution });
+    expect(readFileName("Dugga 280921_sol.pdf")).toMatchObject({ date: "2021-09-28", kind: "quiz", ...solution });
   });
 
   it("reads letters that macOS splits from their accents", () => {
@@ -70,6 +74,9 @@ describe("readFileName", () => {
     "MVE760-20260518Kedjeregeln.pdf",
     "Intresseanmälan examensarbete 2027.pdf",
     "tentaräkning20210305.mp4",
+    "ten_ovn_losn_2022.pdf",
+    "2023-08-22 mve535 tentamen 3 em - resultat.pdf",
+    "tenta221016_figurL1.pdf",
     "BOM205-formelsamling.pdf",
     "Teorifrågor SAT.apkg",
   ])("does not take %s for an exam", (name) => {
@@ -111,6 +118,15 @@ describe("pairFiles", () => {
       ["a", null],
       [null, "b"],
       [null, "c"],
+    ]);
+  });
+
+  it("tells exams of the same year apart by the rest of their names", () => {
+    const names = ["tenta1-VT21.pdf", "tenta1-VT21-sol.pdf", "sol-tenta2-VT21.pdf"];
+    const read = names.map((name) => ({ ...readFileName(name.replace("VT21", "2021"))!, code: "TMA373", url: name }));
+    expect(pair(...read)).toEqual([
+      ["tenta1-VT21.pdf", "tenta1-VT21-sol.pdf"],
+      [null, "sol-tenta2-VT21.pdf"],
     ]);
   });
 });

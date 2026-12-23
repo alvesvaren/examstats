@@ -61,17 +61,45 @@ export const readDataStructuresPath: ReadPath = (path) => {
 };
 
 const PYTHON_PATH = /^unsolved\/([^/]+\.pdf)$/;
+const PYTHON_FOLDER = /^(\d\d)(\d\d)\/(.*facit.*\.org|.*exam.*\.pdf|inspera.*\.pdf)$/;
+/** The courses that the exams in folders named by year and month say they are of. The other folders' exams do not say. */
+const PYTHON_FOLDER_CODES: Readonly<Record<string, readonly string[]>> = {
+  "2201": ["DAT455", "DAT505"],
+  "2203": ["DAT445"],
+  "2206": ["DAT505"],
+  "2303": ["DAT445"],
+  "2403": ["DAT445", "DAT555", "TDA548"],
+  "2501": ["DAT645"],
+};
 
-/**
- * "unsolved/exam-june-2021-tin214.pdf". A name without a course is of DAT455. The repository's newer folders do not say
- * which of the courses in Python their exams are of, so they are left out.
- */
+/** "unsolved/exam-june-2021-tin214.pdf", where a name without a course is of DAT455, or "2303/facit.org". */
 export const readPythonPath: ReadPath = (path) => {
+  const [, year = "", month = "", content = ""] = PYTHON_FOLDER.exec(path) ?? [];
+  const hasSolution = content.endsWith(".org");
+  const inFolder = (PYTHON_FOLDER_CODES[year + month] ?? []).map((code) => ({
+    code,
+    date: knownDate(`20${year}`, month),
+    kind: "exam" as const,
+    hasPaper: !hasSolution,
+    hasSolution,
+  }));
   const name = PYTHON_PATH.exec(path)?.[1] ?? "";
   const file = readFileName(name);
-  if (!file) return [];
+  if (!file) return inFolder;
   const codes = courseCodesIn(name);
   return (codes.length > 0 ? codes : ["DAT455"]).map((code) => ({ ...file, code }));
+};
+
+/** The codes of the course in advanced Python, which share exams. */
+const ADVANCED_PYTHON = ["DAT515", "DAT516", "DAT690"];
+const ADVANCED_PYTHON_PATH = /^exams\/(exam|solutions)_(\d{4})_(\d\d)\.(pdf|py)$/;
+
+/** "exams/exam_2026_08.pdf" and "exams/solutions_2026_08.py". */
+export const readAdvancedPythonPath: ReadPath = (path) => {
+  const [, content, year, month] = ADVANCED_PYTHON_PATH.exec(path) ?? [];
+  if (!year) return [];
+  const hasSolution = content === "solutions";
+  return ADVANCED_PYTHON.map((code) => ({ code, date: knownDate(year, month), kind: "exam", hasPaper: !hasSolution, hasSolution }));
 };
 
 /** SKIP, for students of the former IT faculty, whose courses GU and Chalmers share. */
@@ -80,3 +108,5 @@ export const skip = githubSource("skip", "skipgu/past-exams", readSkipPath);
 export const dataStructures = githubSource("data-structures", "ChalmersGU-data-structure-courses/past-exams", readDataStructuresPath);
 /** The exams of a teacher of the courses in Python. */
 export const python = githubSource("python", "jyp/python-courses-exams", readPythonPath);
+/** The teachers' own archive. */
+export const advancedPython = githubSource("advanced-python", "cse-chalmers-gu-python/chalmers-advanced-python", readAdvancedPythonPath);

@@ -45,8 +45,8 @@ describe("linksOfText", () => {
 
 describe("examFilesOf", () => {
   const course = { course_code: "TDA357 / DIT622", name: "Databaser" };
-  const read = (names: string[], context = "") =>
-    examFilesOf([{ url: fileUrl(1), names, context }], course).map((f) => [f.code, f.date, f.hasPaper, f.hasSolution]);
+  const read = (names: string[], context = "", line = "") =>
+    examFilesOf([{ url: fileUrl(1), names, context, line }], course).map((f) => [f.code, f.date, f.hasPaper, f.hasSolution]);
 
   it("counts an exam for each code of the course and of the file", () => {
     expect(read(["TDA356_exam_230317_sol.pdf"])).toEqual([
@@ -59,6 +59,18 @@ describe("examFilesOf", () => {
   it("reads the link and the file name together", () => {
     expect(read(["TDA357_240405.pdf", "Lösning"], "Gamla tentor")[0]).toEqual(["TDA357", "2024-04-05", false, true]);
     expect(read(["tes.pdf", "Tentamen 2024-04-05"])[0]).toEqual(["TDA357", "2024-04-05", true, false]);
+  });
+
+  it("takes the date before the link when the link and the file have none, unless there are several", () => {
+    const html = `<h3>Gamla tentor</h3><p>2020-01-02 <a title="a.pdf" href="/courses/1/files/1">tes</a></p>
+      <table><tr><td><p>April 26, 2023</p></td><td><a title="exam.pdf" href="/courses/1/files/2">Exam</a>,
+      <a title="sol.pdf" href="/courses/1/files/3">Solutions</a></td></tr></table>`;
+    expect(examFilesOf(linksOfText(html, ""), { course_code: "MVE510", name: "" }).map((f) => [f.date, f.hasPaper])).toEqual([
+      ["2020-01-02", true],
+      ["2023-04-26", true],
+      ["2023-04-26", false],
+    ]);
+    expect(read(["exam.pdf"], "Exams", "2022-01-03 and 2023-01-03")).toEqual([]);
   });
 
   it("takes a file named by its date for an exam only when its place or a course code in the name says so", () => {

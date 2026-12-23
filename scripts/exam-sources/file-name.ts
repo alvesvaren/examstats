@@ -11,6 +11,8 @@ export interface ExamFile {
   kind: SourcedPaper["kind"];
   hasPaper: boolean;
   hasSolution: boolean;
+  /** What is left of the name without its words for exams and solutions, which tells exams of the same year apart. */
+  label?: string;
 }
 
 /** The part of a date that can be true: "2025-02-30" is only "2025-02". */
@@ -21,7 +23,10 @@ export function knownDate(year: string, month = "", day = ""): string {
 }
 
 const MONTHS = ["jan", "feb", "mar", "apr", "ma[jy]", "jun", "jul", "aug", "sep", "o[ck]t", "nov", "dec"];
-const NAMED_MONTH = `(?<![a-zåäö])(${MONTHS.join("|")})[a-z]*`;
+/** A month stands alone or right after a word for exam, as in "tentaokt21". */
+const NAMED_MONTH = `(?<![a-zåäö](?<!tenta|exam))(${MONTHS.join("|")})[a-z]*`;
+const SWEDISH_MONTH = "(?<![a-zåäö])(januari|februari|mars|maj|juni|juli|augusti|oktober)";
+const ANY_MONTH = new RegExp(NAMED_MONTH, "g");
 const MONTH = "(0[1-9]|1[0-2])";
 const DAY = "(0[1-9]|[12]\\d|3[01])";
 const YEAR = "(20\\d\\d)";
@@ -34,10 +39,11 @@ const monthNumber = (name: string) => twoDigits(String(MONTHS.findIndex((month) 
 const DATES: readonly (readonly [RegExp, (...groups: string[]) => string])[] = [
   [pattern(`${YEAR}[-_. ]?${MONTH}[-_. ]?${DAY}`), (year, month, day) => knownDate(year, month, day)],
   [pattern(`${YEAR}[-_](\\d\\d?)[-_](\\d\\d?)`), (year, month, day) => knownDate(year, twoDigits(month), twoDigits(day))],
+  [pattern(`(\\d\\d?)/(\\d\\d?)[- ]${YEAR}`), (day, month, year) => knownDate(year, twoDigits(month), twoDigits(day))],
   [pattern(`${DAY}[-_. ]?${MONTH}[-_. ]?${YEAR}`), (day, month, year) => knownDate(year, month, day)],
   [pattern(`${NAMED_MONTH}[-_ ]?(\\d\\d?),?[-_ ]${YEAR}`), (month, day, year) => knownDate(year, monthNumber(month), twoDigits(day))],
   [
-    new RegExp(`(?<!\\d)(\\d\\d?)[-_ ]?(${MONTHS.join("|")})[a-z]*[-_ ]?${YEAR}(?!\\d)`),
+    new RegExp(`(?<!\\d)(\\d\\d?)[-_ ]?(${MONTHS.join("|")})[a-z]*,?[-_ ]?${YEAR}(?!\\d)`),
     (day, month, year) => knownDate(year, monthNumber(month), twoDigits(day)),
   ],
   [
@@ -49,6 +55,8 @@ const DATES: readonly (readonly [RegExp, (...groups: string[]) => string])[] = [
   [pattern(`${DAY}[-_. ]?${MONTH}[-_. ]?(\\d\\d)`), (day, month, year) => knownDate(`20${year}`, month, day)],
   [pattern(`${NAMED_MONTH}[-_ ]?${YEAR}`), (month, year) => knownDate(year, monthNumber(month))],
   [pattern(`${NAMED_MONTH}(\\d\\d)`), (month, year) => knownDate(`20${year}`, monthNumber(month))],
+  // An English month before a number can also be a day.
+  [pattern(`${SWEDISH_MONTH} (\\d\\d)(?![.:])`), (month, year) => knownDate(`20${year}`, monthNumber(month))],
   [pattern(YEAR), (year) => knownDate(year)],
 ];
 
@@ -56,36 +64,49 @@ const EXTENSION = /(\.(pdf|docx?|png|html?))+$/;
 /** Any other kind of file, such as a recording of a teacher who solves an exam. */
 const OTHER_EXTENSION = /\.[a-z][a-z0-9]{0,4}$/;
 /** The number that a browser or Drive gives a copy. */
-const COPY = /\s*(\(\d+\)|- kopia)$/;
+const COPY = /\s*(\(\d+\)|- kopia)$|^(copy|kopia) (of|av) /g;
 /** macOS adds a file like "._Exam.pdf" beside each real one. */
 const HIDDEN = /^\._/;
 const COURSE_CODE = /(?<![a-zåäö])[a-z]{3}[ -]?\d{3}(?!\d)/g;
 /** Practice material, and files with only a part of an exam. */
 const NOT_AN_EXAM =
-  /exemp(?!el på l)|exercise|example|övning|demo|fiktiv|modell|träning|practice|formel|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t|labb?(?![a-z])|workshop|examens|kandidat|expectation|räkning|examinat|fel facit/;
+  /exemp(?!el på l)|exercise|example|övn|ovn|demo|fiktiv|model|träning|practice|formel|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t|labb?(?![a-z])|workshop|examens|fig(?![a-z])|figur|topics|sample|samling|presentation|protokoll|typtent|resultat|results|statisti|granskning|genomgång|minnesanteck|kandidat|expectation|räkning|examinat|fel facit/;
 /** The solutions or formulas that a file says it lacks or comes with, which are no reason to take it for something else. */
 const ASIDE = /(without|utan|no)[-_ ]*(lös|los|l_s|svar|facit|sol|ans)[a-zåäö]*|(med|with|and|och|inkl)[-_ ]*formel[-_ ]?[a-zåäö]*/g;
 const SOLUTION =
-  /(l(ö|oe|o|_|o_)?sn(ing)?|solution|(?<![a-z])sol(?![a-z])|(?<![a-z])l[öo]s(?![a-zåäö])|svar|facit|(?<![a-z])ans(?=wer|[^a-z]|$))[a-zåäö]*/g;
+  /(l(ö|oe|o|_|o_)?sn(ing)?|solution|(?<![a-z])soln?s?(?![a-z])|(?<![a-z])l[öo]s(?![a-zåäö])|svar|facit|(?<![a-z])ans(?=wer|[^a-z]|$))[a-zåäö]*/g;
 const EXAM = /tenta|(?<![a-z])tnta?|(?<![a-z])tes(?![a-z])|these|exam|problem|uppgifter|frågor|(?<![a-z])test(?![a-z])|dugga|quiz/;
+const EXAM_WORDS = new RegExp(`(${EXAM.source})(men)?`, "g");
 const QUIZ = /dugga|quiz/;
 /** Says that the solutions come along with the exam: "tes+lös", "med svar", "w solutions". */
 const TOGETHER =
   /[+&]|(?<![a-z])(med|with|w|inkl|and|och)[-_ ]*(short |kortfattade |exempel på )?(lös|los|l_s|svar|facit|sol|ans)|tes[_ ]facit/;
+/** The length of a date that is only a year. */
+export const YEAR_LENGTH = 4;
+
 /** Whether `text`, such as a heading over a list of files, is about exams. */
 export const mentionsExams = (text: string) => /tent(a|or)|(?<![a-z])tes(?![a-z])|exam(?!ens|in|pl)|dugg/i.test(text);
 
 /** An archive's own short name of a course, such as "SAT_231027.pdf". */
 const MAX_SHORT_NAME = 4;
 
-/** The first date that `name` can be read as, up to this year, so "291024" is 2024-10-29 and not 2029-10-24. */
+/** The first date that `name` can be read as, up to today, so "291024" is 2024-10-29 and not 2029-10-24. */
 function dateOf(name: string): string | undefined {
-  const nextYear = String(new Date().getFullYear() + 1);
+  const today = new Date().toISOString();
   return DATES.map(([regex, read]) => {
     const match = regex.exec(name);
     return match && read(...match.slice(1));
-  }).find((date): date is string => Boolean(date && date < nextYear));
+  }).find((date): date is string => Boolean(date && date <= today));
 }
+
+/** The date in `text`, unless it has several and so does not say which one counts. */
+export function onlyDateIn(text: string): string | undefined {
+  const years = text.match(/(?<!\d)(20\d\d|\d{6}|\d{8})(?!\d)/g) ?? [];
+  return years.length === 1 ? dateOf(text.toLowerCase()) : undefined;
+}
+
+/** Whether a file with this name can be a paper, and not a recording or a program. */
+export const isDocument = (fileName: string) => !OTHER_EXTENSION.test(fileName.trim().toLowerCase().replace(EXTENSION, ""));
 
 /** What `fileName` says of an exam, or null when it names no date or something other than an exam. */
 export function readFileName(fileName: string): ExamFile | null {
@@ -94,16 +115,23 @@ export function readFileName(fileName: string): ExamFile | null {
     .trim()
     .toLowerCase()
     .replace(EXTENSION, "")
-    .replace(COPY, "")
+    .replaceAll(COPY, "")
     .replaceAll(COURSE_CODE, " ")
     .replaceAll(ASIDE, " ");
-  const date = dateOf(name);
+  // "june_solns_2022" has a word inside its date.
+  const joined = name.replaceAll(SOLUTION, "").replaceAll(/[-_ ]+/g, " ");
+  const found = dateOf(name);
+  const date = found?.length === YEAR_LENGTH ? dateOf(joined) : found;
   if (HIDDEN.test(fileName) || OTHER_EXTENSION.test(name) || !date || NOT_AN_EXAM.test(name)) return null;
   const hasSolution = name.search(SOLUTION) >= 0;
   // The archives keep a folder of exams per course, so a name of only a date is an exam.
-  const isExam = EXAM.test(name) || name.replaceAll(/[^a-zåäö]/g, "").length <= MAX_SHORT_NAME;
+  const isExam = EXAM.test(name) || name.replaceAll(ANY_MONTH, "").replaceAll(/[^a-zåäö]/g, "").length <= MAX_SHORT_NAME;
   if (!isExam && !hasSolution) return null;
-  return { date, kind: QUIZ.test(name) ? "quiz" : "exam", hasPaper: !hasSolution || TOGETHER.test(name), hasSolution };
+  const label = name
+    .replaceAll(SOLUTION, "")
+    .replaceAll(EXAM_WORDS, "")
+    .replaceAll(/[^a-zåäö\d]/g, "");
+  return { date, label, kind: QUIZ.test(name) ? "quiz" : "exam", hasPaper: !hasSolution || TOGETHER.test(name), hasSolution };
 }
 
 /** Every course code in `text`, such as "BOM325" and "BOM370" in "BOM325_BOM370 Hydrogeologi". */
@@ -123,7 +151,9 @@ export interface LinkedFile extends ExamFile {
  * other file has, and solutions without their exam are kept, since they often repeat the problems.
  */
 export const pairFiles = (files: readonly LinkedFile[]): Omit<SourcedPaper, "source">[] =>
-  [...Map.groupBy(files, ({ code, date, kind }) => `${code} ${date} ${kind}`).values()].map((same) => {
+  [
+    ...Map.groupBy(files, ({ code, date, kind, label }) => `${code} ${date} ${kind} ${date.length === YEAR_LENGTH ? label : ""}`).values(),
+  ].map((same) => {
     const { code, date, kind } = same[0]!;
     const urlOf = (hasPaper: boolean, hasSolution: boolean) =>
       same.find((file) => file.hasPaper === hasPaper && file.hasSolution === hasSolution)?.url;
