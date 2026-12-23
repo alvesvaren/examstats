@@ -13,6 +13,8 @@ export interface ExamFile {
   kind: SourcedPaper["kind"];
   hasPaper: boolean;
   hasSolution: boolean;
+  /** Which of its year's exams it is, when only the year is known. */
+  sitting?: SourcedPaper["sitting"];
   /** What is left of the name without its words for exams and solutions, or its number and term, which tells exams of the same year apart. */
   label?: string;
   /** Tells exams of the same day apart, such as "fm" and "em" or "A" and "B". */
@@ -68,7 +70,10 @@ const DATES: readonly (readonly [RegExp, (...groups: string[]) => string])[] = [
   [pattern(`${DAY}[-_. ]?${MONTH}[-_. ]?${YEAR}`), (day, month, year) => knownDate(year, month, day)],
   [pattern(`([1-9])${MONTH}${YEAR}`), (day, month, year) => knownDate(year, month, twoDigits(day))],
   [pattern(`${MONTH}[-_]${DAY}[-_]${YEAR}`), (month, day, year) => knownDate(year, month, day)],
-  [pattern(`${NAMED_MONTH}[-_ ]?(\\d\\d?),?[-_ ]${YEAR}`), (month, day, year) => knownDate(year, monthNumber(month), twoDigits(day))],
+  [
+    pattern(`${NAMED_MONTH}[-_ ]?(\\d\\d?)(?:st|nd|rd|th)?[-_, ]{1,3}${YEAR}`),
+    (month, day, year) => knownDate(year, monthNumber(month), twoDigits(day)),
+  ],
   [
     new RegExp(`${DAY_BEFORE_NAME}[-_ ]?(${MONTHS.join("|")}),?[-_ ]?${YEAR}(?!\\d)`),
     (day, month, year) => knownDate(year, monthNumber(month), twoDigits(day)),
@@ -78,6 +83,8 @@ const DATES: readonly (readonly [RegExp, (...groups: string[]) => string])[] = [
     (year, month, day = "") => knownDate(year, monthNumber(month), twoDigits(day)),
   ],
   [pattern(`${YEAR}[-_ ]${MONTH}`), (year, month) => knownDate(year, month)],
+  // Dots are for dates with the day first.
+  [pattern(`${DAY}\\.${MONTH}\\.(\\d\\d)`), (day, month, year) => knownDate(`20${year}`, month, day)],
   // The same separator twice, since "2012-10" is no day in 2020.
   [pattern(`(\\d\\d)([-_. ]?)${MONTH}\\2${DAY}`), (year, _separator, month, day) => knownDate(`20${year}`, month, day)],
   [pattern(`${DAY}([-_. ]?)${MONTH}\\2(\\d\\d)`), (day, _separator, month, year) => knownDate(`20${year}`, month, day)],
@@ -92,7 +99,9 @@ const DATES: readonly (readonly [RegExp, (...groups: string[]) => string])[] = [
   [pattern(`${SWEDISH_MONTH} (\\d\\d)(?![.:])`), (month, year) => knownDate(`20${year}`, monthNumber(month))],
   // Beside a Swedish word for the exam or its solutions, a two-digit number after it is a year.
   [
-    new RegExp(`(?=.*(?:tent|svar|l(?:ö|oe?)s|facit|(?<![a-z])tes(?![a-z])))^.*${NAMED_MONTH}[-_ ](1[5-9]|2\\d)(?![\\d.:/])`),
+    new RegExp(
+      `(?!.*(?<!\\d)20\\d\\d(?!\\d))(?=.*(?:tent|svar|l(?:ö|oe?)s|facit|(?<![a-z])tes(?![a-z])))^.*${NAMED_MONTH}[-_ ](1[5-9]|2\\d)(?![\\d.:/])`,
+    ),
     (month, year) => knownDate(`20${year}`, monthNumber(month)),
   ],
   // "Tentamen_2508" is of August 2025. From 2021 on, four such digits are no year.
@@ -116,7 +125,7 @@ const COURSE_CODE = new RegExp(`${AFTER_WORD}([a-z]{3})[ -]?(\\d{3})(?=(?:20\\d\
 const YEARS = /(20\d\d)[-–](20\d\d)(?!\d)/g;
 /** Practice material, and files with only a part of an exam. Courses are about modelling, statistics and project management. */
 const NOT_AN_EXAM =
-  /exemp(?!el på l)|prov(tenta|dugga)|typ(tent|dugg)|(?<![a-z])((prov|test)[-_ ]*|ex[-_ ]+)(tent|tnt|dugg|exam)|(?<![a-z])ex(tnt|dugg)|(tentamens|exam)beskrivning|(exam|tenta(men)?)[-_ ]*types|pm[-_ ]*tenta|adressavkodning|assemblerprogrammering|begrepp|bevis[-_ ]?sats|sant[-_ ]*falskt|schema|(?<!ans[-_ ])sammanfattning|repetit|^svar(are| till)[-_ ]*uppg|slides|pictures|mock(?![a-z])|exercise|example|l[äa]sanvisn|övn|ovn|demo(?!gra|kra)|fiktiv|model(?!ing|ling|ler|[-_ ]*sol)|tr[äa]ning|practice|formel|formula|blankett|(?<![a-z])cover|kriteri|(exam|tenta(men)?)[-_ ]*info|instruktion|teorilista|summary|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t(?![-_ ]?(led|manag|ekonom|plan|styr|org))|labb?(?![a-z])|workshop|examens(?![-_ ]*(thes|with))|instudering|fig(?![a-z])|figur|topics|sample|samling|presentation|protokoll|resultat|results|(tenta(mens?)?|exam)[-_ ]*statisti|statisti(k|cs)[-_ ]*(för|for|från|of|over)|granskning|genomgång|anteckn|kandidat|expectation|(?<!be)räkning|(?<!re-?)examinat|student|(?<![a-z])ss?\d\d(?!\d)|fel facit|(?<![a-z])(personal|rep)(?![a-z])/;
+  /exemp(?!el på l)|prov(tenta|dugga)|typ(tent|dugg)|(?<![a-z])((prov|test)[-_ ]*|ex[-_ ]+)(tent|tnt|dugg|exam)|(?<![a-z])ex(tnt|dugg)|(tentamens|exam)beskrivning|(exam|tenta(men)?)[-_ ]*types|pm[-_ ]*tenta|adressavkodning|assemblerprogrammering|begrepp|bevis[-_ ]?sats|sant[-_ ]*falskt|schema|(?<!ans[-_ ])sammanfattning|repetit|^svar(are| till)[-_ ]*uppg|slides|pictures|mock(?![a-z])|exercise|example|datx\d|tentaplugg|(?<![a-z])(kap(itel)?[-_ ]*\d|vecka|homework)|(exam|tenta(mens?)?)[-_ ]*regler|till[-_ ]*extra|l[äa]sanvisn|övn|ovn|demo(?!gra|kra)|fiktiv|model(?!ing|ling|ler|[-_ ]*sol)|tr[äa]ning|practice|formel|formula|blankett|(?<![a-z])cover|kriteri|(exam|tenta(men)?)[-_ ]*info|instruktion|teorilista|summary|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t(?![-_ ]?(led|manag|ekonom|plan|styr|org))|labb?(?![a-z])|workshop|examens(?![-_ ]*(thes|with))|instudering|fig(?![a-z])|figur|topics|sample|samling|presentation|protokoll|resultat|results|(tenta(mens?)?|exam)[-_ ]*statisti|statisti(k|cs)[-_ ]*(för|for|från|of|over)|granskning|genomgång|anteckn|kandidat|expectation|(?<!be)räkning|(?<!re-?)examinat|student|(?<![a-z])ss?\d\d(?!\d)|fel facit|(?<![a-z])(personal|rep)(?![a-z])/;
 /** Only in a file's own name, since teachers also call a real exam from an earlier year a trial exam. */
 const TRIAL_EXAM = /(?<![a-z])trial[-_ ]*exam/;
 /** The year that starts a name such as "15-exam-sol.pdf". */
@@ -266,7 +275,7 @@ function dateOf(names: readonly string[]): Pick<ExamFile, "otherDate"> & { date?
   const date = confirmed ?? sureDay ?? days[0] ?? dates.toSorted((a, b) => b.length - a.length)[0];
   const sixDigits = names.map(sixDigitDaysIn).find(Boolean);
   // "01082026" beside "8012026" has the month first in one of them.
-  const otherDate = date && (inYearOf(hint, date) ?? days.find((day) => day !== date && day === dayAndMonthSwapped(date)));
+  const otherDate = date && (inYearOf(hint, date) ?? swappedIn(names, date));
   if (otherDate) return { date, otherDate };
   if (confirmed || sureDay || !sixDigits) return { date };
   const readings = [sixDigits.yearFirst, sixDigits.dayFirst];
@@ -280,7 +289,12 @@ function dateOf(names: readonly string[]): Pick<ExamFile, "otherDate"> & { date?
   return { date, ...(date && readings.includes(date) && otherReading && { otherDate: otherReading }) };
 }
 
-const dayAndMonthSwapped = (date: string) => knownDate(date.slice(0, YEAR_LENGTH), date.slice(8), date.slice(5, 7));
+/** The day that has the month of `date` for its day and the other way around, when it is in one of `names` that lacks `date`. */
+function swappedIn(names: readonly string[], date: string): string | undefined {
+  const swapped = knownDate(date.slice(0, YEAR_LENGTH), date.slice(8), date.slice(5, 7));
+  const isElsewhere = names.map(datesIn).some((dates) => dates.includes(swapped) && !dates.includes(date));
+  return swapped.length === DAY_LENGTH && isElsewhere ? swapped : undefined;
+}
 
 type ReadDate = ReturnType<typeof dateOf>;
 
@@ -308,7 +322,8 @@ function withDateBeside(own: ReadDate, beside: string): ReadDate {
 
 /** The date in `text`, unless it has several and so does not say which one counts. */
 export function onlyDateIn(text: string): string | undefined {
-  const years = text.match(/(?<!\d)(20\d\d|\d{6}|\d{8}|\d\d-\d\d-\d\d)(?!\d)/g) ?? text.toLowerCase().match(MONTHS_WITH_YEAR) ?? [];
+  const years =
+    text.match(/(?<!\d)(20\d\d|\d{6}|\d{8}|\d\d-\d\d-\d\d|\d\d\.\d\d\.\d\d)(?!\d)/g) ?? text.toLowerCase().match(MONTHS_WITH_YEAR) ?? [];
   return years.length === 1 ? datesIn(text.toLowerCase())[0] : undefined;
 }
 
@@ -357,7 +372,7 @@ export function readFileName(fileNames: readonly string[], beside = ""): ExamFil
   const withoutWords = names.map((part) => part.replaceAll(SOLUTION, "").replaceAll(/[-_ ]+/g, " "));
   const read = dateOf(names);
   const own = read.date && read.date.length > YEAR_LENGTH ? read : dateOf(withoutWords);
-  const { date = termYearIn(name), otherDate } = withDateBeside(own, beside);
+  const { date = EXAM.test(name) ? termYearIn(name) : undefined, otherDate } = withDateBeside(own, beside);
   const isOther = fileNames.some((part) => HIDDEN.test(part)) || names.some((part) => OTHER_EXTENSION.test(part));
   if (TRIAL_EXAM.test(names[0] ?? "")) return null;
   // The exam of a study year is in that year or the next, so a later date beside the name is of another exam.
@@ -404,32 +419,35 @@ export interface LinkedFile extends ExamFile {
  * other file has, and solutions without their exam are kept, since they often repeat the problems.
  */
 export const pairFiles = (files: readonly LinkedFile[]): Omit<SourcedPaper, "source">[] =>
-  [...Map.groupBy(files, ({ code, date, kind }) => `${code} ${date} ${kind}`).values()].flatMap((sameDate) => {
-    const isYear = sameDate[0]!.date.length === YEAR_LENGTH;
-    // Archives number exams in different ways, so the variant only counts when there are several to tell apart.
-    // Solutions in several parts can belong to one exam, so the papers decide when there are any.
-    const papers = sameDate.filter(({ hasPaper }) => hasPaper);
-    const hasVariants = new Set((papers.length > 0 ? papers : sameDate).flatMap(({ variant }) => variant ?? [])).size > 1;
-    // Solutions without a variant are of every exam that has none of its own.
-    const shared = hasVariants && !isYear && papers.length > 0 ? sameDate.filter(({ variant, hasPaper }) => !variant && !hasPaper) : [];
-    const own = sameDate.filter((file) => !shared.includes(file));
-    const exams = [...Map.groupBy(own, ({ label, variant }) => (isYear ? label : hasVariants && variant)).values()];
-    return exams.map((same) => {
-      const { code, date, otherDate, kind, variant } = same[0]!;
-      const urlOf = (hasPaper: boolean, hasSolution: boolean) =>
-        same.find((file) => file.hasPaper === hasPaper && file.hasSolution === hasSolution)?.url;
-      const both = urlOf(true, true);
-      const paper = urlOf(true, false) ?? both ?? null;
-      // A page can link to the exam by mistake where its solutions should be, when another page has them.
-      const solution = same.find((file) => !file.hasPaper && file.hasSolution && file.url !== paper)?.url;
-      return {
-        code,
-        date,
-        ...(otherDate && { otherDate }),
-        kind,
-        ...(hasVariants && variant && { variant }),
-        paper,
-        solution: solution ?? urlOf(false, true) ?? both ?? shared[0]?.url ?? null,
-      };
-    });
-  });
+  [...Map.groupBy(files, ({ code, date, kind, sitting }) => `${code} ${date} ${kind} ${sitting?.isStudyYear}`).values()].flatMap(
+    (sameDate) => {
+      const isYear = sameDate[0]!.date.length === YEAR_LENGTH;
+      // Archives number exams in different ways, so the variant only counts when there are several to tell apart.
+      // Solutions in several parts can belong to one exam, so the papers decide when there are any.
+      const papers = sameDate.filter(({ hasPaper }) => hasPaper);
+      const hasVariants = new Set((papers.length > 0 ? papers : sameDate).flatMap(({ variant }) => variant ?? [])).size > 1;
+      // Solutions without a variant are of every exam that has none of its own.
+      const shared = hasVariants && !isYear && papers.length > 0 ? sameDate.filter(({ variant, hasPaper }) => !variant && !hasPaper) : [];
+      const own = sameDate.filter((file) => !shared.includes(file));
+      const exams = [...Map.groupBy(own, ({ label, variant }) => (isYear ? label : hasVariants && variant)).values()];
+      return exams.map((same) => {
+        const { code, date, otherDate, kind, variant, sitting } = same[0]!;
+        const urlOf = (hasPaper: boolean, hasSolution: boolean) =>
+          same.find((file) => file.hasPaper === hasPaper && file.hasSolution === hasSolution)?.url;
+        const both = urlOf(true, true);
+        const paper = urlOf(true, false) ?? both ?? null;
+        // A page can link to the exam by mistake where its solutions should be, when another page has them.
+        const solution = same.find((file) => !file.hasPaper && file.hasSolution && file.url !== paper)?.url;
+        return {
+          code,
+          date,
+          ...(otherDate && { otherDate }),
+          kind,
+          ...((hasVariants || sitting) && variant && { variant }),
+          ...(sitting && { sitting }),
+          paper,
+          solution: solution ?? urlOf(false, true) ?? both ?? shared[0]?.url ?? null,
+        };
+      });
+    },
+  );

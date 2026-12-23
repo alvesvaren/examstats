@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isExam, type Part } from "./course-stats.ts";
+import { attemptsOf } from "./grades.ts";
 
 /** Links come from other sites, so only web addresses pass. */
 const webUrl = z.url({ protocol: /^https?$/ });
@@ -16,6 +17,11 @@ export const examPaperSchema = z.object({
   kind: z.enum(["exam", "quiz"]),
   /** Tells exams of the same day apart, such as "FM" and "EM" for a morning and an afternoon. */
   variant: z.string().optional(),
+  /**
+   * Which of its year's exams it is, the first being the regular one, when the source says only that. `date` is then a
+   * year, or the first year of a study year.
+   */
+  sitting: z.object({ number: z.int().min(1), isStudyYear: z.boolean() }).optional(),
   /** Null when the source has only the solutions. They often repeat the problems. */
   paper: webUrl.nullable(),
   /** The same address as `paper` when the solutions are in the same file, and null when the source has none. */
@@ -45,6 +51,66 @@ const has = ({ paper, solution }: ExamPaper) => Number(paper !== null) + Number(
 const examSittings = (parts: readonly Part[]) => parts.filter(isExam).flatMap((part) => part.sittings);
 
 const yearAfter = (date: string) => `${Number(date.slice(0, 4)) + 1}${date.slice(4)}`;
+
+/** A re-exam is less than this many days after its regular exam, and the next year's regular exam is not. */
+const RE_EXAM_DAYS = 330;
+/** A regular exam has at least this many students and this share of the usual number, or its results are likely missing. */
+const MIN_REGULAR = 10;
+const MIN_REGULAR_SHARE = 0.5;
+/** Two exams of about the same size closer than this are not a regular exam and its re-exam. */
+const MIN_DAYS_APART = 60;
+/** The regular exam and two re-exams. With more, some days are of other exams or of results that came late. */
+const MAX_SITTINGS = 3;
+
+interface ExamDay {
+  date: string;
+  students: number;
+}
+
+const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86_400_000;
+const monthOf = ({ date }: ExamDay) => Number(date.slice(5, 7));
+const middleOf = (numbers: readonly number[]) => numbers.toSorted((a, b) => a - b)[Math.floor(numbers.length / 2)] ?? 0;
+const largestOf = (days: readonly ExamDay[]) => days.toSorted((a, b) => b.students - a.students)[0];
+
+/** The days of a course's exams in order, with the usual month and number of students of its regular exam: the largest of each year. */
+function examDays(parts: readonly Part[]) {
+  const days = [...Map.groupBy(examSittings(parts), ({ date }) => date)]
+    .map(([date, same]) => ({ date, students: same.reduce((sum, { grades }) => sum + attemptsOf(grades), 0) }))
+    .toSorted((a, b) => a.date.localeCompare(b.date));
+  const regulars = [...Map.groupBy(days, ({ date }) => date.slice(0, 4)).values()].flatMap((year) => largestOf(year) ?? []);
+  const [month = []] = [...Map.groupBy(regulars, monthOf).values()].toSorted((a, b) => b.length - a.length);
+  return { days, usualMonth: month[0] && monthOf(month[0]), usualStudents: middleOf(regulars.map(({ students }) => students)) };
+}
+
+/**
+ * `paper` with the day that the results have for the exam of its number in its year, or else with the year that the exam
+ * must have been in. Null when that would be a guess. Teachers write a study year as "2023" or "2023/2024", and only the
+ * month of the regular exam tells what either means.
+ */
+function onDayOfSitting({ sitting, ...paper }: ExamPaper, parts: readonly Part[]): ExamPaper | null {
+  if (!sitting || !paper.date) return paper;
+  const { number, isStudyYear } = sitting;
+  const { days, usualMonth, usualStudents } = examDays(parts);
+  const next = yearAfter(paper.date);
+  if (!usualMonth) return number === 1 && !isStudyYear ? paper : null;
+  const isAutumn = usualMonth > 7;
+  const isWinter = usualMonth <= 2 || usualMonth === 12;
+  if (isStudyYear ? !isAutumn && !isWinter : isWinter) return null;
+
+  const [from, to] = isStudyYear ? [`${paper.date}-07`, `${next}-07`] : [paper.date, next];
+  const regular = largestOf(days.filter(({ date }) => date >= from && date < to));
+  if (regular && regular.students >= Math.max(MIN_REGULAR, usualStudents * MIN_REGULAR_SHARE)) {
+    const near = days.filter(({ date }) => Math.abs(daysBetween(regular.date, date)) < MIN_DAYS_APART);
+    const sameYear = days.filter(({ date }) => date >= regular.date && daysBetween(regular.date, date) < RE_EXAM_DAYS);
+    const day = near.length === 1 && sameYear.length <= MAX_SITTINGS ? sameYear[number - 1] : undefined;
+    const { variant: _, ...single } = paper;
+    if (day) return { ...single, date: day.date };
+  }
+  if (isAutumn && usualMonth < 12) return { ...paper, date: number === 1 ? paper.date : next };
+  if (isStudyYear) return { ...paper, date: next };
+  // The second re-exam of an exam in May can be in January.
+  return number < MAX_SITTINGS || usualMonth < 5 ? paper : null;
+}
 
 /**
  * `papers` with their dates settled by the course's results and by each other. A name that can mean two days means the
@@ -100,7 +166,13 @@ function byExam(papers: readonly ExamPaper[], parts: readonly Part[]): ExamPaper
  * an exam, the first one with both the paper and solutions wins. When none has both, each link comes from the first that has it.
  */
 export const papersOf = (papers: readonly ExamPaper[], parts: readonly Part[]): ExamPaper[] =>
-  byExam(withDays(papers, parts), parts)
+  byExam(
+    withDays(
+      papers.flatMap((paper) => onDayOfSitting(paper, parts) ?? []),
+      parts,
+    ),
+    parts,
+  )
     .map(
       (same) =>
         same.find((paper) => has(paper) === 2) ?? {

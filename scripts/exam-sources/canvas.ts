@@ -57,6 +57,10 @@ export interface FileLink {
   after?: string;
   /** The year in the nearest heading, or in a paragraph of nothing but a year, that the link stands under. */
   year?: string;
+  /** Whether that year is the first of a study year, as in "2023/2024". */
+  isStudyYear?: boolean;
+  /** The heading of the link's column in a table, which can name one of several courses. */
+  column?: string;
 }
 
 export const textOf = (html: string) => paragraphsOf(html).join(" ");
@@ -72,11 +76,13 @@ const COMMENT = /<!--.*?-->/gs;
 export const withoutComments = (html: string) => html.replaceAll(COMMENT, "");
 const LINE_START = /<(?:p|li|div|br|h\d|tr)\b/gi;
 const LINE_END = /<a\s|<\/?(?:p|li|div|h\d|tr|td)\b|<br/i;
+const CELL_START = /<t[dh]\b/gi;
+const SOLUTIONS_LINK = /^(<\/a>)?(\s|&nbsp;|,|och|and|<\/?span[^>]*>)*<a\s[^>]*>[^<]*(lös|sol|svar|facit)[^<]*<\/a>/i;
 const HEADING = /<(h\d|strong|summary)\b[^>]*>(.*?)<\/\1>/gis;
 /** What can say which year the files below it are of. */
 const YEAR_HEADING = /<(h\d|strong|summary|p|b)\b[^>]*>((?:(?!<\/?\1\b|<a\s).)*)<\/\1>/gis;
 /** "2023", "Tentor 2023/2024:" and "2024-2025", which starts with the year of its exams. */
-const ONLY_YEAR = /^\D*(20\d\d)(?:\s*[-–/]\s*(?:20)?\d\d)?\D*$/;
+const ONLY_YEAR = /^\D*(20\d\d)(\s*[-–/]\s*(?:20\d\d|\d\d?))?\D*$/;
 const CANVAS_FILE = /\/courses\/\d+\/files\/\d+/;
 /** Files that teachers share from their own Dropbox. */
 const DROPBOX_PDF = /^https:\/\/www\.dropbox\.com\/(s|scl\/fi)\/\w+\/[^/?]+\.pdf(\?|$)/i;
@@ -113,6 +119,22 @@ function lastLineOf(html: string): string {
   return textOf(html.slice(start));
 }
 
+/** The text after a link on its line, or after that to its solutions, as in "[Tenta] och [lösningar], 15.01.22". */
+function textAfter(rest: string): string {
+  const [text = ""] = rest.split(LINE_END, 1);
+  const solutions = SOLUTIONS_LINK.exec(rest)?.[0];
+  return textOf(solutions ? (rest.slice(solutions.length).split(LINE_END, 1)[0] ?? "") : text);
+}
+
+/** The first cell of the table column that a link right after `before` is in. */
+function columnOf(before: string): string {
+  const table = before.slice(before.toLowerCase().lastIndexOf("<table"));
+  if (!/^<table/i.test(table) || /<\/table/i.test(table)) return "";
+  const rows = table.split(/<tr\b/i).slice(1);
+  const column = [...(rows.at(-1) ?? "").matchAll(CELL_START)].length;
+  return rows.length > 1 && column > 0 ? textOf(`<td${rows[0]!.split(CELL_START)[column] ?? ""}`) : "";
+}
+
 /** The headings in `html` and where each ends, with the year of those that name one. */
 const yearHeadingsOf = (html: string) =>
   [...html.matchAll(YEAR_HEADING)].flatMap((match) => {
@@ -121,10 +143,10 @@ const yearHeadingsOf = (html: string) =>
     const text = textOf(content)
       .replaceAll(/\(.*?\)/g, "")
       .trim();
-    const year = ONLY_YEAR.exec(text)?.[1];
+    const [, year, end] = ONLY_YEAR.exec(text) ?? [];
     // Other paragraphs say nothing of what follows them, but another heading or several years start a section without a year.
     const isHeading = /20\d\d/.test(text) || (tag.toLowerCase() !== "p" && /[a-zåäö]/i.test(text));
-    return year || isHeading ? [{ end: match.index + all.length, year }] : [];
+    return year || isHeading ? [{ end: match.index + all.length, year, isStudyYear: Boolean(end) }] : [];
   });
 
 /** The files that a page with `title` at `siteUrl` links to, or a syllabus. */
@@ -138,6 +160,7 @@ export function linksOfText(page: string, title: string, siteUrl: string): FileL
     if (!url) return [];
     const heading = headings.findLast(({ end }) => end <= match.index)?.text ?? "";
     const before = html.slice(0, match.index);
+    const section = sections.findLast(({ end }) => end <= match.index);
     const names = CANVAS_FILE.test(url) ? [attribute(tag, "title"), textOf(content)] : [fileNameOf(url), textOf(content)];
     return [
       {
@@ -145,8 +168,10 @@ export function linksOfText(page: string, title: string, siteUrl: string): FileL
         names,
         context: `${title} ${heading} ${textOf(before).slice(-CONTEXT_LENGTH)}`,
         line: lastLineOf(before),
-        after: textOf(html.slice(match.index + match[0].length).split(LINE_END, 1)[0] ?? ""),
-        year: sections.findLast(({ end }) => end <= match.index)?.year,
+        after: textAfter(html.slice(match.index + match[0].length)),
+        year: section?.year,
+        isStudyYear: section?.isStudyYear,
+        column: columnOf(before),
       },
     ];
   });
@@ -200,25 +225,46 @@ const SAYS_NOTHING =
 const WITH_SOLUTIONS = /(?<![a-zåäö])(med|with) (lösning|solution)[a-zåäö]*:?$/i;
 
 /** Says when the exam that a link names was, as in "Here is the exam from 29 October 2026". */
-const FROM_DAY = /^\s*(från|from|given|den|for|för)(?![a-zåäö])/i;
+const FROM_DAY = /^\s*(från|from|given|den|for|för)(?![a-zåäö])|^\s*[,:]\s*\d\d[.-]?\d\d[.-]?\d\d(?!\d)/i;
 
 /** Which of its year's exams one is, as in "Ordinarie tenta", "Andra omtentan" and "Tenta 3", each in a group of its own. */
 const SITTING =
-  /(ordinarie|(?<![a-z])examens?(?![a-z]))|((?:första|first) (?:om|re-?ex)|(?<!(?:andra|second) )re-?exam|omtenta(?:men)?[-_ ]*1(?!\d))|((?:andra|second) (?:om|re-?ex)|omtenta(?:men)?[-_ ]*2(?!\d))|(?<!om)(?:tenta(?:men)?|exam)[-_ ]*([1-3])(?!\d)/gi;
+  /(ordinarie|(?<![a-z])examens?(?![a-z]))|((?:första|first) (?:om|re-?ex)|(?<!(?:andra|second) )re-?exam|omtenta(?:men)?[-_ ]*1(?!\d))|((?:andra|second) (?:om|re-?ex)|omtenta(?:men)?[-_ ]*2(?!\d))|(?<!om|del)(?:tenta(?:men)?|exam)[-_ ]*([1-3])(?!\d)/gi;
 
-/**
- * An exam in a section of a year, as "Omtenta 1" under "2023". It counts only when the link or its line says which of the
- * year's exams it is, since they would be the same exam without it.
- */
-function examOfYear({ line, year, after = "" }: FileLink, names: readonly string[]): ExamFile | null {
-  const yearOfLine = FROM_DAY.test(after) ? ONLY_YEAR.exec(after.trim())?.[1] : undefined;
-  const sectionYear = yearOfLine ?? year;
-  const file = sectionYear && !isPractice(line) ? readFileName(names, sectionYear) : null;
+/** "2022:23" in a name. */
+const STUDY_YEAR = /20(\d\d)[-_:/ ]?(\d\d)(?!\d)/;
+
+const isStudyYearIn = (text: string) => {
+  const [, from, to] = STUDY_YEAR.exec(text) ?? [];
+  return Boolean(from) && Number(to) === Number(from) + 1;
+};
+
+/** The number in the year of the exam that a link is to, when its line or name says it. */
+function sittingOf(line: string, names: readonly string[]): number | undefined {
   // The link's own words end its line, as in "Andra [omtentan]", and a line can go on from one exam to the next.
   const [, ...groups] = [...`${names.join(" ")} ${line} ${names.at(-1)}`.matchAll(SITTING)].at(-1) ?? [];
-  const number = groups.at(-1) ?? String(groups.findIndex(Boolean) + 1);
-  const variant = number === "0" ? undefined : number;
-  return file?.date.length === YEAR_LENGTH && variant ? { ...file, variant, label: `${variant} ` } : null;
+  const number = Number(groups.at(-1) ?? groups.findIndex(Boolean) + 1);
+  return number > 0 ? number : undefined;
+}
+
+/**
+ * An exam that only has its year, as "Omtenta 1" under "2023", with which of the year's exams it is. A year from the
+ * heading counts only with that, since the exams of the year would be the same exam without it.
+ */
+function examOfYear(link: FileLink, names: readonly string[], named: ExamFile | null): ExamFile | null {
+  const { line, after = "" } = link;
+  if (isPractice(line)) return named;
+  const [, yearAfter, endAfter] = (FROM_DAY.test(after) && ONLY_YEAR.exec(after.trim())) || [];
+  const year = yearAfter ?? link.year;
+  const file = named ?? (year ? readFileName(names, year) : null);
+  const number = sittingOf(line, names);
+  if (!file || file.date.length !== YEAR_LENGTH || file.kind === "quiz" || !number) return named;
+  const isHeadingStudyYear = yearAfter ? Boolean(endAfter) : Boolean(link.isStudyYear);
+  // "TMA976_2023_Exam2.pdf" stands under "2022/2023".
+  const isInHeading = isHeadingStudyYear && year && [0, 1].includes(Number(file.date) - Number(year));
+  const isStudyYear = isInHeading || isStudyYearIn(names.join(" ")) || /(?<![a-zåäö])ht[- _]?\d\d(?!\d)/i.test(names.join(" "));
+  const variant = String(number);
+  return { ...file, ...(isInHeading && { date: year }), variant, label: `${variant} `, sitting: { number, isStudyYear } };
 }
 
 const yearsAfter = (date: string, years: number) => String(Number(date.slice(0, YEAR_LENGTH)) + years);
@@ -258,7 +304,7 @@ const hasOwnFile = (code: string, one: NamedLink, all: readonly NamedLink[]) =>
  */
 export function examFilesOf(links: readonly FileLink[], course: Pick<Course, "course_code" | "name" | "created_at">): LinkedFile[] {
   const ownCodes = courseCodesIn([course.course_code, course.name].join(" "));
-  const read = links.flatMap((link) => {
+  const linked = links.flatMap((link) => {
     const { url, names: given, context, line, after = "" } = link;
     const telling = given.filter((name) => !SAYS_NOTHING.test(name));
     // Canvas cuts long link texts short, so one that only starts the file's name says nothing more.
@@ -267,12 +313,14 @@ export function examFilesOf(links: readonly FileLink[], course: Pick<Course, "co
     );
     if (!isDocument(names[0] ?? "")) return [];
     // "Lösning" on a link and "MVE013_231023.pdf" on its file say more together than apart.
-    const file = readFileName(names, line) ?? (FROM_DAY.test(after) ? readFileName(names, after) : null) ?? examOfYear(link, names);
+    const read = readFileName(names, line);
+    const hasDay = read && read.date.length > YEAR_LENGTH;
+    const file = hasDay ? read : examOfYear(link, names, (FROM_DAY.test(after) ? readFileName(names, after) : null) ?? read);
     // A link such as "Series solutions" on a line with a year is seldom of an exam.
     const isVague = file?.date.length === YEAR_LENGTH && !mentionsExams([...names, line].join(" "));
     if (!file || isVague || !mentionsExams([...names, context].join(" "))) return [];
     const codes = [...new Set([...ownCodes, ...courseCodesIn(names.join(", "))])];
-    const [named = []] = [names.join(", "), line]
+    const [named = []] = [names.join(", "), link.column ?? "", line]
       .map((text) => courseCodesIn(text).filter((code) => ownCodes.includes(code)))
       .filter((found) => found.length > 0);
     const said = given.at(-1);
@@ -280,7 +328,7 @@ export function examFilesOf(links: readonly FileLink[], course: Pick<Course, "co
     const isWithSolutions = said && SAYS_NOTHING.test(said) && WITH_SOLUTIONS.test(line.trim());
     return { name: names.join(" "), file: isWithSolutions ? { ...file, hasSolution: true } : file, codes, named, url };
   });
-  const files = read.map((one) => ({ ...one, codes: one.codes.filter((code) => !hasOwnFile(code, one, read)) }));
+  const files = linked.map((one) => ({ ...one, codes: one.codes.filter((code) => !hasOwnFile(code, one, linked)) }));
   const latest = course.created_at ? monthAfterExamsOf(course.created_at) : "";
   const abandoned = course.created_at && yearsAfter(course.created_at, MAX_YEARS_OF_USE);
   // A page can link to a file twice, and only one of the links need say when its exam was.

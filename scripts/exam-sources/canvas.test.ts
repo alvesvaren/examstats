@@ -12,6 +12,8 @@ const module = (name: string, ...items: string[]) =>
   `<div class="item-group-condensed context_module " aria-label="${name}" id="context_module_1">
      <ul class="ig-list items context_module_items ">${items.join("")}</ul></div>`;
 
+const cell = (id: number, text: string) => `<td><a href="/courses/1/files/${id}">${text}</a></td>`;
+
 describe("itemsOfModules", () => {
   it("reads the files with the module they are in, and the pages about exams", () => {
     const html =
@@ -168,14 +170,28 @@ describe("examFilesOf", () => {
       <p>Modelltenta 1, ${linkTo(6, "lösningar")}</p><p>${linkTo(7, "Tenta")}</p>
       <h3>Tentor utan år</h3><p>${linkTo(8, "Tenta 1")}</p><p>${linkTo(9, "Re-examination")} for 2024/2025</p>`;
     const files = examFilesOf(linksOfText(html, "Tentor", SITE), { course_code: "TMA976", name: "" });
-    expect(files.map((f) => [f.url.split("/").at(-1), f.date, f.variant])).toEqual([
-      ["1", "2023", "1"],
-      ["2", "2023", "1"],
-      ["3", "2021", "1"],
-      ["4", "2021", "3"],
-      ["5", "2021", "3"],
-      ["9", "2024", "2"],
+    expect(files.map((f) => [f.url.split("/").at(-1), f.date, f.sitting?.number, f.sitting?.isStudyYear])).toEqual([
+      ["1", "2023", 1, true],
+      ["2", "2023", 1, true],
+      ["3", "2021", 1, false],
+      ["4", "2021", 3, false],
+      ["5", "2021", 3, false],
+      ["9", "2024", 2, true],
     ]);
+  });
+
+  it("reads the date after the link to an exam's solutions as the exam's too", () => {
+    const html = `<p><a title="tenta3-HT21.pdf" href="/courses/1/files/1">Tenta</a> och
+      <a title="sol-tenta3-HT21.pdf" href="/courses/1/files/2">lösningsförslag</a>, 18.08.22<br></p>`;
+    const files = examFilesOf(linksOfText(html, "", SITE), { course_code: "TMA683", name: "" });
+    expect(files.map((f) => f.date)).toEqual(["2022-08-18", "2022-08-18"]);
+  });
+
+  it("reads which course an exam is of from the heading of its column", () => {
+    const html = `<h3>Gamla tentor</h3><table><tr><th>Datum</th><th>TMV137</th><th>MVE630</th><th>Svar</th></tr>
+      <tr><th>Januari 2025</th>${cell(1, "Tentamen (PDF)")}${cell(2, "Tentamen (PDF)")}${cell(3, "Lösningar (PDF)")}</tr></table>`;
+    const files = examFilesOf(linksOfText(html, "", SITE), { course_code: "TMV137/MVE630", name: "" });
+    expect(files.map((f) => `${f.url.split("/").at(-1)} ${f.code}`)).toEqual(["1 TMV137", "2 MVE630", "3 TMV137", "3 MVE630"]);
   });
 
   it("gives courses that share a page their own exams when each has one, and all of them a shared one", () => {

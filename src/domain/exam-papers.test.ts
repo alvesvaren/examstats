@@ -13,6 +13,13 @@ const paper = (date: string | null, overrides: Partial<ExamPaper> = {}): ExamPap
 const grades = (U: number) => ({ U, "3": 1, "4": 0, "5": 0, G: 0, VG: 0, TG: 0 });
 const part = (type: string, date: string, U: number): Part => ({ type, code: type, sittings: [{ date, grades: grades(U) }] });
 
+/** The parts of a course with an exam on each day. */
+const course = (...days: [date: string, students: number][]) => days.map(([date, students]) => part("Tentamen", date, students));
+
+/** The dates of a paper that only says it is exam `number` of `year`. */
+const nth = (year: string, number: number, isStudyYear: boolean, parts: readonly Part[]) =>
+  papersOf([paper(year, { variant: String(number), sitting: { number, isStudyYear } })], parts).map((p) => p.date);
+
 /** The dates of a paper called "270325" in a course with exams on `days`. */
 const datesWithExamsOn = (...days: string[]) => {
   const parts = ["2015-01-15", ...days].map((day) => part("Tentamen", day, 7));
@@ -47,6 +54,34 @@ describe("papersOf", () => {
     expect(dates(parts)).toEqual(["2019-01-15"]);
     expect(dates([...parts, part("Tentamen", "2019-01-16", 7)])).toEqual(["2019-01"]);
     expect(papersOf([paper("2019-01"), paper("2019-01-15")], parts)).toHaveLength(1);
+  });
+
+  describe("with only the number of an exam in its year", () => {
+    const autumn = course(
+      ["2022-10-28", 70],
+      ["2023-01-04", 23],
+      ["2023-08-24", 10],
+      ["2023-10-27", 77],
+      ["2024-01-04", 13],
+      ["2024-08-29", 11],
+    );
+    const winter = course(["2022-01-14", 142], ["2022-04-12", 37], ["2022-08-18", 17], ["2023-01-13", 153], ["2023-04-04", 18]);
+
+    it("finds its day, counted from the regular exam", () => {
+      expect([1, 2, 3].map((number) => nth("2023", number, false, autumn)[0])).toEqual(["2023-10-27", "2024-01-04", "2024-08-29"]);
+      expect([1, 2, 3].map((number) => nth("2021", number, true, winter)[0])).toEqual(["2022-01-14", "2022-04-12", "2022-08-18"]);
+    });
+
+    it("gives only the year when the results lack the day", () => {
+      expect(nth("2022", 3, true, winter)).toEqual(["2023"]);
+      expect(nth("2025", 2, false, autumn)).toEqual(["2026"]);
+    });
+
+    it("leaves out an exam whose year would be a guess", () => {
+      expect(nth("2022", 1, false, winter)).toEqual([]);
+      expect(nth("2022", 2, true, course(["2022-06-03", 31], ["2023-06-02", 38]))).toEqual([]);
+      expect(nth("2022", 1, true, [])).toEqual([]);
+    });
   });
 
   it("does not move the day of an exam that the results do not have yet", () => {
