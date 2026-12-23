@@ -30,7 +30,7 @@ export function knownDate(year: string, month = "", day = ""): string {
 
 /** Whole names and abbreviations only, since "marked" and "separate" also start like months. */
 const MONTHS = [
-  "jan(?:uari|uary)?",
+  "jan(?:uari|uary)?|jnauary",
   "feb(?:ruari|ruary)?",
   "mar(?:s|ch)?",
   "apr(?:il?)?",
@@ -125,7 +125,7 @@ const COURSE_CODE = new RegExp(`${AFTER_WORD}([a-z]{3})[ -]?(\\d{3})(?=(?:20\\d\
 const YEARS = /(20\d\d)[-–](20\d\d)(?!\d)/g;
 /** Practice material, and files with only a part of an exam. Courses are about modelling, statistics and project management. */
 const NOT_AN_EXAM =
-  /exemp(?!el på l)|prov(tenta|dugga)|typ(tent|dugg)|(?<![a-z])((prov|test)[-_ ]*|ex[-_ ]+)(tent|tnt|dugg|exam)|(?<![a-z])ex(tnt|dugg)|(tentamens|exam)beskrivning|(exam|tenta(men)?)[-_ ]*types|pm[-_ ]*tenta|adressavkodning|assemblerprogrammering|begrepp|bevis[-_ ]?sats|sant[-_ ]*falskt|schema|(?<!ans[-_ ])sammanfattning|repetit|^svar(are| till)[-_ ]*uppg|slides|pictures|mock(?![a-z])|exercise|example|datx\d|tentaplugg|(?<![a-z])(kap(itel)?[-_ ]*\d|vecka|homework)|(exam|tenta(mens?)?)[-_ ]*regler|till[-_ ]*extra|l[äa]sanvisn|övn|ovn|demo(?!gra|kra)|fiktiv|model(?!ing|ling|ler|[-_ ]*sol)|tr[äa]ning|practice|formel|formula|blankett|(?<![a-z])cover|kriteri|(exam|tenta(men)?)[-_ ]*info|instruktion|teorilista|summary|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t(?![-_ ]?(led|manag|ekonom|plan|styr|org))|labb?(?![a-z])|workshop|examens(?![-_ ]*(thes|with))|instudering|fig(?![a-z])|figur|topics|sample|samling|presentation|protokoll|resultat|results|(tenta(mens?)?|exam)[-_ ]*statisti|statisti(k|cs)[-_ ]*(för|for|från|of|over)|granskning|genomgång|anteckn|kandidat|expectation|(?<!be)räkning|(?<!re-?)examinat|student|(?<![a-z])ss?\d\d(?!\d)|fel facit|(?<![a-z])(personal|rep)(?![a-z])/;
+  /exemp(?!el på l)|prov(tenta|dugga)|typ(tent|dugg)|(?<![a-z])((prov|test)[-_ ]*|ex[-_ ]+)(tent|tnt|dugg|exam)|(?<![a-z])ex(tnt|dugg)|(tentamens|exam)beskrivning|(exam|tenta(men)?)[-_ ]*types|pm[-_ ]*tenta|adressavkodning|assemblerprogrammering|begrepp|bevis[-_ ]?sats|sant[-_ ]*falskt|schema|(?<!ans[-_ ])sammanfattning|repetit|^svar(are| till)[-_ ]*uppg|slides|pictures|mock(?![a-z])|exercise|example|datx\d|problem\d+re-?exam|tentaplugg|(?<![a-z])(kap(itel)?[-_ ]*\d|vecka|homework)|(exam|tenta(mens?)?)[-_ ]*regler|till[-_ ]*extra|l[äa]sanvisn|övn|ovn|demo(?!gra|kra)|fiktiv|model(?!ing|ling|ler|[-_ ]*sol)|tr[äa]ning|practice|formel|formula|blankett|(?<![a-z])cover|kriteri|(exam|tenta(men)?)[-_ ]*info|instruktion|teorilista|summary|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t(?![-_ ]?(led|manag|ekonom|plan|styr|org))|labb?(?![a-z])|workshop|examens(?![-_ ]*(thes|with))|instudering|fig(?![a-z])|figur|topics|sample|samling|presentation|protokoll|resultat|results|(tenta(mens?)?|exam)[-_ ]*statisti|statisti(k|cs)[-_ ]*(för|for|från|of|over)|granskning|genomgång|anteckn|kandidat|expectation|(?<!be)räkning|(?<!re-?)examinat|student|(?<![a-z])ss?\d\d(?!\d)|fel facit|(?<![a-z])(personal|rep)(?![a-z])/;
 /** Only in a file's own name, since teachers also call a real exam from an earlier year a trial exam. */
 const TRIAL_EXAM = /(?<![a-z])trial[-_ ]*exam/;
 /** The year that starts a name such as "15-exam-sol.pdf". */

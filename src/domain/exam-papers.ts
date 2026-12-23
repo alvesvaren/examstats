@@ -50,14 +50,25 @@ export const sharedExamsFileSchema = z.object({
 });
 export type SharedExamsFile = z.infer<typeof sharedExamsFileSchema>;
 
-/** The papers by course code, where a shared exam that any of its courses has comes after what each course has of its own. */
-export function papersByCourse(papers: readonly SourcedPaper[], shared: SharedExamsFile["exams"]): Map<string, SourcedPaper[]> {
+/**
+ * The papers by course code, where a shared exam that any of its courses has comes after what each course has of its own.
+ * A shared exam also gives its day to a paper with only its month.
+ */
+export function papersByCourse(sourced: readonly SourcedPaper[], shared: SharedExamsFile["exams"]): Map<string, SourcedPaper[]> {
+  const days = new Map(shared.flatMap(({ date, codes }) => codes.map((code) => [`${code} ${date.slice(0, MONTH_LENGTH)}`, date])));
+  const papers = sourced.map((paper) => ({
+    ...paper,
+    date: (paper.kind === "exam" ? days.get(`${paper.code} ${paper.date}`) : undefined) ?? paper.date,
+  }));
   const byCode = Map.groupBy(papers, ({ code }) => code);
   const borrowed = shared.flatMap(({ date, codes }) => {
     const ofDay = codes.flatMap((code) => (byCode.get(code) ?? []).filter((paper) => paper.date === date && paper.kind === "exam"));
     return codes.flatMap((code) => ofDay.filter((paper) => paper.code !== code).map((paper) => ({ ...paper, code })));
   });
-  return Map.groupBy([...papers, ...borrowed], ({ code }) => code);
+  // Its own page can link to a borrowed exam too, and know only its year.
+  const links = new Set(borrowed.map((paper) => `${paper.code} ${linkOf(paper)}`));
+  const own = papers.filter((paper) => paper.date?.length === FULL_DATE_LENGTH || !links.has(`${paper.code} ${linkOf(paper)}`));
+  return Map.groupBy([...own, ...borrowed], ({ code }) => code);
 }
 
 /** The link that a paper always has. */

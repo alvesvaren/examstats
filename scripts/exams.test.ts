@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { SourcedPaper } from "../src/domain/exam-papers.ts";
-import { readCovers } from "./exam-sources/archive-covers.ts";
+import { onDayOfCover, withoutMisfiled } from "./exam-sources/covers.ts";
 import { courseCodesOf, papersOfPage } from "./exam-sources/chalmerstenta.ts";
 import * as ftek from "./exam-sources/ftek.ts";
 import * as coursePages from "./exam-sources/course-pages.ts";
@@ -288,10 +288,16 @@ describe("quizzes at indomet.github.io", () => {
   });
 });
 
-describe("readCovers", () => {
-  it("drops minutes filed as an exam, and corrects a day that the exam itself disagrees with", () => {
-    const papers = [paper("a", "DAT043", "2020-08-19"), paper("a", "DAT043", "2021-08-19"), paper("a", "IMS145", "2026-06-01")];
-    expect(readCovers(papers).map(({ code, date }) => `${code} ${date}`)).toEqual(["DAT043 2021-08-19", "IMS145 2026-01-07"]);
+describe("what the first pages of papers say", () => {
+  it("drops minutes filed as an exam", () => {
+    const papers = [paper("a", "DAT043", "2020-08-19"), paper("a", "DAT043", "2021-08-19")];
+    expect(withoutMisfiled(papers).map(({ date }) => date)).toEqual(["2021-08-19"]);
+  });
+
+  it("moves an exam to the day that it says itself, whatever its page says", () => {
+    const url = "https://canvas.chalmers.se/courses/36868/files/4874395";
+    const numbered = { ...paper("a", "MVE700", "2025"), paper: url, variant: "3", sitting: { number: 3, isStudyYear: true } };
+    expect(onDayOfCover(numbered)).toEqual({ ...paper("a", "MVE700", "2026-08-20"), paper: url });
   });
 });
 

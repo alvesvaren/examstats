@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Part } from "./course-stats.ts";
-import { gradesOfPaper, hostsOf, papersOf, type ExamPaper } from "./exam-papers.ts";
+import { gradesOfPaper, hostsOf, papersByCourse, papersOf, type ExamPaper } from "./exam-papers.ts";
 
 const paper = (date: string | null, overrides: Partial<ExamPaper> = {}): ExamPaper => ({
   date,
@@ -25,6 +25,26 @@ const datesWithExamsOn = (...days: string[]) => {
   const parts = ["2015-01-15", ...days].map((day) => part("Tentamen", day, 7));
   return papersOf([paper("2027-03-25", { otherDate: "2025-03-27" })], parts).map((p) => p.date);
 };
+
+describe("papersByCourse", () => {
+  const shared = [{ date: "2020-01-08", codes: ["AAA111", "BBB222"] }];
+  const datesOf = (papers: readonly ExamPaper[]) =>
+    papersByCourse(
+      papers.map((p, i) => ({ ...p, code: i === 0 ? "AAA111" : "BBB222", source: "a" })),
+      shared,
+    )
+      .get("BBB222")
+      ?.map((p) => p.date);
+
+  it("gives a shared exam to every course, and its day to a paper with only the month", () => {
+    expect(datesOf([paper("2020-01-08")])).toEqual(["2020-01-08"]);
+    expect(datesOf([paper("2020-01")])).toEqual(["2020-01-08"]);
+  });
+
+  it("drops the course's own link to a shared exam when that knows less of the date", () => {
+    expect(datesOf([paper("2020-01-08"), paper("2020")])).toEqual(["2020-01-08"]);
+  });
+});
 
 describe("papersOf", () => {
   it("puts the newest first and those without a date last, whatever they know of the date", () => {

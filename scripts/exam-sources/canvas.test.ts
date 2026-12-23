@@ -234,6 +234,17 @@ describe("examFilesOf", () => {
     expect(files.map((f) => `${f.url.split("/").at(-1)} ${f.code}`)).toEqual(["1 TMV137", "2 MVE630", "3 TMV137", "3 MVE630"]);
   });
 
+  it("reads a table with a row shorter than the cell beside it", () => {
+    const html = `<table><tr><th>Datum</th><th rowspan="3">X</th></tr><tr></tr><tr>${cell(1, "tenta")}</tr></table>`;
+    expect(linksOfText(html, "Tentor", SITE).map((link) => link.column)).toEqual(["Datum"]);
+  });
+
+  it("reads an empty link that an editor left behind only when the file's name has the date", () => {
+    const html = `<p>2025-01-15: ${linkTo(1, "")}<a title="tenta_240112.pdf" href="/courses/1/files/2"></a>${linkTo(3, "tenta")}</p>`;
+    const files = examFilesOf(linksOfText(html, "Tentor", SITE), { course_code: "TMA976", name: "" });
+    expect(files.map((f) => `${f.url.split("/").at(-1)} ${f.date}`)).toEqual(["3 2025-01-15", "2 2024-01-12"]);
+  });
+
   it("counts the columns and rows that a cell takes up to find the heading of its column", () => {
     const wide = `<table><tr><th>Datum</th><th colspan="2">TMV137</th><th colspan="2">MVE630</th></tr>
       <tr><td>Januari 2025</td>${cell(1, "Tentamen")}<td></td>${cell(2, "Tentamen")}<td></td></tr></table>`;

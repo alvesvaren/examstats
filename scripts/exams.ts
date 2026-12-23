@@ -10,6 +10,7 @@ import { examPapersFileSchema, type SourcedPaper } from "../src/domain/exam-pape
 import { canvas, guCanvas } from "./exam-sources/canvas.ts";
 import { chalmerstenta } from "./exam-sources/chalmerstenta.ts";
 import { coursePages } from "./exam-sources/course-pages.ts";
+import { onDayOfCover } from "./exam-sources/covers.ts";
 import { computerScience, mathematics } from "./exam-sources/department-pages.ts";
 import { eSection } from "./exam-sources/dropbox.ts";
 import { ftek } from "./exam-sources/ftek.ts";
@@ -87,7 +88,7 @@ export async function refreshPapers(sources: readonly ExamSource[], previous: re
       }
       try {
         const leftOut: unknown[] = [];
-        const papers = (await fetchPapers((error) => leftOut.push(error))).map((paper) => ({ ...paper, source: name }));
+        const papers = (await fetchPapers((error) => leftOut.push(error))).map((paper) => onDayOfCover({ ...paper, source: name }));
         if (!papers.length || papers.length < kept.length * MIN_KEPT_SHARE) {
           throw new Error(`found ${papers.length} papers, and had ${kept.length}`);
         }

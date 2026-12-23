@@ -140,14 +140,14 @@ function columnOf(before: string): string {
   const table = before.slice(before.toLowerCase().lastIndexOf("<table"));
   if (!/^<table/i.test(table) || /<\/table/i.test(table)) return "";
   /** The cell of each column in the row so far, and how many more rows it goes on for. */
-  let columns: { cell: string; rowsLeft: number }[] = [];
+  let columns: ({ cell: string; rowsLeft: number } | undefined)[] = [];
   let headings: string[] = [];
   let column = -1;
   const rows = table.split(/<tr\b/i).slice(1);
   for (const [index, row] of rows.entries()) {
     const above = columns;
     columns = [];
-    for (const [i, { cell, rowsLeft }] of above.entries()) if (rowsLeft > 0) columns[i] = { cell, rowsLeft: rowsLeft - 1 };
+    for (const [i, held] of above.entries()) if (held && held.rowsLeft > 0) columns[i] = { ...held, rowsLeft: held.rowsLeft - 1 };
     column = -1;
     for (const part of row.split(CELL_START).slice(1)) {
       const cell = `<td${part}`;
@@ -179,7 +179,7 @@ export function linksOfText(page: string, title: string, siteUrl: string): FileL
   const html = withoutComments(page);
   const headings = [...html.matchAll(HEADING)].map((match) => ({ end: match.index + match[0].length, text: textOf(match[2] ?? "") }));
   const sections = yearHeadingsOf(html);
-  return [...html.matchAll(LINK)].flatMap((match) => {
+  const links = [...html.matchAll(LINK)].flatMap((match) => {
     const [, tag = "", content = ""] = match;
     const url = fileUrlOf(attribute(tag, "href"), siteUrl);
     if (!url) return [];
@@ -187,8 +187,11 @@ export function linksOfText(page: string, title: string, siteUrl: string): FileL
     const before = html.slice(0, match.index);
     const section = sections.findLast(({ end }) => end <= match.index);
     const names = CANVAS_FILE.test(url) ? [attribute(tag, "title"), textOf(content)] : [fileNameOf(url), textOf(content)];
+    const isEmpty = !textOf(content) && !content.includes("<img");
+    if (isEmpty && (readFileName(names)?.date.length ?? 0) <= YEAR_LENGTH) return [];
     return [
       {
+        isEmpty,
         url,
         names,
         context: `${title} ${heading} ${textOf(before).slice(-CONTEXT_LENGTH)}`,
@@ -200,6 +203,9 @@ export function linksOfText(page: string, title: string, siteUrl: string): FileL
       },
     ];
   });
+  // Editors leave empty links behind on lines about other exams. Nobody sees them, so only the file's own name counts.
+  const [visible = [], empty = []] = [false, true].map((isEmpty) => links.filter((link) => link.isEmpty === isEmpty));
+  return [...visible, ...empty.map((link) => ({ ...link, line: "", after: "" }))].map(({ isEmpty: _, ...link }) => link);
 }
 
 /** Whether a page called `title` can have old exams. Teachers often list them in the course memo, the "kurs-PM". */
@@ -455,9 +461,10 @@ async function linksOfCourse({ id, syllabus_body: syllabus }: Course, siteUrl: s
 function withoutVaguerDates(files: readonly LinkedFile[]): LinkedFile[] {
   const sameFile = Map.groupBy(files, ({ code, url }) => `${code} ${url}`);
   return files.filter(
-    ({ code, url, date, hasPaper, hasSolution }) =>
-      !(hasPaper && hasSolution && date.length === YEAR_LENGTH) ||
-      !sameFile.get(`${code} ${url}`)?.some((other) => other.date.length > YEAR_LENGTH && other.date.startsWith(date)),
+    ({ code, url, date, sitting, hasPaper, hasSolution }) =>
+      !((sitting ?? (hasPaper && hasSolution)) && date.length === YEAR_LENGTH) ||
+      // The re-exam of a year can be in the next one.
+      !sameFile.get(`${code} ${url}`)?.some((other) => other.date.length > YEAR_LENGTH && (sitting ?? other.date.startsWith(date))),
   );
 }
 
