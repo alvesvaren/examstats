@@ -169,6 +169,20 @@ export const sv: Messages = {
     passed: (rate) => `${f.percent(rate)} godkända`,
   },
 
+  papers: {
+    title: "Gamla tentor",
+    date: "Datum",
+    unknownDate: "Okänt datum",
+    exam: "Tenta",
+    solution: "Facit",
+    examWithSolution: "Tenta med facit",
+    quiz: "Dugga",
+    showAll: (count) => `Visa alla ${f.count(count)}`,
+    otherCodes: "Samma kurs under andra koder:",
+    countOf: (code, count) => `${code} (${f.count(count)})`,
+    source: (hosts) => `Delade av studenter på ${f.list(hosts)}. Länkarna går dit.`,
+  },
+
   planner: {
     findProgramme: "Hitta ditt program för att planera ett år med kurser.",
     searchPlaceholder: "Program, till exempel Informationsteknik eller TKITE",

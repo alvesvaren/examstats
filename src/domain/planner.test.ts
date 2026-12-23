@@ -101,6 +101,7 @@ const stats = (code: string, passed: number, failed: number, surveyAnswers: Surv
     surveyAnswers,
     periods: [],
     examiners: [],
+    paperCount: 0,
   });
 
 const keys = (rounds: readonly PlanRound[]) => rounds.map((r) => r.key);

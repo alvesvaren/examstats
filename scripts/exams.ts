@@ -1,0 +1,75 @@
+/**
+ * Reads the sites that share old exams and writes `data/exams.json`: links to each paper and its solutions by course and
+ * date. It never downloads the papers, since their authors hold the copyright. A weekly GitHub Action runs it and commits
+ * the file when the links change, and `pnpm snapshot` reads it.
+ */
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { z } from "zod";
+import { examPapersFileSchema, type SourcedPaper } from "../src/domain/exam-papers.ts";
+import { chalmerstenta } from "./exam-sources/chalmerstenta.ts";
+import type { ExamSource } from "./exam-sources/source.ts";
+import { toJsonLines } from "./json-lines.ts";
+
+const parseEnv = () => z.object({ OUT_FILE: z.string().default("data/exams.json") }).parse(process.env);
+
+/** In order of preference, for a paper that several of them have. */
+const SOURCES: readonly ExamSource[] = [chalmerstenta];
+
+/** A source that suddenly has less than this share of its papers has more likely broken than removed them. */
+const MIN_KEPT_SHARE = 0.5;
+
+export interface Refresh {
+  papers: SourcedPaper[];
+  /** Why each source that could not be read kept its previous papers. */
+  failures: string[];
+}
+
+/**
+ * The papers of every source, by course code and date. The sites are small and run by students, so one that is down or
+ * has changed keeps its `previous` papers instead of stopping the others.
+ */
+export async function refreshPapers(sources: readonly ExamSource[], previous: readonly SourcedPaper[]): Promise<Refresh> {
+  const results = await Promise.all(
+    sources.map(async ({ name, fetchPapers }) => {
+      const kept = previous.filter((p) => p.source === name);
+      try {
+        const papers = (await fetchPapers()).map((paper) => ({ ...paper, source: name }));
+        if (!papers.length || papers.length < kept.length * MIN_KEPT_SHARE) {
+          throw new Error(`found ${papers.length} papers, and had ${kept.length}`);
+        }
+        return { papers: examPapersFileSchema.parse({ papers }).papers, failures: [] };
+      } catch (error) {
+        return { papers: kept, failures: [`${name}: ${error instanceof Error ? error.message : String(error)}`] };
+      }
+    }),
+  );
+  return {
+    // The sort is stable, so papers of the same day stay in the order of `sources`.
+    papers: results.flatMap((r) => r.papers).toSorted((a, b) => a.code.localeCompare(b.code) || (a.date ?? "").localeCompare(b.date ?? "")),
+    failures: results.flatMap((r) => r.failures),
+  };
+}
+
+async function readPrevious(file: string): Promise<SourcedPaper[]> {
+  try {
+    return examPapersFileSchema.parse(JSON.parse(await readFile(file, "utf8"))).papers;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+async function main() {
+  const env = parseEnv();
+  const { papers, failures } = await refreshPapers(SOURCES, await readPrevious(env.OUT_FILE));
+  await mkdir(path.dirname(env.OUT_FILE), { recursive: true });
+  await writeFile(env.OUT_FILE, toJsonLines({}, "papers", papers));
+  for (const [source, own] of Map.groupBy(papers, (p) => p.source)) {
+    console.log(`${source}: ${own.length} papers of ${new Set(own.map((p) => p.code)).size} courses`);
+  }
+  for (const failure of failures) console.error(`Kept the previous papers of ${failure}`);
+  if (failures.length) process.exitCode = 1;
+}
+
+if (import.meta.main) await main();

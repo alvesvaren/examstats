@@ -181,6 +181,21 @@ export const en = {
     passed: (rate: number | null) => `${f.percent(rate)} passed`,
   },
 
+  papers: {
+    title: "Old exams",
+    date: "Date",
+    unknownDate: "Unknown date",
+    exam: "Exam",
+    solution: "Solutions",
+    examWithSolution: "Exam with solutions",
+    quiz: "Quiz",
+    showAll: (count: number) => `Show all ${f.count(count)}`,
+    otherCodes: "The same course under other codes:",
+    countOf: (code: string, count: number) => `${code} (${f.count(count)})`,
+    /** The sites the links lead to. */
+    source: (hosts: readonly string[]) => `Shared by students on ${f.list(hosts)}. The links lead there.`,
+  },
+
   planner: {
     findProgramme: "Find your programme to plan a year of courses.",
     searchPlaceholder: "Programme, such as Software Engineering or TKITE",

@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import type { Part } from "./course-stats.ts";
+import { gradesOfPaper, hostsOf, papersOf, type ExamPaper } from "./exam-papers.ts";
+
+const paper = (date: string | null, overrides: Partial<ExamPaper> = {}): ExamPaper => ({
+  date,
+  kind: "exam",
+  paper: "https://a.example/exam.pdf",
+  solution: null,
+  ...overrides,
+});
+
+const grades = (U: number) => ({ U, "3": 1, "4": 0, "5": 0, G: 0, VG: 0, TG: 0 });
+const part = (type: string, date: string, U: number): Part => ({ type, code: type, sittings: [{ date, grades: grades(U) }] });
+
+describe("papersOf", () => {
+  it("puts the newest first and those without a date last, whatever they know of the date", () => {
+    const papers = [null, "2012", "2019-01-15", "2012-03"].map((date, i) => paper(date, { paper: `https://a.example/${i}.pdf` }));
+    expect(papersOf(papers).map((p) => p.date)).toEqual(["2019-01-15", "2012-03", "2012", null]);
+  });
+
+  it("keeps an exam and a quiz of the same day, and every paper of a month, which can have several exams", () => {
+    const sameDay = [paper("2019-01-15"), paper("2019-01-15", { kind: "quiz" })];
+    const sameMonth = [paper("2012-03"), paper("2012-03", { paper: "https://a.example/other.pdf" })];
+    expect(papersOf(sameDay)).toHaveLength(2);
+    expect(papersOf(sameMonth)).toHaveLength(2);
+  });
+
+  it("takes the first source when none of them has solutions", () => {
+    const first = paper("2019-01-15");
+    expect(papersOf([first, paper("2019-01-15", { paper: "https://b.example/exam.pdf" })])).toEqual([first]);
+  });
+});
+
+describe("gradesOfPaper", () => {
+  it("finds the exam of the same day, not a lab with results that day", () => {
+    const parts = [part("Tentamen", "2019-01-15", 7), part("Laboration", "2019-01-15", 1), part("Laboration", "2020-01-15", 2)];
+    expect(gradesOfPaper(paper("2019-01-15"), parts)).toEqual(grades(7));
+    expect(gradesOfPaper(paper("2020-01-15"), parts)).toBeNull();
+  });
+
+  it("gives a quiz no grades, since the results have none for it", () => {
+    expect(gradesOfPaper(paper("2019-01-15", { kind: "quiz" }), [part("Tentamen", "2019-01-15", 7)])).toBeNull();
+  });
+});
+
+describe("hostsOf", () => {
+  it("names each site once, without www", () => {
+    const papers = ["https://a.example/1.pdf", "https://www.b.example/2.pdf", "https://a.example/3.pdf"];
+    expect(hostsOf(papers.map((url) => paper(null, { paper: url })))).toEqual(["a.example", "b.example"]);
+  });
+});

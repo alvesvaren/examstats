@@ -1,0 +1,47 @@
+name: Weekly exam papers
+
+on:
+  schedule:
+    - cron: "41 5 * * 5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+# The data workflows merge into main, so they take turns.
+concurrency: data-commit
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Fails when a source cannot be read, and still writes the links of the others.
+      - id: exams
+        run: pnpm exams
+      # Links change a few times per study period. main only takes pull requests, so the commit goes through one that
+      # merges at once. The merge deploys the site.
+      - if: ${{ !cancelled() && steps.exams.outcome != 'skipped' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/exams.json
+          if git diff --cached --quiet; then
+            echo "No new exam papers"
+            exit 0
+          fi
+          branch="data/exams-${{ github.run_id }}"
+          git switch -c "$branch"
+          git commit -m "Update exam papers"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" --title "Update exam papers" --body "From the weekly fetch."
+          gh pr merge "$branch" --squash --delete-branch
