@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { SourcedPaper } from "../src/domain/exam-papers.ts";
 import { courseCodesOf, papersOfPage } from "./exam-sources/chalmerstenta.ts";
+import * as ftek from "./exam-sources/ftek.ts";
 import type { ExamSource } from "./exam-sources/source.ts";
 import { refreshPapers } from "./exams.ts";
 
@@ -58,6 +59,63 @@ describe("chalmerstenta.se", () => {
     expect(() => papersOfPage("<h1>Moved</h1>", "DAT038")).toThrow("DAT038: no table of exams");
     const row = "<tr><td>Datum</td></tr><tr><td>2019-01-15</td><td>Tenta</td><td>Borttagen</td><td>[Saknas]</td></tr>";
     expect(() => papersOfPage(row, "DAT038")).toThrow("DAT038: cannot read the row");
+  });
+});
+
+/** A course page of ftek.se with the files at `paths` below the course. */
+const ftekPage = (...paths: string[]) =>
+  paths.map((path) => `<li><a href='https://ftek.se/wp-content/uploads/vbl-documents/abc123/${path}.pdf'>x</a></li>`).join("");
+
+describe("ftek.se", () => {
+  const papers = ftek.papersOfPage(fixture("ftek-course.html"));
+  const folder = "https://ftek.se/wp-content/uploads/vbl-documents/ess117";
+
+  it("reads each course page once from the index, also a second page of a course", () => {
+    const links = ["tma970/", "tma970/", "tma373-2/", "kandxxx/"].map((page) => `<a href="https://ftek.se/kurs/${page}">x</a>`);
+    expect(ftek.coursePagesOf(links.join(""))).toEqual(["tma970", "tma373-2"]);
+  });
+
+  it("reads the exams and quizzes of a course page, and none of its lectures, summaries and exam kits", () => {
+    expect(papers.filter((p) => p.kind === "quiz")).toHaveLength(12);
+    expect(papers.filter((p) => p.kind === "exam")).toHaveLength(61);
+  });
+
+  it("reads the date and whether the file has solutions from its name", () => {
+    const both = `${folder}/Tentor/elnat_2026-01-05_TL.pdf`;
+    expect(papers.find((p) => p.date === "2026-01-05")).toEqual({
+      code: "ESS117",
+      date: "2026-01-05",
+      kind: "exam",
+      paper: both,
+      solution: both,
+    });
+    expect(papers.find((p) => p.date === "2012" && p.kind === "quiz")).toMatchObject({
+      paper: `${folder}/Duggor/elnat_2012.pdf`,
+      solution: null,
+    });
+  });
+
+  it("pairs a paper with the solutions of the same day in a file of their own", () => {
+    const [exam, ...others] = ftek.papersOfPage(ftekPage("Tentor/a_2019-01-15_T", "Tentor/a_2019-01-15_L", "Tentor/a_2020-01-15_L"));
+    expect(others).toEqual([]);
+    expect(exam).toMatchObject({ paper: expect.stringContaining("15_T.pdf"), solution: expect.stringContaining("2019-01-15_L.pdf") });
+  });
+
+  it("reads other ways to write a date", () => {
+    const names = ["a_2011_08_15_TL", "a_2017-10-6_T", "a_2017-10_TL", "a_2013-08-xx_T", "Exam 20190116", "a_2023-06-09 _Tl"];
+    expect(ftek.papersOfPage(ftekPage(...names.map((name) => `Tentor/${name}`))).map((p) => p.date)).toEqual([
+      "2011-08-15",
+      "2017-10-06",
+      "2017-10",
+      "2013-08",
+      "2019-01-16",
+      "2023-06-09",
+    ]);
+  });
+
+  it("leaves out example exams, spans of years and exams of KTH", () => {
+    const paths = ["Tentor/a_2022_exempel-3_TL", "Tentor/a_2012-2013_TL", "Tentor/a_-_okand1_TL", "KTH Tentor/a_2012-10-17_T"];
+    expect(ftek.papersOfPage(ftekPage(...paths))).toEqual([]);
   });
 });
 
