@@ -6,7 +6,7 @@ import { z } from "zod";
 import { fetchText } from "./fetch-text.ts";
 import { examFilesIn, pairFiles, readFileName, type LinkedFile } from "./file-name.ts";
 import { readMost } from "./read-most.ts";
-import type { ExamSource } from "./source.ts";
+import type { ExamSource, OnLeftOut } from "./source.ts";
 
 const API_URL = "https://api.dropboxapi.com/2";
 const CONCURRENCY = 4;
@@ -36,22 +36,23 @@ async function entriesOf(path: string): Promise<Entry[]> {
   return entries;
 }
 
-async function readFolder(path: readonly string[]): Promise<LinkedFile[]> {
+async function readFolder(path: readonly string[], onLeftOut: OnLeftOut): Promise<LinkedFile[]> {
   const pathTo = (...names: string[]) => [...path, ...names].map((name) => `/${name}`).join("");
   const entries = await entriesOf(pathTo());
   const exams = entries.filter((entry) => entry[".tag"] === "file" && readFileName(entry.name));
   // A listing has no addresses, so each exam takes a request of its own.
-  const files = await readMost(exams, CONCURRENCY, async ({ name }) => ({
+  const files = await readMost(exams, CONCURRENCY, onLeftOut, async ({ name }) => ({
     name,
     ...linkSchema.parse(await ask("sharing/get_shared_link_metadata", { url: FOLDER_URL, path: pathTo(name) })),
   }));
   const papers = examFilesIn(files, path);
-  for (const { name } of entries.filter((entry) => entry[".tag"] === "folder")) papers.push(...(await readFolder([...path, name])));
+  for (const { name } of entries.filter((entry) => entry[".tag"] === "folder"))
+    papers.push(...(await readFolder([...path, name], onLeftOut)));
   return papers;
 }
 
 export const eSection: ExamSource = {
   name: "e-section",
   needs: ["DROPBOX_APP_KEY", "DROPBOX_APP_SECRET"],
-  fetchPapers: async () => pairFiles(await readFolder([])),
+  fetchPapers: async (onLeftOut) => pairFiles(await readFolder([], onLeftOut)),
 };

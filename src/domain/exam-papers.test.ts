@@ -13,10 +13,10 @@ const paper = (date: string | null, overrides: Partial<ExamPaper> = {}): ExamPap
 const grades = (U: number) => ({ U, "3": 1, "4": 0, "5": 0, G: 0, VG: 0, TG: 0 });
 const part = (type: string, date: string, U: number): Part => ({ type, code: type, sittings: [{ date, grades: grades(U) }] });
 
-/** The dates of a paper of 2027-03-25 in a course with exams on `days`. */
+/** The dates of a paper called "270325" in a course with exams on `days`. */
 const datesWithExamsOn = (...days: string[]) => {
   const parts = days.map((day) => part("Tentamen", day, 7));
-  return papersOf([paper("2027-03-25")], parts).map((p) => p.date);
+  return papersOf([paper("2027-03-25", { otherDate: "2025-03-27" })], parts).map((p) => p.date);
 };
 
 describe("papersOf", () => {
@@ -51,6 +51,16 @@ describe("papersOf", () => {
 
   it("keeps the exams of a morning and an afternoon apart", () => {
     expect(papersOf([paper("2019-01-15", { variant: "FM" }), paper("2019-01-15", { variant: "EM" })], [])).toHaveLength(2);
+  });
+
+  it("takes a month to mean the only exam that another source has that month", () => {
+    const papers = [paper("2019-01"), paper("2019-01-15", { paper: "https://b.example/exam.pdf" })];
+    expect(papersOf(papers, []).map((p) => p.date)).toEqual(["2019-01-15"]);
+    expect(papersOf([...papers, paper("2019-01-20")], [])).toHaveLength(3);
+  });
+
+  it("never moves a day that can only mean one thing", () => {
+    expect(papersOf([paper("2007-10-22")], [part("Tentamen", "2022-10-07", 7)])[0]!.date).toBe("2007-10-22");
   });
 
   it("reads a day the other way around when only that day had an exam", () => {

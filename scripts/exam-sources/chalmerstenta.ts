@@ -52,9 +52,9 @@ export function papersOfPage(html: string, code: string): Omit<SourcedPaper, "so
 
 export const chalmerstenta: ExamSource = {
   name: "chalmerstenta",
-  async fetchPapers() {
+  async fetchPapers(onLeftOut) {
     const codes = courseCodesOf(await fetchText(`${BASE_URL}/sitemap.xml`));
-    const pages = await readMost(codes, CONCURRENCY, async (code) =>
+    const pages = await readMost(codes, CONCURRENCY, onLeftOut, async (code) =>
       papersOfPage(await fetchText(`${BASE_URL}/kurs/${encodeURIComponent(code)}`), code),
     );
     return pages.flat();

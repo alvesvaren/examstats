@@ -26,8 +26,8 @@ export const examFilesOf = (html: string, pageUrl: string): LinkedFile[] =>
 
 export const indomet: ExamSource = {
   name: "indomet",
-  async fetchPapers() {
+  async fetchPapers(onLeftOut) {
     const pages = coursePagesOf(await fetchText(`${BASE_URL}/sitemap.xml`));
-    return pairFiles((await readMost(pages, CONCURRENCY, async (page) => examFilesOf(await fetchText(page), page))).flat());
+    return pairFiles((await readMost(pages, CONCURRENCY, onLeftOut, async (page) => examFilesOf(await fetchText(page), page))).flat());
   },
 };

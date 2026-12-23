@@ -31,7 +31,7 @@ describe("eSection", () => {
       Promise.resolve(Response.json(answer(url, body))),
     );
     vi.stubGlobal("fetch", fetched);
-    expect(await eSection.fetchPapers()).toEqual([
+    expect(await eSection.fetchPapers(() => {})).toEqual([
       {
         code: "EEM015",
         date: "2020-08-19",

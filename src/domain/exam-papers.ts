@@ -10,6 +10,8 @@ const paperDate = z.union([z.iso.date(), z.string().regex(/^\d{4}(-(0[1-9]|1[0-2
 export const examPaperSchema = z.object({
   /** Null when the source does not say when the exam was. */
   date: paperDate.nullable(),
+  /** The other day that a name such as "180820" can mean, which counts when only that day had an exam. */
+  otherDate: z.iso.date().optional(),
   /** A quiz is a "dugga", a smaller test during the course. */
   kind: z.enum(["exam", "quiz"]),
   /** Tells exams of the same day apart, such as "FM" and "EM" for a morning and an afternoon. */
@@ -46,23 +48,27 @@ const has = ({ paper, solution }: ExamPaper) => Number(paper !== null) + Number(
 
 const examSittings = (parts: readonly Part[]) => parts.filter(isExam).flatMap((part) => part.sittings);
 
-/** "270325" can be both 2027-03-25 and 2025-03-27. */
-const readBackwards = (date: string) => date.replace(/^20(\d\d)-(\d\d)-(\d\d)$/, "20$3-$2-$1");
-
 /**
- * The date of a paper, corrected by the results. A month becomes the day of its only exam. A day without an exam becomes
- * the one that the same six digits give backwards, when that day had an exam.
+ * `papers` with their dates settled by the course's results and by each other. A name that can mean two days means the
+ * one with an exam, and a month with a single exam gives its day.
  */
-function dateByResults({ date, kind }: ExamPaper, parts: readonly Part[]) {
-  if (kind !== "exam" || !date) return date;
-  if (date.length === FULL_DATE_LENGTH) {
-    const days = new Set(examSittings(parts).map((sitting) => sitting.date));
-    const backwards = readBackwards(date);
-    return !days.has(date) && days.has(backwards) ? backwards : date;
-  }
-  if (date.length !== MONTH_LENGTH) return date;
-  const [day, ...others] = new Set(examSittings(parts).flatMap((sitting) => (sitting.date.startsWith(date) ? [sitting.date] : [])));
-  return day && others.length === 0 ? day : date;
+function withDays(papers: readonly ExamPaper[], parts: readonly Part[]): ExamPaper[] {
+  const sittings = new Set(examSittings(parts).map((sitting) => sitting.date));
+  const read = papers.map(({ otherDate, ...paper }) =>
+    paper.kind === "exam" && otherDate && !sittings.has(paper.date ?? "") && sittings.has(otherDate)
+      ? { ...paper, date: otherDate }
+      : paper,
+  );
+  const days = new Set([
+    ...sittings,
+    ...read.flatMap(({ date, kind }) => (kind === "exam" && date?.length === FULL_DATE_LENGTH ? [date] : [])),
+  ]);
+  return read.map((paper) => {
+    const { date, kind } = paper;
+    if (kind !== "exam" || date?.length !== MONTH_LENGTH) return paper;
+    const [day, ...others] = [...days].filter((known) => known.startsWith(date));
+    return day && others.length === 0 ? { ...paper, date: day } : paper;
+  });
 }
 
 /**
@@ -70,12 +76,7 @@ function dateByResults({ date, kind }: ExamPaper, parts: readonly Part[]) {
  * an exam, the first one with both the paper and solutions wins. When none has both, each link comes from the first that has it.
  */
 export const papersOf = (papers: readonly ExamPaper[], parts: readonly Part[]): ExamPaper[] =>
-  [
-    ...Map.groupBy(
-      papers.map((paper) => ({ ...paper, date: dateByResults(paper, parts) })),
-      examKey,
-    ).values(),
-  ]
+  [...Map.groupBy(withDays(papers, parts), examKey).values()]
     .map(
       (same) =>
         same.find((paper) => has(paper) === 2) ?? {

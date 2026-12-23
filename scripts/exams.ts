@@ -63,6 +63,8 @@ export interface Refresh {
   failures: string[];
 }
 
+const keyOf = ({ code, date, kind }: SourcedPaper) => `${code} ${date} ${kind}`;
+
 /**
  * The papers of every source, by course code and date. The sites are small and run by students, so one that is down or
  * has changed keeps its `previous` papers instead of stopping the others.
@@ -77,11 +79,16 @@ export async function refreshPapers(sources: readonly ExamSource[], previous: re
         return { papers: kept, failures: [] };
       }
       try {
-        const papers = (await fetchPapers()).map((paper) => ({ ...paper, source: name }));
+        const leftOut: unknown[] = [];
+        const papers = (await fetchPapers((error) => leftOut.push(error))).map((paper) => ({ ...paper, source: name }));
         if (!papers.length || papers.length < kept.length * MIN_KEPT_SHARE) {
           throw new Error(`found ${papers.length} papers, and had ${kept.length}`);
         }
-        return { papers: examPapersFileSchema.parse({ papers }).papers, failures: [] };
+        for (const error of leftOut) console.warn(`${name}: went on without a page.`, error);
+        // Nobody knows which papers a page that failed has, so none leave until all pages can be read.
+        const read = new Set(papers.map(keyOf));
+        const unread = leftOut.length > 0 ? kept.filter((paper) => !read.has(keyOf(paper))) : [];
+        return { papers: examPapersFileSchema.parse({ papers: [...papers, ...unread] }).papers, failures: [] };
       } catch (error) {
         return { papers: kept, failures: [`${name}: ${error instanceof Error ? error.message : String(error)}`] };
       }

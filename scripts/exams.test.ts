@@ -280,9 +280,10 @@ const failOn = (failing: readonly number[]) => async (page: number) => {
 
 describe("readMost", () => {
   it("leaves out a page that fails, and throws when many do", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    expect(await readMost([1, 2, 3], 2, failOn([2]))).toEqual([1, 3]);
-    await expect(readMost([1, 2, 3], 2, failOn([2, 3]))).rejects.toThrow("page 3");
+    const leftOut = vi.fn<(error: unknown) => void>();
+    expect(await readMost([1, 2, 3], 2, leftOut, failOn([2]))).toEqual([1, 3]);
+    expect(leftOut).toHaveBeenCalledOnce();
+    await expect(readMost([1, 2, 3], 2, leftOut, failOn([2, 3]))).rejects.toThrow("page 3");
   });
 });
 
@@ -302,6 +303,17 @@ describe("refreshPapers", () => {
       papers: [paper("b", "A1", "2018-01-15"), paper("a", "A1"), paper("a", "B1")],
       failures: [],
     });
+  });
+
+  it("keeps the papers it did not find when a source went on without a page", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const partial = source("a", async (onLeftOut) => {
+      onLeftOut(new Error("500"));
+      return [{ ...paper("a", "A1"), paper: "https://a.example/new.pdf" }];
+    });
+    const { papers, failures } = await refreshPapers([partial], [paper("a", "A1"), paper("a", "B1")]);
+    expect(papers).toEqual([{ ...paper("a", "A1"), paper: "https://a.example/new.pdf" }, paper("a", "B1")]);
+    expect(failures).toEqual([]);
   });
 
   it("keeps the previous papers of a source that fails, loses most of them or links to something other than the web", async () => {

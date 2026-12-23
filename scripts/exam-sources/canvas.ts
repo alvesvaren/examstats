@@ -19,7 +19,7 @@ import {
   type LinkedFile,
 } from "./file-name.ts";
 import { readMost } from "./read-most.ts";
-import type { ExamSource } from "./source.ts";
+import type { ExamSource, OnLeftOut } from "./source.ts";
 
 const CHALMERS_URL = "https://canvas.chalmers.se";
 const GU_URL = "https://canvas.gu.se";
@@ -153,25 +153,23 @@ export const examFilesOf = (links: readonly FileLink[], course: Pick<Course, "co
   links.flatMap(({ url, names: given, context, line }) => {
     const telling = given.filter((name) => !SAYS_NOTHING.test(name));
     const names = telling.length > 0 ? telling : [line];
-    const [name = "", ...rest] = [...new Set(names)];
+    const unique = [...new Set(names)];
+    const [name = ""] = unique;
     if (!isDocument(name)) return [];
-    const base = name.replace(/\.\w+$/, "");
-    // "Lösning" on a link and "MVE013_231023.pdf" on its file say more together than apart.
-    const together = [base, ...rest].join(" ");
-    // "2023-04-26: exam, solutions" has its date before the links.
-    const file =
-      readFileName(together) ??
-      readFileName(name) ??
-      rest.map(readFileName).find(Boolean) ??
-      readFileName(`${together} ${onlyDateIn(line) ?? ""}`);
+    const dateOfLine = onlyDateIn(line);
+    // "Lösning" on a link and "MVE013_231023.pdf" on its file say more together than apart, and "2023-04-26: exam,
+    // solutions" has its date before the links.
+    const file = readFileName(...unique) ?? readFileName(...unique, dateOfLine ?? "");
     // A link such as "Series solutions" on a line with a year is seldom of an exam.
     const isVague = file?.date.length === YEAR_LENGTH && !mentionsExams([...names, line].join(" "));
     if (!file || isVague || !(BARE_NAME.test(name) || mentionsExams([...names, context].join(" ")))) return [];
-    // "Tenta 2018 - November.pdf" can stand on a line with its day.
-    const dateOfLine = onlyDateIn(line);
-    const date = dateOfLine?.startsWith(file.date) ? dateOfLine : file.date;
+    // "Tenta 2018 - November.pdf" can stand on a line with its day, and "tenta_201011.pdf" on one with its month.
+    const { date, otherDate } = file;
+    const dated = { ...file };
+    if (dateOfLine?.startsWith(date)) dated.date = dateOfLine;
+    else if (otherDate && dateOfLine && dateOfLine.length > YEAR_LENGTH && otherDate.startsWith(dateOfLine)) dated.date = otherDate;
     const codes = courseCodesIn([course.course_code, course.name, ...names].join(" "));
-    return codes.map((code) => ({ ...file, date, code, url }));
+    return codes.map((code) => ({ ...dated, code, url }));
   });
 
 /** The text at `url`, or null when Canvas keeps it from visitors or no longer has it. */
@@ -240,10 +238,12 @@ export async function openPapersOf(files: readonly LinkedFile[], check: (url: st
   }
 }
 
-async function papersOfCourses(courses: readonly Course[], siteUrl: string) {
+async function papersOfCourses(courses: readonly Course[], siteUrl: string, onLeftOut: OnLeftOut) {
   // Teachers copy their files to each new course, and the newest copy stays the longest.
   const newestFirst = courses.toSorted((a, b) => b.id - a.id);
-  const files = await readMost(newestFirst, CONCURRENCY, async (course) => examFilesOf(await linksOfCourse(course, siteUrl), course));
+  const files = await readMost(newestFirst, CONCURRENCY, onLeftOut, async (course) =>
+    examFilesOf(await linksOfCourse(course, siteUrl), course),
+  );
   return openPapersOf(files.flat(), async (url) => {
     const opens = await isOpen(url);
     await sleep(PAUSE_MS);
@@ -253,7 +253,7 @@ async function papersOfCourses(courses: readonly Course[], siteUrl: string) {
 
 export const canvas: ExamSource = {
   name: "canvas",
-  fetchPapers: async () => papersOfCourses(await openCourses(CHALMERS_URL), CHALMERS_URL),
+  fetchPapers: async (onLeftOut) => papersOfCourses(await openCourses(CHALMERS_URL), CHALMERS_URL, onLeftOut),
 };
 
 /** The shared courses among `courses`, each with the code that Chalmers has for it. */
@@ -265,5 +265,5 @@ export const sharedCoursesOf = (courses: readonly Course[]): Course[] =>
 
 export const guCanvas: ExamSource = {
   name: "gu-canvas",
-  fetchPapers: async () => papersOfCourses(sharedCoursesOf(await openCourses(GU_URL)), GU_URL),
+  fetchPapers: async (onLeftOut) => papersOfCourses(sharedCoursesOf(await openCourses(GU_URL)), GU_URL, onLeftOut),
 };

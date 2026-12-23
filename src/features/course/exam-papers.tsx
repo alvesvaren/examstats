@@ -65,7 +65,7 @@ function PaperList({ papers, parts }: Pick<ExamPapersProps, "papers" | "parts">)
       </div>
       <ul className="flex flex-col text-sm tabular-nums">
         {shown.map((paper) => (
-          <PaperRow key={linkOf(paper)} paper={paper} parts={parts} />
+          <PaperRow key={`${paper.date} ${paper.kind} ${paper.variant} ${linkOf(paper)}`} paper={paper} parts={parts} />
         ))}
       </ul>
       {papers.length > shown.length && (

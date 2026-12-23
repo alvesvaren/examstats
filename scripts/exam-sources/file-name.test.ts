@@ -14,6 +14,12 @@ const read = (name: string): LinkedFile => ({ ...readFileName(name)!, code: "ABC
 beforeAll(() => vi.useFakeTimers({ now: new Date("2026-12-01") }));
 afterAll(() => vi.useRealTimers());
 
+/** The dates that `names` of one file say. */
+const dates = (...names: string[]) => {
+  const { date, otherDate } = readFileName(...names)!;
+  return [date, otherDate];
+};
+
 describe("readFileName", () => {
   // Names from the archives of K-sektionen and V-sektionen.
   it.each([
@@ -46,6 +52,15 @@ describe("readFileName", () => {
     ["Tenta2020marsMC_withSwedish.pdf", "2020-03", paper],
     ["t_2024_05_27 2024-05-27 (lösningsförslag i tesen)", "2024-05-27", both],
     ["200112xx-tenta.pdf", "2001-12", paper],
+    ["tenta202408.pdf", "2024-08", paper],
+    ["TentamenKOK081240529_SVAR.pdf", "2024-05-29", solution],
+    ["ALA_a2010.17.08.pdf", "2010-08-17", paper],
+    ["tenta_220411_loes.pdf", "2022-04-11", solution],
+    ["Lsgt20191012.pdf", "2019-10-12", solution],
+    ["MMS075_Statistical_modeling_Exam_2020_03_16.pdf", "2020-03-16", paper],
+    ["Tenta 2012-10.pdf", "2012-10", paper],
+    ["MVE650_Statistik_och_sannolikhet___Tenta_1_2024-1.pdf", "2024", paper],
+    ["tenta_MMGF20_juni_2026.pdf", "2026-06", paper],
     ["exam04Apri23.pdf", "2023-04-04", paper],
     ["exam10Jan23.pdf", "2023-01-10", paper],
     ["Tenta 1 mars 2023.pdf", "2023-03-01", paper],
@@ -83,6 +98,15 @@ describe("readFileName", () => {
     expect(readFileName("Dugga 280921_sol.pdf")).toMatchObject({ date: "2021-09-28", kind: "quiz", ...solution });
   });
 
+  it("reads the date from each name of a file, and lets one settle the other", () => {
+    expect(dates("exam14Jan25.pdf", "January 2025")).toEqual(["2025-01-14", undefined]);
+    expect(dates("tenta271018_sols-1.pdf", "Oktober 2018")).toEqual(["2018-10-27", undefined]);
+    expect(dates("2018nov.pdf", "Tenta 181101")).toEqual(["2018-11-01", undefined]);
+    expect(dates("tenta201011.pdf", "Oktober 2011")).toEqual(["2011-10-20", undefined]);
+    expect(dates("tenta180820.pdf")).toEqual(["2018-08-20", "2020-08-18"]);
+    expect(dates("20071022-tenta.pdf")).toEqual(["2007-10-22", undefined]);
+  });
+
   it("reads letters that macOS splits from their accents", () => {
     expect(readFileName("230315_Lösning.pdf".normalize("NFD"))).toMatchObject(solution);
   });
@@ -99,10 +123,18 @@ describe("readFileName", () => {
     "ten_ovn_losn_2022.pdf",
     "2023-08-22 mve535 tentamen 3 em - resultat.pdf",
     "tenta221016_figurL1.pdf",
+    "Statistik för tenta 2022-08-20.pdf",
     "Tentastatistik 2022-08-20.pdf",
     "Projektrapport 2022-03-15 exam.pdf",
     "Modelltenta 2022-03-15.pdf",
     "2026-08-26-student-answers.pdf",
+    "Exam 2017-10-27 S53.pdf",
+    "Svarsblanketter_2026_04_08.pdf",
+    "Formula_sheet_MMS075_exam_2020_03_16.pdf",
+    "coverpageExamOct2026.pdf",
+    "Provdugga_1_2018.pdf",
+    "MVE465_2018 traningstenta.pdf",
+    "Exams for SEF 2010-2015.pdf",
     "BOM205-formelsamling.pdf",
     "Teorifrågor SAT.apkg",
   ])("does not take %s for an exam", (name) => {
@@ -168,6 +200,11 @@ describe("pairFiles", () => {
     expect(pairFiles([morning, afternoon, solved].map(read))).toMatchObject([
       { variant: "FM", paper: morning, solution: null },
       { variant: "EM", paper: afternoon, solution: solved },
+    ]);
+    const subjects = ["2020-04-06 Tenta BA.pdf", "2020-04-06 Tenta BF.pdf", "2020-04-06 Byggnadsfysik lösning.pdf"];
+    expect(pairFiles(subjects.map(read))).toMatchObject([
+      { variant: "BA", solution: null },
+      { variant: "BF", solution: subjects[2] },
     ]);
     const letters = ["Tenta A mars 2023.pdf", "Tenta B mars 2023.pdf", "Tenta B mars 2023 lösning.pdf"];
     expect(pair(...letters.map(read))).toEqual([

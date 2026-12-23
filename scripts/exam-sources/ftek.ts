@@ -73,9 +73,9 @@ export function papersOfPage(html: string): Omit<SourcedPaper, "source">[] {
 
 export const ftek: ExamSource = {
   name: "ftek",
-  async fetchPapers() {
+  async fetchPapers(onLeftOut) {
     const pages = coursePagesOf(await fetchText(`${BASE_URL}/kurser/`));
-    const papers = await readMost(pages, 1, async (page) => {
+    const papers = await readMost(pages, 1, onLeftOut, async (page) => {
       await sleep(PAUSE_MS);
       return papersOfPage(await fetchText(`${BASE_URL}/kurs/${page}/`));
     });

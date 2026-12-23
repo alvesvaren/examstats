@@ -8,6 +8,8 @@ import type { SourcedPaper } from "../../src/domain/exam-papers.ts";
 export interface ExamFile {
   /** A day, or only a month or year when the name has no more. */
   date: string;
+  /** The day that the same six digits give the other way around, when nothing in the name tells: "180820". */
+  otherDate?: string;
   kind: SourcedPaper["kind"];
   hasPaper: boolean;
   hasSolution: boolean;
@@ -41,8 +43,8 @@ const MONTHS = [
 ];
 /** A month stands alone or right after a word for exam, as in "tentaokt21". */
 const NAMED_MONTH = `(?<![a-zåäö](?<!tenta|exam))(${MONTHS.join("|")})(?![a-zåäö])`;
-/** One digit between a word and a space numbers the exam, as in "tenta1 mars 2023", but "tenta5juni2018" has a day. */
-const DAY_BEFORE_NAME = "(?<!\\d)(\\d\\d|(?<![a-zåäö])\\d|\\d(?=[a-z]))";
+/** A number between a word and a space is no day, as in "tenta1 mars 2023", but "tenta5juni2018" has one. */
+const DAY_BEFORE_NAME = "(?<!\\d)((?<![a-zåäö])\\d\\d?|\\d\\d?(?=[a-z]))";
 const SWEDISH_MONTH = "(?<![a-zåäö])(januari|februari|mars|maj|juni|juli|augusti|oktober)";
 const ANY_MONTH = new RegExp(NAMED_MONTH, "g");
 const MONTH = "(0[1-9]|1[0-2])";
@@ -53,11 +55,10 @@ const pattern = (text: string) => new RegExp(`(?<!\\d)${text}(?!\\d)`);
 const twoDigits = (number: string) => number.padStart(2, "0");
 const monthNumber = (name: string) => twoDigits(String(MONTHS.findIndex((month) => new RegExp(`^${month}`).test(name)) + 1));
 
-/** The ways to write a date, the least ambiguous first, each with how to read its groups. */
+/** The ways to write a date, the least ambiguous first of those that say as much, each with how to read its groups. */
 const DATES: readonly (readonly [RegExp, (...groups: string[]) => string])[] = [
-  // "200112xx" is December 2001.
-  [pattern(`${YEAR}${MONTH}xx`), (year, month) => knownDate(year, month)],
   [pattern(`${YEAR}[-_. ]?${MONTH}[-_. ]?${DAY}`), (year, month, day) => knownDate(year, month, day)],
+  [pattern(`${YEAR}\\.${DAY}\\.${MONTH}`), (year, day, month) => knownDate(year, month, day)],
   [pattern(`${YEAR}[-_](0?[1-9]|1[0-2])[-_](\\d\\d?)`), (year, month, day) => knownDate(year, twoDigits(month), twoDigits(day))],
   [pattern(`(\\d\\d?)/(\\d\\d?)[- ]${YEAR}`), (day, month, year) => knownDate(year, twoDigits(month), twoDigits(day))],
   [pattern(`${DAY}[-_. ]?${MONTH}[-_. ]?${YEAR}`), (day, month, year) => knownDate(year, month, day)],
@@ -72,8 +73,10 @@ const DATES: readonly (readonly [RegExp, (...groups: string[]) => string])[] = [
     (year, month, day = "") => knownDate(year, monthNumber(month), twoDigits(day)),
   ],
   [pattern(`${YEAR}[-_ ]${MONTH}`), (year, month) => knownDate(year, month)],
-  [pattern(`(\\d\\d)[-_. ]?${MONTH}[-_. ]?${DAY}`), (year, month, day) => knownDate(`20${year}`, month, day)],
-  [pattern(`${DAY}[-_. ]?${MONTH}[-_. ]?(\\d\\d)`), (day, month, year) => knownDate(`20${year}`, month, day)],
+  // The same separator twice, since "2012-10" is no day in 2020.
+  [pattern(`(\\d\\d)([-_. ]?)${MONTH}\\2${DAY}`), (year, _separator, month, day) => knownDate(`20${year}`, month, day)],
+  [pattern(`${DAY}([-_. ]?)${MONTH}\\2(\\d\\d)`), (day, _separator, month, year) => knownDate(`20${year}`, month, day)],
+  [pattern(`${YEAR}${MONTH}`), (year, month) => knownDate(year, month)],
   [pattern(`${NAMED_MONTH}[-_ ]?${YEAR}`), (month, year) => knownDate(year, monthNumber(month))],
   [pattern(`${NAMED_MONTH}(\\d\\d)`), (month, year) => knownDate(`20${year}`, monthNumber(month))],
   [
@@ -92,14 +95,17 @@ const OTHER_EXTENSION = /\.[a-z][a-z0-9]{0,4}$/;
 const COPY = /\s*(\(\d+\)|- kopia)$|^(copy|kopia) (of|av) /g;
 /** macOS adds a file like "._Exam.pdf" beside each real one. */
 const HIDDEN = /^\._/;
-const COURSE_CODE = /(?<![a-zåäö])[a-z]{3}[ -]?\d{3}(?!\d)/g;
+/** A date can follow at once, as in "KOK081240529". */
+const COURSE_CODE = /(?<![a-zåäö])([a-z]{3})[ -]?(\d{3})(?=(?:\d{6}|\d{8})?(?!\d))/gi;
+/** "2020-2021" is an academic year, and starts with the year of its exams. */
+const YEARS = /(20\d\d)[-–](20\d\d)(?!\d)/g;
 /** Practice material, and files with only a part of an exam. Courses are about modelling, statistics and project management. */
 const NOT_AN_EXAM =
-  /exemp(?!el på l)|exercise|example|övn|ovn|demo(?!gra|kra)|fiktiv|model(?!ing|ling|ler)|träning|practice|formel|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t(?![-_ ]?(led|manag|ekonom|plan|styr|org))|labb?(?![a-z])|workshop|examens|instudering|fig(?![a-z])|figur|topics|sample|samling|presentation|protokoll|typtent|resultat|results|(?<!mat\w*[-_ ])statisti|granskning|genomgång|minnesanteck|kandidat|expectation|räkning|examinat|student[-_ ]*(answer|svar)|fel facit/;
+  /exemp(?!el på l)|prov(tenta|dugga)|mock(?![a-z])|exercise|example|övn|ovn|demo(?!gra|kra)|fiktiv|model(?!ing|ling|ler)|tr[äa]ning|practice|formel|formula|blankett|(?<![a-z])cover|kriteri|(exam|tenta(men)?)[-_ ]*info|instruktion|teorilista|summary|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t(?![-_ ]?(led|manag|ekonom|plan|styr|org))|labb?(?![a-z])|workshop|examens|instudering|fig(?![a-z])|figur|topics|sample|samling|presentation|protokoll|typtent|resultat|results|(tenta(mens?)?|exam)[-_ ]*statisti|statisti(k|cs)[-_ ]*(för|for|från|of|over)|granskning|genomgång|anteckn|kandidat|expectation|räkning|examinat|student|(?<![a-z])ss?\d\d(?!\d)|fel facit/;
 /** The solutions or formulas that a file says it lacks or comes with, which are no reason to take it for something else. */
-const ASIDE = /(without|utan|no)[-_ ]*(lös|los|l_s|svar|facit|sol|ans)[a-zåäö]*|(med|with|and|och|inkl)[-_ ]*formel[-_ ]?[a-zåäö]*/g;
+const ASIDE = /(without|utan|no)[-_ ]*(lös|los|l_s|svar|facit|sol|ans)[a-zåäö]*|(med|with|and|och|inkl)[-_ ]*form(el|ul)[-_ ]?[a-zåäö]*/g;
 const SOLUTION =
-  /(l(ö|oe|o|_|o_)?sn(ing)?|solution|(?<![a-z])soln?s?(?![a-z])|(?<![a-z])l[öo]s(?![a-zåäö])|svar|facit|(?<![a-z])ans(?=wer|[^a-z]|$))[a-zåäö]*/g;
+  /(l(ö|oe|o|_|o_)?sn(ing)?|solution|(?<![a-z])soln?s?(?![a-z])|(?<![a-z])l(ö|oe?)s(?![a-zåäö])|(?<![a-z])lsgt?(?![a-z])|(?<!un)solved|rättningsmall|svar|facit|(?<![a-z])ans(?=wer|[^a-z]|$))[a-zåäö]*/g;
 const EXAM = /tenta|(?<![a-z])tnta?|(?<![a-z])tes(en)?(?![a-z])|these|exam|problem|uppgifter|frågor|(?<![a-z])test(?![a-z])|dugga|quiz/;
 const EXAM_WORDS = new RegExp(`(${EXAM.source})(men)?`, "g");
 const QUIZ = /dugga|quiz/;
@@ -112,12 +118,16 @@ const TOGETHER =
 /** What tells exams of the same day apart: half a day, a part, or a letter, as in "Tenta B" and "251002_b". */
 const VARIANTS = [
   /(?<![a-zåäö])(fm|em)(?![a-zåäö])/,
+  /(?<![a-zåäö])(ba|bf)(?![a-zåäö])/,
+  /(?<![a-zåäö])(kemi|fysik|teori|theory|problem)(?:s|del)?(?![a-zåäö])/,
   /(?:del|part|version|variant)[-_ ]*([1-9a-d])(?![a-zåäö\d])/,
   /(?:tenta(?:men)?|exam|tes|dugga|quiz)[-_ ]*([a-d])(?![a-zåäö\d])/,
   /\d{6}[-_ ]?([a-d])(?![a-zåäö\d])/,
 ];
 /** "tenta1 mars 2023". Teachers also number a whole list of exams, so the number only counts when the day is unknown. */
-const NUMBERED = new RegExp(`(?:tenta(?:men)?|exam|tes|dugga|quiz)[-_ ]*([1-9])(?![-_./ ]*\\d{1,2}(?!\\d))(?![a-zåäö\\d])`);
+const NUMBERED = /(?:tenta(?:men)?|exam|tes|dugga|quiz)[-_ ]*([1-9])(?![-_./ ]*\d{1,2}(?!\d))(?![a-zåäö\d])/;
+/** "fm" is shown as "FM", and "kemi" as "Kemi". */
+const variantName = (text: string) => (text.length <= 2 ? text.toUpperCase() : `${text[0]!.toUpperCase()}${text.slice(1)}`);
 /** A folder of notes or exercises, where a file named by its date is no exam. */
 const NOTES = /anteckning|föreläsning|övning|sammanfattning|lecture|exercise|labb/i;
 
@@ -146,27 +156,54 @@ export const mentionsExams = (text: string) => /tent(a|or)|(?<![a-z])tes(en)?(?!
 /** An archive's own short name of a course, such as "SAT_231027.pdf". */
 const MAX_SHORT_NAME = 4;
 
-/** The first date that `name` can be read as, up to today, so "291024" is 2024-10-29 and not 2029-10-24. */
-function dateOf(name: string): string | undefined {
+/** The dates that `text` can be read as, up to today and with those that say the most first. */
+function datesIn(text: string): string[] {
   const today = new Date().toISOString();
-  return DATES.map(([regex, read]) => {
-    const match = regex.exec(name);
-    return match && read(...match.slice(1));
-  }).find((date): date is string => Boolean(date && date <= today));
+  return DATES.flatMap(([regex, read]) => {
+    const match = regex.exec(text);
+    const date = match && read(...match.slice(1));
+    return date && date <= today ? [date] : [];
+  }).toSorted((a, b) => b.length - a.length);
+}
+
+/** Six digits in a row, which can start with the year or the day. */
+const SIX_DIGITS = /(?<!\d)(\d\d)(\d\d)(\d\d)(?!\d)/;
+
+/**
+ * The date that `names` give together. A name with only a month or a year picks between the days that another can mean,
+ * so "tenta201011.pdf" beside "Oktober 2011" is 2011-10-20.
+ */
+function dateOf(names: readonly string[]): Pick<ExamFile, "otherDate"> & { date?: string } {
+  const dates = names.flatMap(datesIn);
+  const days = dates.filter((date) => date.length === DAY_LENGTH);
+  // What the names say apart from the six digits, the most exact first.
+  const hints = names.flatMap((name) => datesIn(name.replace(SIX_DIGITS, " "))).toSorted((a, b) => b.length - a.length);
+  const hint = hints.find((date) => date.length < DAY_LENGTH);
+  const confirmed = hint && days.find((date) => date.startsWith(hint));
+  const date = confirmed ?? days[0] ?? dates.toSorted((a, b) => b.length - a.length)[0];
+  const digits = names.map((name) => SIX_DIGITS.exec(name)).find(Boolean);
+  if (confirmed || !digits) return { date };
+  const [, first = "", month, last = ""] = digits;
+  const readings = [knownDate(`20${first}`, month, last), knownDate(`20${last}`, month, first)];
+  const otherDate = readings.find((reading) => reading !== date && days.includes(reading));
+  return { date, ...(date && readings.includes(date) && otherDate && { otherDate }) };
 }
 
 /** The date in `text`, unless it has several and so does not say which one counts. */
 export function onlyDateIn(text: string): string | undefined {
   const years = text.match(/(?<!\d)(20\d\d|\d{6}|\d{8})(?!\d)/g) ?? [];
-  return years.length === 1 ? dateOf(text.toLowerCase()) : undefined;
+  return years.length === 1 ? datesIn(text.toLowerCase())[0] : undefined;
 }
 
 /** Whether a file with this name can be a paper, and not a recording or a program. */
 export const isDocument = (fileName: string) => !OTHER_EXTENSION.test(fileName.trim().toLowerCase().replace(EXTENSION, ""));
 
-/** What `fileName` says of an exam, or null when it names no date or something other than an exam. */
-export function readFileName(fileName: string): ExamFile | null {
-  const name = fileName
+const isShortWithDate = (name: string) =>
+  datesIn(name).length > 0 && name.replaceAll(ANY_MONTH, "").replaceAll(/[^a-zåäö]/g, "").length <= MAX_SHORT_NAME;
+
+/** `fileName` in lower case, without what says nothing of the exam. */
+const plainName = (fileName: string) =>
+  fileName
     .normalize("NFC")
     .trim()
     .replaceAll(/(?<=[a-zåäö])(?=[A-ZÅÄÖ])/g, " ")
@@ -174,28 +211,44 @@ export function readFileName(fileName: string): ExamFile | null {
     .replace(EXTENSION, "")
     .replaceAll(COPY, "")
     .replaceAll(COURSE_CODE, " ")
+    .replaceAll(YEARS, (years, from: string, to: string) => (Number(to) - Number(from) === 1 ? from : years))
+    // "200112xx" is December 2001.
+    .replaceAll(/(?<!\d)(20\d\d)(\d\d)xx/g, "$1-$2 ")
+    .replaceAll("byggnadsakustik", " ba ")
+    .replaceAll("byggnadsfysik", " bf ")
     .replaceAll(ASIDE, " ")
     .replaceAll(SOLUTIONS_AND_ANSWERS, "$1 ");
+
+/**
+ * What the names of a file say of an exam, such as its own name and the text of a link to it. Null when they have no
+ * date, or name something other than an exam.
+ */
+export function readFileName(...fileNames: string[]): ExamFile | null {
+  const names = fileNames.map(plainName);
+  const name = names.join(" ");
   // "june_solns_2022" has a word inside its date.
-  const joined = name.replaceAll(SOLUTION, "").replaceAll(/[-_ ]+/g, " ");
-  const found = dateOf(name);
-  const date = found?.length === YEAR_LENGTH ? dateOf(joined) : found;
-  if (HIDDEN.test(fileName) || OTHER_EXTENSION.test(name) || !date || NOT_AN_EXAM.test(name)) return null;
+  const withoutWords = names.map((part) => part.replaceAll(SOLUTION, "").replaceAll(/[-_ ]+/g, " "));
+  const read = dateOf(names);
+  const { date, otherDate } = read.date && read.date.length > YEAR_LENGTH ? read : dateOf(withoutWords);
+  const isOther = fileNames.some((part) => HIDDEN.test(part)) || names.some((part) => OTHER_EXTENSION.test(part));
+  // A span of several years is a collection.
+  if (!date || isOther || NOT_AN_EXAM.test(name) || name.search(YEARS) >= 0) return null;
   const hasSolution = name.search(SOLUTION) >= 0;
   // The archives keep a folder of exams per course, so a name of only a date is an exam.
-  const isExam = EXAM.test(name) || name.replaceAll(ANY_MONTH, "").replaceAll(/[^a-zåäö]/g, "").length <= MAX_SHORT_NAME;
+  const isExam = EXAM.test(name) || names.some(isShortWithDate);
   if (!isExam && !hasSolution) return null;
   const words = name
     .replaceAll(SOLUTION, "")
     .replaceAll(EXAM_WORDS, "")
-    .replaceAll(/(?<![a-zåäö])(to|for|of|till|för|av)(?![a-zåäö])/g, "")
+    .replaceAll(/(?<![a-zåäö])(to|for|of|with|and|till|för|av|med|och)(?![a-zåäö])/g, "")
     .replaceAll(/[^a-zåäö\d]/g, "");
   const variants = date.length === DAY_LENGTH ? VARIANTS : [...VARIANTS, NUMBERED];
-  const variant = variants.map((regex) => regex.exec(name)?.[1]?.toUpperCase()).find(Boolean);
+  const [variant, ...others] = variants.flatMap((regex) => regex.exec(name)?.[1] ?? []).map(variantName);
   // A number and the term say more than the other words, which differ between an exam and its solutions.
-  const label = variant ? `${variant} ${/(?<![a-zåäö])[vh]t/.exec(name)?.[0] ?? ""}` : words;
+  const label = variant ? `${[variant, ...others].join(" ")} ${/(?<![a-zåäö])[vh]t/.exec(name)?.[0] ?? ""}` : words;
   return {
     date,
+    ...(otherDate && { otherDate }),
     label,
     ...(variant && { variant }),
     kind: QUIZ.test(name) ? "quiz" : "exam",
@@ -206,9 +259,7 @@ export function readFileName(fileName: string): ExamFile | null {
 
 /** Every course code in `text`, such as "BOM325" and "BOM370" in "BOM325_BOM370 Hydrogeologi". */
 export const courseCodesIn = (text: string) => [
-  ...new Set(
-    [...text.matchAll(/(?<![A-Za-z])([A-Za-z]{3})[ -]?(\d{3})(?!\d)/g)].map(([, letters, digits]) => `${letters!.toUpperCase()}${digits}`),
-  ),
+  ...new Set([...text.matchAll(COURSE_CODE)].map(([, letters, digits]) => `${letters!.toUpperCase()}${digits}`)),
 ];
 
 export interface LinkedFile extends ExamFile {
@@ -229,7 +280,7 @@ export const pairFiles = (files: readonly LinkedFile[]): Omit<SourcedPaper, "sou
     const hasVariants = new Set((papers.length > 0 ? papers : sameDate).flatMap(({ variant }) => variant ?? [])).size > 1;
     const exams = [...Map.groupBy(sameDate, ({ label, variant }) => (isYear ? label : hasVariants && variant)).values()];
     return exams.map((same) => {
-      const { code, date, kind, variant } = same[0]!;
+      const { code, date, otherDate, kind, variant } = same[0]!;
       const urlOf = (hasPaper: boolean, hasSolution: boolean) =>
         same.find((file) => file.hasPaper === hasPaper && file.hasSolution === hasSolution)?.url;
       const both = urlOf(true, true);
@@ -237,6 +288,7 @@ export const pairFiles = (files: readonly LinkedFile[]): Omit<SourcedPaper, "sou
       return {
         code,
         date,
+        ...(otherDate && { otherDate }),
         kind,
         ...(hasVariants && variant && { variant }),
         paper: urlOf(true, false) ?? both ?? null,
