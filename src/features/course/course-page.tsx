@@ -1,7 +1,8 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useCanGoBack, useRouter } from "@tanstack/react-router";
-import { ArrowLeftIcon, ArrowUpRightIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowLeftIcon, ArrowUpRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { cn } from "cn";
 import { GradeBar } from "@/components/grade";
 import { MetricLabel } from "@/components/metric-label";
 import { Badge } from "@/components/ui/badge";
@@ -11,6 +12,7 @@ import { catalogQuery, courseQuery } from "@/data/queries";
 import type { CatalogCourse } from "@/domain/catalog";
 import { normalize } from "@/domain/names";
 import { latestExam } from "@/domain/course-stats";
+import { papersOfPart } from "@/domain/exam-papers";
 import { roundsThisYear } from "@/domain/programme-plans";
 import { gradeSpreadOf } from "@/domain/grades";
 import { useLanguage } from "@/hooks/use-language";
@@ -18,7 +20,7 @@ import { useMessages } from "@/hooks/use-messages";
 import { GradeBreakdown, OtherInstances, OtherParts } from "./course-sections";
 import { CourseSurvey } from "./course-survey";
 import { CourseThisYear } from "./course-this-year";
-import { ExamPapers } from "./exam-papers";
+import { ExamPapers, PAPERS_ID } from "./exam-papers";
 import { ExamTimeline } from "./exam-timeline";
 
 const route = getRouteApi("/course/$code");
@@ -26,7 +28,7 @@ const MAX_PART_TABS = 6;
 
 export function CoursePage() {
   const { code } = route.useParams();
-  const { part: partIndex = 0, survey } = route.useSearch();
+  const { part: partIndex = 0, survey, sitting } = route.useSearch();
   const language = useLanguage();
   const t = useMessages();
   const { data: snapshot } = useSuspenseQuery(catalogQuery(language));
@@ -52,6 +54,8 @@ export function CoursePage() {
     .toSorted((a, b) => (b.lastResult ?? "").localeCompare(a.lastResult ?? ""));
   // Picking a survey round only swaps the summary beside the list, so the page stays where it is.
   const setSurvey = (key: string) => navigate({ search: (prev) => ({ ...prev, survey: key }), replace: true, resetScroll: false });
+  const setSitting = (date: string | undefined) =>
+    navigate({ search: (prev) => ({ ...prev, sitting: date }), replace: true, resetScroll: false });
   const goBack = () => (canGoBack ? router.history.back() : navigate({ to: "/" }));
 
   return (
@@ -82,6 +86,20 @@ export function CoursePage() {
               {t.course.syllabus}
               <ArrowUpRightIcon className="size-3.5" />
             </a>
+          )}
+          {detail.papers.length > 0 && (
+            // It replaces the history entry, so the back button still leaves the course.
+            <Link
+              from={route.id}
+              to="."
+              search
+              hash={PAPERS_ID}
+              replace
+              className="inline-flex items-center gap-0.5 tabular-nums underline-offset-4 hover:text-foreground hover:underline"
+            >
+              {t.papers.count(detail.papers.length)}
+              <ArrowDownIcon className="size-3.5" />
+            </Link>
           )}
         </div>
       </header>
@@ -114,17 +132,25 @@ export function CoursePage() {
               })}
             </ToggleGroup>
           )}
-          <ExamTimeline key={selected} part={part} />
+          <ExamTimeline
+            key={`${code} ${selected}`}
+            part={part}
+            papers={papersOfPart(detail.papers, part)}
+            selected={sitting}
+            onSelect={setSitting}
+          />
         </section>
       ) : (
         <p className="text-muted-foreground">{t.course.noResults}</p>
       )}
 
-      <div className="grid gap-10 pt-2 md:grid-cols-2">
-        {part && <GradeBreakdown part={part} />}
-        <OtherParts parts={detail.parts} selected={selected} />
+      <div className={cn("grid gap-10 pt-2", detail.papers.length > 0 && "lg:grid-cols-[minmax(0,8fr)_minmax(0,5fr)]")}>
+        <ExamPapers key={code} papers={detail.papers} parts={detail.parts} otherInstances={otherInstances} selected={sitting} />
+        <div className={cn("grid content-start gap-10 md:grid-cols-2", detail.papers.length > 0 && "lg:grid-cols-1")}>
+          {part && <GradeBreakdown part={part} />}
+          <OtherParts parts={detail.parts} selected={selected} />
+        </div>
       </div>
-      <ExamPapers key={code} papers={detail.papers} parts={detail.parts} otherInstances={otherInstances} />
       <CourseSurvey rounds={detail.evaluations} selected={survey} onSelect={setSurvey} fetchedAt={snapshot.evaluationsFetchedAt} />
       <OtherInstances courses={otherInstances} programmes={snapshot.programmes} />
     </div>

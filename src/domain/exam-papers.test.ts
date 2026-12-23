@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Part } from "./course-stats.ts";
-import { gradesOfPaper, hostsOf, papersByCourse, papersOf, type ExamPaper } from "./exam-papers.ts";
+import { gradesOfPaper, hostsOf, papersByCourse, papersOf, papersOfPart, type ExamPaper } from "./exam-papers.ts";
 
 const paper = (date: string | null, overrides: Partial<ExamPaper> = {}): ExamPaper => ({
   date,
@@ -194,6 +194,15 @@ describe("gradesOfPaper", () => {
 
   it("gives a quiz no grades, since the results have none for it", () => {
     expect(gradesOfPaper(paper("2019-01-15", { kind: "quiz" }), [part("Tentamen", "2019-01-15", 7)])).toBeNull();
+  });
+});
+
+describe("papersOfPart", () => {
+  it("gives the exams to an exam, and nothing to a lab", () => {
+    const exam = paper("2019-01-15");
+    const papers = [exam, paper("2019-01-15", { kind: "quiz" })];
+    expect(papersOfPart(papers, part("Tentamen", "2019-01-15", 7))).toEqual([exam]);
+    expect(papersOfPart(papers, part("Laboration", "2019-01-15", 1))).toEqual([]);
   });
 });
 
