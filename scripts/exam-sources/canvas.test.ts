@@ -119,6 +119,15 @@ describe("examFilesOf", () => {
     ]);
   });
 
+  it("reads addresses without quotes, and the letters of a name from before UTF-8", () => {
+    const html = `<a href=Tentamen/20160603.pdf>Tentamen 3 juni 2016</a> <a href="L%F6sn%20tenta%2020160603.pdf">pdf</a>`;
+    const links = linksOfText(html, "", "https://fy.chalmers.se/~teacher/");
+    expect(links.map(({ url, names }) => [url, names[0]])).toEqual([
+      ["https://fy.chalmers.se/~teacher/Tentamen/20160603.pdf", "20160603.pdf"],
+      ["https://fy.chalmers.se/~teacher/L%F6sn%20tenta%2020160603.pdf", "Lösn tenta 20160603.pdf"],
+    ]);
+  });
+
   it("trusts the link that says when the exam was, when a page links to the file twice", () => {
     const links = ["", "Januari 2016"].map((text) => ({ url: fileUrl(1), names: ["tenta050116.pdf", text], context: "", line: "" }));
     expect(new Set(examFilesOf(links, course).map((f) => f.date))).toEqual(new Set(["2016-01-05"]));

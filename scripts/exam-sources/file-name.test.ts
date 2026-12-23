@@ -173,6 +173,12 @@ describe("readFileName", () => {
   });
 });
 
+describe("readFileName of a day in both orders", () => {
+  it("keeps both days when the words beside the file have its digits the other way around", () => {
+    expect(readFileName(["losn051021.pdf"], "211005 och")).toMatchObject({ date: "2005-10-21", otherDate: "2021-10-05" });
+  });
+});
+
 describe("knownDate", () => {
   it("keeps the part of a date that can be true", () => {
     expect(knownDate("2025", "02", "30")).toBe("2025-02");

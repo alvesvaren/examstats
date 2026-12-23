@@ -28,6 +28,7 @@ import {
 import { gsSection, kfkbSection, kSection, vSection } from "./exam-sources/google-drive.ts";
 import { indomet } from "./exam-sources/indomet.ts";
 import type { ExamSource } from "./exam-sources/source.ts";
+import { teacherPages } from "./exam-sources/teacher-pages.ts";
 import { toJsonLines } from "./json-lines.ts";
 
 const parseEnv = () => z.object({ OUT_FILE: z.string().default("data/exams.json") }).parse(process.env);
@@ -47,6 +48,7 @@ const SOURCES: readonly ExamSource[] = [
   guCanvas,
   mathematics,
   computerScience,
+  teacherPages,
   chalmerstenta,
   ftek,
   skip,

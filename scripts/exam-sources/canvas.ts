@@ -55,7 +55,7 @@ export interface FileLink {
 
 export const textOf = (html: string) => paragraphsOf(html).join(" ");
 export const attribute = (tag: string, name: string) =>
-  textOf(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(tag)?.slice(1).find(Boolean) ?? "");
+  textOf(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(tag)?.slice(1).find(Boolean) ?? "");
 
 /** How much text before a link belongs to it. */
 const CONTEXT_LENGTH = 200;
@@ -86,7 +86,8 @@ function fileNameOf(url: string): string {
   try {
     return decodeURIComponent(name);
   } catch {
-    return name;
+    // Old servers have names in the encoding from before UTF-8, with "%F6" for "ö".
+    return name.replaceAll(/%([\da-f]{2})/gi, (_, code: string) => String.fromCharCode(Number.parseInt(code, 16)));
   }
 }
 
