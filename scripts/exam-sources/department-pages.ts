@@ -4,7 +4,7 @@
  * hold drafts, so only the files that a page links to count.
  */
 import { setTimeout as sleep } from "node:timers/promises";
-import { attribute, canHaveExams, examFilesOf, LINK, linksOfText, openPapersOf, textOf, type FileLink } from "./canvas.ts";
+import { attribute, canHaveExams, examFilesOf, LINK, linksOfText, openPapersOf, textOf, withoutComments, type FileLink } from "./canvas.ts";
 import { fetchText, FINAL_STATUSES, isOpen, StatusError } from "./fetch-text.ts";
 import type { LinkedFile } from "./file-name.ts";
 import { readMost } from "./read-most.ts";
@@ -12,6 +12,8 @@ import type { ExamSource, OnLeftOut } from "./source.ts";
 
 const MATHEMATICS_URL = "https://utb.math.chalmers.se";
 const COMPUTER_SCIENCE_URL = "https://www.cse.chalmers.se/edu/year/";
+/** The teachers of these keep the same files on GitHub, with the month of each exam. */
+const ON_GITHUB = ["DAT150", "DAT151"];
 const CONCURRENCY = 3;
 const PAUSE_MS = 250;
 
@@ -37,7 +39,8 @@ async function openText(url: string): Promise<string> {
 }
 
 /** The pages below `folder` that the page at `url` shows in its frames, or that it links to and that can have exams. */
-export function pagesOf(html: string, url: string, folder: string): string[] {
+export function pagesOf(page: string, url: string, folder: string): string[] {
+  const html = withoutComments(page);
   const frames = [...html.matchAll(FRAME)].map(([tag]) => attribute(tag, "src"));
   const linked = [...html.matchAll(LINK)].flatMap(([, tag = "", content = ""]) => {
     const href = attribute(tag, "href");
@@ -46,13 +49,13 @@ export function pagesOf(html: string, url: string, folder: string): string[] {
   // A course that moved to Canvas can still have its page of old exams, which the page that sends visitors on does not link to.
   const moved = SENDS_ON.test(html) ? ["OldExams/OldExams.html"] : [];
   return [...frames, ...linked, ...moved].flatMap((href) => {
-    const page = URL.parse(href, url);
-    if (!page) return [];
-    page.hash = "";
-    page.search = "";
-    page.protocol = "https:";
-    if (page.host === "www.math.chalmers.se") page.host = "utb.math.chalmers.se";
-    return page.href.startsWith(folder) && HTML_PAGE.test(page.pathname) ? [page.href] : [];
+    const target = URL.parse(href, url);
+    if (!target) return [];
+    target.hash = "";
+    target.search = "";
+    target.protocol = "https:";
+    if (target.host === "www.math.chalmers.se") target.host = "utb.math.chalmers.se";
+    return target.href.startsWith(folder) && HTML_PAGE.test(target.pathname) ? [target.href] : [];
   });
 }
 
@@ -94,7 +97,9 @@ async function computerScienceYears(onLeftOut: OnLeftOut): Promise<CourseYear[]>
   const years = [...(await fetchText(COMPUTER_SCIENCE_URL)).matchAll(YEAR_FOLDER)].map(([, year = ""]) => year);
   const courses = await readMost(years, CONCURRENCY, onLeftOut, async (year) => {
     const index = `${COMPUTER_SCIENCE_URL}${year}/course/`;
-    return coursesIn(await openText(index), index).map((course) => ({ ...course, year: Number(year) }));
+    return coursesIn(await openText(index), index)
+      .filter(({ code }) => !ON_GITHUB.includes(code))
+      .map((course) => ({ ...course, year: Number(year) }));
   });
   return courses.flat();
 }

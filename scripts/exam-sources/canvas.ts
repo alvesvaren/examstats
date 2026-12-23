@@ -54,13 +54,18 @@ export interface FileLink {
 }
 
 export const textOf = (html: string) => paragraphsOf(html).join(" ");
-export const attribute = (tag: string, name: string) => textOf(new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1] ?? "");
+export const attribute = (tag: string, name: string) =>
+  textOf(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(tag)?.slice(1).find(Boolean) ?? "");
 
 /** How much text before a link belongs to it. */
 const CONTEXT_LENGTH = 200;
-export const LINK = /<a(\s[^>]*)>(.*?)<\/a>/gs;
-const LINE_START = /<(?:p|li|div|br|h\d|tr)\b/g;
-const HEADING = /<(h\d|strong|summary)\b[^>]*>(.*?)<\/\1>/gs;
+/** Ends at the next link or cell too, since some old pages close a link wrongly or not at all. */
+export const LINK = /<a(\s[^>]*)>(.*?)(?=<\/a|<a\s|<\/?t[dr]\b|<\/li|$)/gis;
+const COMMENT = /<!--.*?-->/gs;
+/** What visitors see of a page. Teachers comment out what should not show. */
+export const withoutComments = (html: string) => html.replaceAll(COMMENT, "");
+const LINE_START = /<(?:p|li|div|br|h\d|tr)\b/gi;
+const HEADING = /<(h\d|strong|summary)\b[^>]*>(.*?)<\/\1>/gis;
 const CANVAS_FILE = /\/courses\/\d+\/files\/\d+/;
 const CHALMERS_PDF = /^https?:\/\/([\w-]+\.)*chalmers\.se\/.*\.pdf$/i;
 
@@ -87,13 +92,15 @@ function fileNameOf(url: string): string {
 
 /** The text of the line or table row that ends where `html` ends. */
 function lastLineOf(html: string): string {
-  const row = html.lastIndexOf("<tr");
-  const start = row > html.lastIndexOf("</tr") ? row : ([...html.matchAll(LINE_START)].at(-1)?.index ?? 0);
+  const lower = html.toLowerCase();
+  const row = lower.lastIndexOf("<tr");
+  const start = row > lower.lastIndexOf("</tr") ? row : ([...html.matchAll(LINE_START)].at(-1)?.index ?? 0);
   return textOf(html.slice(start));
 }
 
 /** The files that a page with `title` at `siteUrl` links to, or a syllabus. */
-export function linksOfText(html: string, title: string, siteUrl: string): FileLink[] {
+export function linksOfText(page: string, title: string, siteUrl: string): FileLink[] {
+  const html = withoutComments(page);
   const headings = [...html.matchAll(HEADING)].map((match) => ({ end: match.index + match[0].length, text: textOf(match[2] ?? "") }));
   return [...html.matchAll(LINK)].flatMap((match) => {
     const [, tag = "", content = ""] = match;

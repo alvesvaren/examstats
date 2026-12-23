@@ -123,6 +123,10 @@ describe("readFileName", () => {
     expect(readFileName(["tmv142186_vt15_tenta210315.pdf"])).toMatchObject({ date: "2015-03-21" });
     expect(readFileName(["tenta_ht20_202101.pdf"])).toMatchObject({ date: "2021-01" });
     expect(readFileName(["Exam SEE015_2021_January14.pdf"])).not.toHaveProperty("otherDate");
+    // Eight digits, or a day with its whole year beside, are clearer than six.
+    expect(readFileName(["Tentamen_21032019.pdf", "210319"], "Tenta_210319")).toMatchObject({ date: "2019-03-21" });
+    expect(readFileName(["tenta-13dec19.pdf"], "tentatesen 2013-12-19")).toMatchObject({ date: "2013-12-19" });
+    expect(readFileName(["Lsg140101.pdf"], "14 januari 2014")).toMatchObject({ date: "2014-01-01", otherDate: "2014-01-14" });
     // "16-01-04" settles what six digits mean, and the same six digits do not.
     expect(readFileName(["tenta_160104_lsg.pdf"], "16-01-04 tenta_160104.pdf")!.otherDate).toBeUndefined();
     expect(readFileName(["tenta_160104_lsg.pdf"], "tenta_160104.pdf")!.otherDate).toBe("2004-01-16");
@@ -288,4 +292,11 @@ describe("pairFiles", () => {
       [null, "sol-tenta2-VT21.pdf"],
     ]);
   });
+});
+
+describe("readFileName of files that are no exams", () => {
+  it.each(["PM_6_2018.pdf", "Tentamensbeskrivning 2012.pdf", "typdugga1_2010.pdf", "EXtntMVE021_VT17.pdf", "trial_exam_2018.pdf"])(
+    "leaves out %s",
+    (name) => expect(readFileName([name], "20180217: Här kommer vecko-PM6")).toBeNull(),
+  );
 });

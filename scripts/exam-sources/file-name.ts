@@ -101,7 +101,7 @@ const COURSE_CODE = /(?<![a-zåäö])([a-z]{3})[ -]?(\d{3})(?=(?:\d{6}|\d{8})?(?
 const YEARS = /(20\d\d)[-–](20\d\d)(?!\d)/g;
 /** Practice material, and files with only a part of an exam. Courses are about modelling, statistics and project management. */
 const NOT_AN_EXAM =
-  /exemp(?!el på l)|prov(tenta|dugga)|mock(?![a-z])|exercise|example|övn|ovn|demo(?!gra|kra)|fiktiv|model(?!ing|ling|ler)|tr[äa]ning|practice|formel|formula|blankett|(?<![a-z])cover|kriteri|(exam|tenta(men)?)[-_ ]*info|instruktion|teorilista|summary|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t(?![-_ ]?(led|manag|ekonom|plan|styr|org))|labb?(?![a-z])|workshop|examens|instudering|fig(?![a-z])|figur|topics|sample|samling|presentation|protokoll|typtent|resultat|results|(tenta(mens?)?|exam)[-_ ]*statisti|statisti(k|cs)[-_ ]*(för|for|från|of|over)|granskning|genomgång|anteckn|kandidat|expectation|(?<!be)räkning|examinat|student|(?<![a-z])ss?\d\d(?!\d)|fel facit/;
+  /exemp(?!el på l)|prov(tenta|dugga)|typ(tent|dugg)|(?<![a-z])(prov|test|trial|ex)[-_ ]*(tent|tnt|dugg|exam)|tentamensbeskrivning|(exam|tenta(men)?)[-_ ]*types|pm[-_ ]*tenta|adressavkodning|assemblerprogrammering|begrepp|bevis[-_ ]?sats|sant[-_ ]*falskt|schema|sammanfattning|repetit|^svar(are| till)[-_ ]*uppg|slides|pictures|mock(?![a-z])|exercise|example|övn|ovn|demo(?!gra|kra)|fiktiv|model(?!ing|ling|ler)|tr[äa]ning|practice|formel|formula|blankett|(?<![a-z])cover|kriteri|(exam|tenta(men)?)[-_ ]*info|instruktion|teorilista|summary|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t(?![-_ ]?(led|manag|ekonom|plan|styr|org))|labb?(?![a-z])|workshop|examens|instudering|fig(?![a-z])|figur|topics|sample|samling|presentation|protokoll|resultat|results|(tenta(mens?)?|exam)[-_ ]*statisti|statisti(k|cs)[-_ ]*(för|for|från|of|over)|granskning|genomgång|anteckn|kandidat|expectation|(?<!be)räkning|examinat|student|(?<![a-z])ss?\d\d(?!\d)|fel facit/;
 /** The solutions or formulas that a file says it lacks or comes with, which are no reason to take it for something else. */
 const ASIDE = /(without|utan|no)[-_ ]*(lös|los|l_s|svar|facit|sol|ans)[a-zåäö]*|(med|with|and|och|inkl)[-_ ]*form(el|ul)[-_ ]?[a-zåäö]*/g;
 const SOLUTION =
@@ -232,12 +232,13 @@ function dateOf(names: readonly string[]): Pick<ExamFile, "otherDate"> & { date?
   // What the names say apart from the six digits, the most exact first.
   const hints = names.flatMap((name) => datesIn(name.replaceAll(SIX_DIGITS, " "))).toSorted((a, b) => b.length - a.length);
   const hint = hints.find((date) => date.length < DAY_LENGTH);
+  const sureDay = hints.find((date) => date.length === DAY_LENGTH);
   const confirmed = hint && days.find((date) => date.startsWith(hint));
-  const date = confirmed ?? days[0] ?? dates.toSorted((a, b) => b.length - a.length)[0];
+  const date = confirmed ?? sureDay ?? days[0] ?? dates.toSorted((a, b) => b.length - a.length)[0];
   const sixDigits = names.map(sixDigitDaysIn).find(Boolean);
   const otherDate = date && inYearOf(hint, date);
   if (otherDate) return { date, otherDate };
-  if (confirmed || !sixDigits) return { date };
+  if (confirmed || sureDay || !sixDigits) return { date };
   const readings = [sixDigits.yearFirst, sixDigits.dayFirst];
   // "ht13" and "vt13" say which study year the exam is of. Its re-exams go on into the next year.
   const term = /(?<![a-z])[hv]t[- _]?(\d\d)(?!\d)/.exec(names.join(" "))?.[1];
@@ -263,7 +264,11 @@ function withDateBeside(own: ReadDate, beside: string): ReadDate {
   if (date.startsWith(own.date ?? "")) return { date };
   if (date.length > YEAR_LENGTH && own.otherDate?.startsWith(date)) return { date: own.otherDate };
   const otherDate = inYearOf(own.date, date);
-  return otherDate ? { date, otherDate } : own;
+  if (otherDate) return { date, otherDate };
+  // "tenta-13dec19.pdf" beside "2013-12-19", and "140101" beside "14 januari 2014", which can also be the day of a notice.
+  if (sure?.length !== DAY_LENGTH || own.date?.length !== DAY_LENGTH) return own;
+  if (sure === `20${own.date.slice(8)}-${own.date.slice(5, 7)}-${own.date.slice(2, 4)}`) return { date: sure };
+  return own.otherDate && sure.startsWith(own.date.slice(0, MONTH_LENGTH)) ? { date: own.date, otherDate: sure } : own;
 }
 
 /** The date in `text`, unless it has several and so does not say which one counts. */
@@ -276,7 +281,9 @@ export function onlyDateIn(text: string): string | undefined {
 export const isDocument = (fileName: string) => !OTHER_EXTENSION.test(fileName.trim().toLowerCase().replace(EXTENSION, ""));
 
 const isShortWithDate = (name: string) =>
-  datesIn(name).length > 0 && name.replaceAll(ANY_MONTH, "").replaceAll(/[^a-zåäö]/g, "").length <= MAX_SHORT_NAME;
+  datesIn(name).length > 0 &&
+  !/(?<![a-zåäö])pm(?![a-zåäö])/.test(name) &&
+  name.replaceAll(ANY_MONTH, "").replaceAll(/[^a-zåäö]/g, "").length <= MAX_SHORT_NAME;
 
 /** `fileName` in lower case, without what says nothing of the exam. */
 const plainName = (fileName: string) =>

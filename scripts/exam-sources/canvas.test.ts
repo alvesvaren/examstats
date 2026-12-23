@@ -108,6 +108,17 @@ describe("examFilesOf", () => {
     expect([file!.date, file!.otherDate]).toEqual(["2021-08-23", undefined]);
   });
 
+  it("reads links that an old page writes in capitals or closes wrongly, and none that a comment hides", () => {
+    const html = `<TR><TD>13 januari 2014 <A HREF="tenta_140113.pdf">Tenta</a<br></TD></TR>
+      <!-- <a href="tenta_131022_lsg.pdf">L&ouml;sningar</a> -->
+      <tr><td>27 augusti 2014 <a href="tenta_140827_lsg.pdf">L&ouml;sningar</a></td></tr>`;
+    const links = linksOfText(html, "", "https://utb.math.chalmers.se/Math/");
+    expect(examFilesOf(links, { course_code: "MVE055", name: "" }).map((f) => [f.date, f.hasPaper, f.hasSolution])).toEqual([
+      ["2014-01-13", true, false],
+      ["2014-08-27", false, true],
+    ]);
+  });
+
   it("trusts the link that says when the exam was, when a page links to the file twice", () => {
     const links = ["", "Januari 2016"].map((text) => ({ url: fileUrl(1), names: ["tenta050116.pdf", text], context: "", line: "" }));
     expect(new Set(examFilesOf(links, course).map((f) => f.date))).toEqual(new Set(["2016-01-05"]));
