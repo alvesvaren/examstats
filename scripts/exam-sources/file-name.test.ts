@@ -35,6 +35,16 @@ describe("readFileName", () => {
     ["MVE461_tenta_291024.pdf", "2024-10-29", paper],
     ["Klimatskal-Tentamen BOM265 Juni 2022.pdf", "2022-06", paper],
     ["MVE515_tenta-aug24.pdf", "2024-08", paper],
+    ["tentamen april 24.pdf", "2024-04", paper],
+    ["mve630 svar till tent jan 22-2.pdf", "2022-01", solution],
+    ["svartentamenjan19korr.pdf", "2019-01", solution],
+    ["solutionstmv138aug19.pdf", "2019-08", solution],
+    ["MVE585_Tentamen_2508.pdf", "2025-08", paper],
+    ["temve34020250818.pdf", "2025-08-18", paper],
+    ["famve34020250818.pdf", "2025-08-18", solution],
+    ["telma20201029LMA212.pdf", "2020-10-29", paper],
+    ["2026_mars_ex_final.pdf", "2026-03", paper],
+    ["DAT670_Exam-HT25B.pdf", "2025", paper],
     ["BOM210 Exam 2023 with answers.pdf", "2023", both],
     ["BOM210 Exam 2024 without answers Final.pdf", "2024", paper],
     ["Tentamen_2024_01_13_utan_lösning.pdf", "2024-01-13", paper],
@@ -163,6 +173,9 @@ describe("readFileName", () => {
     "Svarsblanketter_2026_04_08.pdf",
     "Formula_sheet_MMS075_exam_2020_03_16.pdf",
     "coverpageExamOct2026.pdf",
+    "exam_october29.pdf",
+    "lasanvisningar-vt10.pdf",
+    "exambeskrivning mve575 ht19.pdf",
     "Provdugga_1_2018.pdf",
     "MVE465_2018 traningstenta.pdf",
     "Exams for SEF 2010-2015.pdf",
@@ -176,6 +189,17 @@ describe("readFileName", () => {
 describe("readFileName of a day in both orders", () => {
   it("keeps both days when the words beside the file have its digits the other way around", () => {
     expect(readFileName(["losn051021.pdf"], "211005 och")).toMatchObject({ date: "2005-10-21", otherDate: "2021-10-05" });
+  });
+});
+
+describe("readFileName with text beside the file", () => {
+  it("reads a month with a two-digit year in the text, and takes that year before the term in the name", () => {
+    expect(readFileName(["lösningar"], "Här är tentan från den 29 oktober 26 med")?.date).toBe("2026-10-29");
+    expect(readFileName(["sol-tenta1-VT21.pdf"], "2022: Exam and")?.date).toBe("2022");
+  });
+
+  it("keeps both days when two names of a file have the day and the month the other way around", () => {
+    expect(dates("MVE335 tenta 01082026.pdf", "8012026")).toEqual(["2026-08-01", "2026-01-08"]);
   });
 });
 

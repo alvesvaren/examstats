@@ -41,8 +41,9 @@ const MONTHS = [
   "nov(?:ember)?",
   "dec(?:ember)?",
 ];
-/** A month stands alone or right after a word for exam, as in "tentaokt21". */
-const NAMED_MONTH = `(?<![a-zåäö](?<!tenta|exam))(${MONTHS.join("|")})(?![a-zåäö])`;
+/** A month or a course code stands alone or right after a word for an exam or its solutions, as in "tentaokt21" and "solutionstmv138". */
+const AFTER_WORD = "(?<![a-zåäö](?<!tent|tenta|tentamen|exam|svar|lösning|lösningar|solution|solutions))";
+const NAMED_MONTH = `${AFTER_WORD}(${MONTHS.join("|")})(?![a-zåäö])`;
 /** A number between a word and a space is no day, as in "tenta1 mars 2023", but "tenta5juni2018" has one. */
 const DAY_BEFORE_NAME = "(?<!\\d)((?<![a-zåäö])\\d\\d?|\\d\\d?(?=[a-z]))";
 const SWEDISH_MONTH = "(?<![a-zåäö])(januari|februari|mars|maj|juni|juli|augusti|oktober)";
@@ -51,6 +52,9 @@ const MONTH = "(0[1-9]|1[0-2])";
 const DAY = "(0[1-9]|[12]\\d|3[01])";
 const YEAR = "(20\\d\\d)";
 const pattern = (text: string) => new RegExp(`(?<!\\d)${text}(?!\\d)`);
+
+/** A month with only the last two digits of its year, as in "29 oktober 26". */
+const MONTHS_WITH_YEAR = new RegExp(`(?<![a-zåäö])(?:${MONTHS.join("|")}) ?\\d\\d(?![\\d.:]|-\\d\\d)`, "g");
 
 const twoDigits = (number: string) => number.padStart(2, "0");
 const monthNumber = (name: string) => twoDigits(String(MONTHS.findIndex((month) => new RegExp(`^${month}`).test(name)) + 1));
@@ -62,6 +66,7 @@ const DATES: readonly (readonly [RegExp, (...groups: string[]) => string])[] = [
   [pattern(`${YEAR}[-_](0?[1-9]|1[0-2])[-_](\\d\\d?)`), (year, month, day) => knownDate(year, twoDigits(month), twoDigits(day))],
   [pattern(`(\\d\\d?)/(\\d\\d?)[-/ ]${YEAR}`), (day, month, year) => knownDate(year, twoDigits(month), twoDigits(day))],
   [pattern(`${DAY}[-_. ]?${MONTH}[-_. ]?${YEAR}`), (day, month, year) => knownDate(year, month, day)],
+  [pattern(`([1-9])${MONTH}${YEAR}`), (day, month, year) => knownDate(year, month, twoDigits(day))],
   [pattern(`${MONTH}[-_]${DAY}[-_]${YEAR}`), (month, day, year) => knownDate(year, month, day)],
   [pattern(`${NAMED_MONTH}[-_ ]?(\\d\\d?),?[-_ ]${YEAR}`), (month, day, year) => knownDate(year, monthNumber(month), twoDigits(day))],
   [
@@ -80,11 +85,21 @@ const DATES: readonly (readonly [RegExp, (...groups: string[]) => string])[] = [
   [pattern(`${NAMED_MONTH}[-_ ]?${YEAR}`), (month, year) => knownDate(year, monthNumber(month))],
   [pattern(`${NAMED_MONTH}(\\d\\d)`), (month, year) => knownDate(`20${year}`, monthNumber(month))],
   [
-    new RegExp(`(?<!\\d)(\\d\\d)[-_ ]?(${MONTHS.join("|")})[-_ ]?(\\d\\d)(?![\\d.:])`),
-    (day, month, year) => knownDate(`20${year}`, monthNumber(month), day),
+    new RegExp(`${DAY_BEFORE_NAME}[-_ ]?(${MONTHS.join("|")})[-_ ]?(\\d\\d)(?![\\d.:]|-\\d\\d)`),
+    (day, month, year) => knownDate(`20${year}`, monthNumber(month), twoDigits(day)),
   ],
   // An English month before a number can also be a day.
   [pattern(`${SWEDISH_MONTH} (\\d\\d)(?![.:])`), (month, year) => knownDate(`20${year}`, monthNumber(month))],
+  // Beside a Swedish word for the exam or its solutions, a two-digit number after it is a year.
+  [
+    new RegExp(`(?=.*(?:tent|svar|l(?:ö|oe?)s|facit|(?<![a-z])tes(?![a-z])))^.*${NAMED_MONTH}[-_ ](1[5-9]|2\\d)(?![\\d.:/])`),
+    (month, year) => knownDate(`20${year}`, monthNumber(month)),
+  ],
+  // "Tentamen_2508" is of August 2025. From 2021 on, four such digits are no year.
+  [
+    /(?:tenta(?:men)?|exam|lös[a-zåäö]*|solutions?|facit)[-_ ]?(2[1-9])(0[1-9]|1[0-2])(?!\d)/,
+    (year, month) => knownDate(`20${year}`, month),
+  ],
   [pattern(YEAR), (year) => knownDate(year)],
 ];
 
@@ -96,12 +111,12 @@ const COPY = /\s*(\(\d+\)|- kopia)$|^(copy|kopia) (of|av) /g;
 /** macOS adds a file like "._Exam.pdf" beside each real one. */
 const HIDDEN = /^\._/;
 /** A date can follow at once, as in "KOK081240529". */
-const COURSE_CODE = /(?<![a-zåäö])([a-z]{3})[ -]?(\d{3})(?=(?:\d{6}|\d{8})?(?!\d))/gi;
+const COURSE_CODE = new RegExp(`${AFTER_WORD}([a-z]{3})[ -]?(\\d{3})(?=(?:20\\d\\d|\\d{6}|\\d{8})?(?!\\d))`, "gi");
 /** "2020-2021" is an academic year, and starts with the year of its exams. */
 const YEARS = /(20\d\d)[-–](20\d\d)(?!\d)/g;
 /** Practice material, and files with only a part of an exam. Courses are about modelling, statistics and project management. */
 const NOT_AN_EXAM =
-  /exemp(?!el på l)|prov(tenta|dugga)|typ(tent|dugg)|(?<![a-z])((prov|test)[-_ ]*|ex[-_ ]+)(tent|tnt|dugg|exam)|(?<![a-z])ex(tnt|dugg)|tentamensbeskrivning|(exam|tenta(men)?)[-_ ]*types|pm[-_ ]*tenta|adressavkodning|assemblerprogrammering|begrepp|bevis[-_ ]?sats|sant[-_ ]*falskt|schema|(?<!ans[-_ ])sammanfattning|repetit|^svar(are| till)[-_ ]*uppg|slides|pictures|mock(?![a-z])|exercise|example|övn|ovn|demo(?!gra|kra)|fiktiv|model(?!ing|ling|ler)|tr[äa]ning|practice|formel|formula|blankett|(?<![a-z])cover|kriteri|(exam|tenta(men)?)[-_ ]*info|instruktion|teorilista|summary|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t(?![-_ ]?(led|manag|ekonom|plan|styr|org))|labb?(?![a-z])|workshop|examens|instudering|fig(?![a-z])|figur|topics|sample|samling|presentation|protokoll|resultat|results|(tenta(mens?)?|exam)[-_ ]*statisti|statisti(k|cs)[-_ ]*(för|for|från|of|over)|granskning|genomgång|anteckn|kandidat|expectation|(?<!be)räkning|examinat|student|(?<![a-z])ss?\d\d(?!\d)|fel facit|(?<![a-z])(personal|rep)(?![a-z])/;
+  /exemp(?!el på l)|prov(tenta|dugga)|typ(tent|dugg)|(?<![a-z])((prov|test)[-_ ]*|ex[-_ ]+)(tent|tnt|dugg|exam)|(?<![a-z])ex(tnt|dugg)|(tentamens|exam)beskrivning|(exam|tenta(men)?)[-_ ]*types|pm[-_ ]*tenta|adressavkodning|assemblerprogrammering|begrepp|bevis[-_ ]?sats|sant[-_ ]*falskt|schema|(?<!ans[-_ ])sammanfattning|repetit|^svar(are| till)[-_ ]*uppg|slides|pictures|mock(?![a-z])|exercise|example|l[äa]sanvisn|övn|ovn|demo(?!gra|kra)|fiktiv|model(?!ing|ling|ler|[-_ ]*sol)|tr[äa]ning|practice|formel|formula|blankett|(?<![a-z])cover|kriteri|(exam|tenta(men)?)[-_ ]*info|instruktion|teorilista|summary|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t(?![-_ ]?(led|manag|ekonom|plan|styr|org))|labb?(?![a-z])|workshop|examens(?![-_ ]*(thes|with))|instudering|fig(?![a-z])|figur|topics|sample|samling|presentation|protokoll|resultat|results|(tenta(mens?)?|exam)[-_ ]*statisti|statisti(k|cs)[-_ ]*(för|for|från|of|over)|granskning|genomgång|anteckn|kandidat|expectation|(?<!be)räkning|(?<!re-?)examinat|student|(?<![a-z])ss?\d\d(?!\d)|fel facit|(?<![a-z])(personal|rep)(?![a-z])/;
 /** Only in a file's own name, since teachers also call a real exam from an earlier year a trial exam. */
 const TRIAL_EXAM = /(?<![a-z])trial[-_ ]*exam/;
 /** The year that starts a name such as "15-exam-sol.pdf". */
@@ -114,7 +129,7 @@ const ASIDE =
 const SOLUTION =
   /(l(ö|oe|o|_|o_)?sn(ing)?|solution|(?<![a-z])soln?s?(?![a-z])|(?<![a-z])l(ö|oe?)s(?![a-zåäö])|(?<![a-z])lsgt?(?![a-z])|(?<!un)solved|rättningsmall|svar|facit|(?<![a-z])ans(?=wer|[^a-z]|$))[a-zåäö]*/g;
 const EXAM =
-  /tenta|(?<![a-z])tnta?|(?<![a-z])tes(en)?(?![a-z])|these|exam|problem|uppgifter|frågor|(?<![a-z])test(?![a-z])|dugg(a|or)|quiz/;
+  /tenta|(?<![a-z])tnta?|(?<![a-z])tes(en)?(?![a-z])|these|exam|problem|uppgifter|frågor|(?<![a-z])test(?![a-z])|dugg(a|or)|quiz|(?<![a-z])(ex|inspera)[-_ ]final/;
 const EXAM_WORDS = new RegExp(`(${EXAM.source})(men)?`, "g");
 const QUIZ = /dugg(a|or)|quiz/;
 /** "Lösningar och svar", which are both solutions. */
@@ -189,7 +204,7 @@ const MONTH_LENGTH = 7;
 const DAY_LENGTH = 10;
 
 /** Whether `text`, such as a heading over a list of files, is about exams. */
-export const mentionsExams = (text: string) => /tent(a|or)|(?<![a-z])tes(en)?(?![a-z])|exam(?!ens|in|pl)|dugg/i.test(text);
+export const mentionsExams = (text: string) => /tent(a|or)|(?<![a-z])tes(en)?(?![a-z])|exam(?!ens|in|pl)|re-?exam|dugg/i.test(text);
 
 /** An archive's own short name of a course, such as "SAT_231027.pdf". */
 const MAX_SHORT_NAME = 4;
@@ -230,6 +245,12 @@ function sixDigitDaysIn(text: string): { yearFirst: string; dayFirst: string } |
     .find(({ yearFirst, dayFirst }) => yearFirst.length === DAY_LENGTH || dayFirst.length === DAY_LENGTH);
 }
 
+/** The year of the term in `text`, such as "HT25" and "H23". "v44" is a week. */
+function termYearIn(text: string): string | undefined {
+  const term = /(?<![a-z])(?:[hv]t[- _]?|[hv](?=2))(\d\d)(?!\d)/.exec(text)?.[1];
+  return term && `20${term}`;
+}
+
 /**
  * The date that `names` give together. A name with only a month or a year picks between the days that another can mean,
  * so "tenta201011.pdf" beside "Oktober 2011" is 2011-10-20.
@@ -244,19 +265,22 @@ function dateOf(names: readonly string[]): Pick<ExamFile, "otherDate"> & { date?
   const confirmed = hint && days.find((date) => date.startsWith(hint));
   const date = confirmed ?? sureDay ?? days[0] ?? dates.toSorted((a, b) => b.length - a.length)[0];
   const sixDigits = names.map(sixDigitDaysIn).find(Boolean);
-  const otherDate = date && inYearOf(hint, date);
+  // "01082026" beside "8012026" has the month first in one of them.
+  const otherDate = date && (inYearOf(hint, date) ?? days.find((day) => day !== date && day === dayAndMonthSwapped(date)));
   if (otherDate) return { date, otherDate };
   if (confirmed || sureDay || !sixDigits) return { date };
   const readings = [sixDigits.yearFirst, sixDigits.dayFirst];
   // "ht13" and "vt13" say which study year the exam is of. Its re-exams go on into the next year.
-  const term = /(?<![a-z])[hv]t[- _]?(\d\d)(?!\d)/.exec(names.join(" "))?.[1];
+  const term = termYearIn(names.join(" "));
   const ofTerm = readings.filter(
-    (reading) => reading.length === DAY_LENGTH && term && [0, 1].includes(Number(reading.slice(2, YEAR_LENGTH)) - Number(term)),
+    (reading) => reading.length === DAY_LENGTH && term && [0, 1].includes(Number(reading.slice(0, YEAR_LENGTH)) - Number(term)),
   );
   if (ofTerm.length === 1) return { date: ofTerm[0] };
   const otherReading = readings.find((reading) => reading !== date && days.includes(reading));
   return { date, ...(date && readings.includes(date) && otherReading && { otherDate: otherReading }) };
 }
+
+const dayAndMonthSwapped = (date: string) => knownDate(date.slice(0, YEAR_LENGTH), date.slice(8), date.slice(5, 7));
 
 type ReadDate = ReturnType<typeof dateOf>;
 
@@ -284,9 +308,12 @@ function withDateBeside(own: ReadDate, beside: string): ReadDate {
 
 /** The date in `text`, unless it has several and so does not say which one counts. */
 export function onlyDateIn(text: string): string | undefined {
-  const years = text.match(/(?<!\d)(20\d\d|\d{6}|\d{8}|\d\d-\d\d-\d\d)(?!\d)/g) ?? [];
+  const years = text.match(/(?<!\d)(20\d\d|\d{6}|\d{8}|\d\d-\d\d-\d\d)(?!\d)/g) ?? text.toLowerCase().match(MONTHS_WITH_YEAR) ?? [];
   return years.length === 1 ? datesIn(text.toLowerCase())[0] : undefined;
 }
+
+/** Whether `text` is about practice material or anything else that only sounds like an exam. */
+export const isPractice = (text: string) => NOT_AN_EXAM.test(plainName(text));
 
 /** Whether a file with this name can be a paper, and not a recording or a program. */
 export const isDocument = (fileName: string) => !OTHER_EXTENSION.test(fileName.trim().toLowerCase().replace(EXTENSION, ""));
@@ -305,10 +332,14 @@ const plainName = (fileName: string) =>
     .toLowerCase()
     .replace(EXTENSION, "")
     .replaceAll(COPY, "")
+    // Some teachers glue a word for the exam or its solutions to what follows, as in "temve34020250818.pdf".
+    .replace(/^(te|fa)(?=[a-z]{3}\d{3}(?:\d{6}|\d{8})?(?!\d)|(?:[a-z]{3})?20\d{6})/, (word) => (word === "te" ? "tes " : "facit "))
     .replaceAll(COURSE_CODE, " ")
     .replaceAll(YEARS, (years, from: string, to: string) => (Number(to) - Number(from) === 1 ? from : years))
     // "200112xx" is December 2001.
     .replaceAll(/(?<!\d)(20\d\d)(\d\d)xx/g, "$1-$2 ")
+    .replaceAll("förmiddag", "fm")
+    .replaceAll("eftermiddag", "em")
     .replaceAll("byggnadsakustik", " ba ")
     .replaceAll("byggnadsfysik", " bf ")
     .replaceAll(ASIDE, " ")
@@ -326,7 +357,7 @@ export function readFileName(fileNames: readonly string[], beside = ""): ExamFil
   const withoutWords = names.map((part) => part.replaceAll(SOLUTION, "").replaceAll(/[-_ ]+/g, " "));
   const read = dateOf(names);
   const own = read.date && read.date.length > YEAR_LENGTH ? read : dateOf(withoutWords);
-  const { date, otherDate } = withDateBeside(own, beside);
+  const { date = termYearIn(name), otherDate } = withDateBeside(own, beside);
   const isOther = fileNames.some((part) => HIDDEN.test(part)) || names.some((part) => OTHER_EXTENSION.test(part));
   if (TRIAL_EXAM.test(names[0] ?? "")) return null;
   // The exam of a study year is in that year or the next, so a later date beside the name is of another exam.

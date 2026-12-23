@@ -51,6 +51,8 @@ describe("examPagesOfText", () => {
   });
 });
 
+const linkTo = (id: number, text: string) => `<a title="fil${id}.pdf" href="/courses/1/files/${id}">${text}</a>`;
+
 /** The dates of files with `names` in a course created at `created_at`. */
 const datesOf = (names: string[], created_at?: string) =>
   examFilesOf(
@@ -150,6 +152,47 @@ describe("examFilesOf", () => {
     ]);
   });
 
+  it("reads the date that follows a link", () => {
+    const html = `<p>Här är <a title="tenta.pdf" href="/courses/1/files/1">tentan</a> från den 29 oktober 25 med
+      <a title="lsg.pdf" href="/courses/1/files/2">lösningar</a>.</p>`;
+    const files = examFilesOf(linksOfText(html, "", SITE), { course_code: "MVE025", name: "" });
+    expect(files.map((f) => [f.date, f.hasPaper])).toEqual([
+      ["2025-10-29", true],
+      ["2025-10-29", false],
+    ]);
+  });
+
+  it("reads which exam of the year in its heading a link is to", () => {
+    const html = `<h3>Gamla tentor</h3><p><strong>Tentor 2023/2024:</strong></p><p>${linkTo(1, "Tenta 1")}, ${linkTo(2, "Lösningar")}</p>
+      <p>2021 (en gick hemma)</p><p>Ordinarie ${linkTo(3, "tenta")}</p><p>Andra ${linkTo(4, "omtentan")} med ${linkTo(5, "lösningar")}</p>
+      <p>Modelltenta 1, ${linkTo(6, "lösningar")}</p><p>${linkTo(7, "Tenta")}</p>
+      <h3>Tentor utan år</h3><p>${linkTo(8, "Tenta 1")}</p><p>${linkTo(9, "Re-examination")} for 2024/2025</p>`;
+    const files = examFilesOf(linksOfText(html, "Tentor", SITE), { course_code: "TMA976", name: "" });
+    expect(files.map((f) => [f.url.split("/").at(-1), f.date, f.variant])).toEqual([
+      ["1", "2023", "1"],
+      ["2", "2023", "1"],
+      ["3", "2021", "1"],
+      ["4", "2021", "3"],
+      ["5", "2021", "3"],
+      ["9", "2024", "2"],
+    ]);
+  });
+
+  it("gives courses that share a page their own exams when each has one, and all of them a shared one", () => {
+    const html = `<p>Tentamen 2025-01-17, tes för <a title="tes1.pdf" href="/courses/1/files/1">TMV137</a>, tes för
+      <a title="tes2.pdf" href="/courses/1/files/2">MVE630</a> och <a title="c.pdf" href="/courses/1/files/3">lösningar</a>.</p>
+      <p><a title="tmv137_tenta_240112.pdf" href="/courses/1/files/4">tenta</a></p>`;
+    const files = examFilesOf(linksOfText(html, "Tentor", SITE), { course_code: "TMV137/MVE630", name: "" });
+    expect(files.map((f) => `${f.url.split("/").at(-1)} ${f.code}`)).toEqual([
+      "1 TMV137",
+      "2 MVE630",
+      "3 TMV137",
+      "3 MVE630",
+      "4 TMV137",
+      "4 MVE630",
+    ]);
+  });
+
   it("trusts the link that says when the exam was, when a page links to the file twice", () => {
     const links = ["", "Januari 2016"].map((text) => ({ url: fileUrl(1), names: ["tenta050116.pdf", text], context: "", line: "" }));
     expect(new Set(examFilesOf(links, course).map((f) => f.date))).toEqual(new Set(["2016-01-05"]));
@@ -182,6 +225,18 @@ describe("openPapersOf", () => {
     const files = [file("MVE575", "locked"), file("MVE575", "older"), file("MVE335", "locked")];
     const papers = await openPapersOf(files, (url) => Promise.resolve(url !== "locked"));
     expect(papers.map(({ code, paper }) => [code, paper])).toEqual([["MVE575", "older"]]);
+  });
+
+  it("drops a file under only its year when another page has its month", async () => {
+    const both = { ...file("MVE090", "ht11a"), hasSolution: true };
+    const papers = await openPapersOf(
+      [
+        { ...both, date: "2011" },
+        { ...both, date: "2011-10" },
+      ],
+      () => Promise.resolve(true),
+    );
+    expect(papers.map(({ date }) => date)).toEqual(["2011-10"]);
   });
 });
 

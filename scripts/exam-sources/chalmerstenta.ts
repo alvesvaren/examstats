@@ -3,6 +3,7 @@
  * each course page is a table of dates with a link to the paper and one to the solutions.
  */
 import type { SourcedPaper } from "../../src/domain/exam-papers.ts";
+import { readCovers } from "./archive-covers.ts";
 import { fetchText } from "./fetch-text.ts";
 import { knownDate } from "./file-name.ts";
 import { readMost } from "./read-most.ts";
@@ -57,6 +58,6 @@ export const chalmerstenta: ExamSource = {
     const pages = await readMost(codes, CONCURRENCY, onLeftOut, async (code) =>
       papersOfPage(await fetchText(`${BASE_URL}/kurs/${encodeURIComponent(code)}`), code),
     );
-    return pages.flat();
+    return readCovers(pages.flat());
   },
 };

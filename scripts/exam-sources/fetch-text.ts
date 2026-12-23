@@ -26,12 +26,16 @@ function downloadOf(url: string): string {
   return download.href;
 }
 
+/** Where Canvas sends a visitor who asks for a closed file, with the status of a page that opens. */
+const LOGIN_PAGE = /^https:\/\/[^/]*\blogin\.|\/login(\/|\?|$)/;
+
 /** Whether `url` opens for anyone. Only an answer that says no counts, not a site that is down for a moment. */
 export async function isOpen(url: string): Promise<boolean> {
   const isDropbox = DROPBOX_FILE.test(url);
   try {
     const response = await fetch(isDropbox ? downloadOf(url) : url, { method: "HEAD", signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (isDropbox && response.ok && response.headers.get("content-type")?.startsWith("text/html")) return false;
+    if (LOGIN_PAGE.test(response.url)) return false;
     return !FINAL_STATUSES.includes(statusOf(response));
   } catch {
     return true;

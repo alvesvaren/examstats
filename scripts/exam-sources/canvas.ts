@@ -13,9 +13,11 @@ import {
   digitOrderOf,
   mentionsExams,
   isDocument,
+  isPractice,
   pairFiles,
   readFileName,
   YEAR_LENGTH,
+  type ExamFile,
   type LinkedFile,
 } from "./file-name.ts";
 import { readMost } from "./read-most.ts";
@@ -51,6 +53,10 @@ export interface FileLink {
   context: string;
   /** What stands before the link on its own line or table row, or the name of its module, which can hold the date of an exam. */
   line: string;
+  /** What stands between the link and the next one on its line, as in "Here is the exam from 29 October 2026". */
+  after?: string;
+  /** The year in the nearest heading, or in a paragraph of nothing but a year, that the link stands under. */
+  year?: string;
 }
 
 export const textOf = (html: string) => paragraphsOf(html).join(" ");
@@ -65,7 +71,12 @@ const COMMENT = /<!--.*?-->/gs;
 /** What visitors see of a page. Teachers comment out what should not show. */
 export const withoutComments = (html: string) => html.replaceAll(COMMENT, "");
 const LINE_START = /<(?:p|li|div|br|h\d|tr)\b/gi;
+const LINE_END = /<a\s|<\/?(?:p|li|div|h\d|tr|td)\b|<br/i;
 const HEADING = /<(h\d|strong|summary)\b[^>]*>(.*?)<\/\1>/gis;
+/** What can say which year the files below it are of. */
+const YEAR_HEADING = /<(h\d|strong|summary|p|b)\b[^>]*>((?:(?!<\/?\1\b|<a\s).)*)<\/\1>/gis;
+/** "2023", "Tentor 2023/2024:" and "2024-2025", which starts with the year of its exams. */
+const ONLY_YEAR = /^\D*(20\d\d)(?:\s*[-–/]\s*(?:20)?\d\d)?\D*$/;
 const CANVAS_FILE = /\/courses\/\d+\/files\/\d+/;
 /** Files that teachers share from their own Dropbox. */
 const DROPBOX_PDF = /^https:\/\/www\.dropbox\.com\/(s|scl\/fi)\/\w+\/[^/?]+\.pdf(\?|$)/i;
@@ -102,10 +113,25 @@ function lastLineOf(html: string): string {
   return textOf(html.slice(start));
 }
 
+/** The headings in `html` and where each ends, with the year of those that name one. */
+const yearHeadingsOf = (html: string) =>
+  [...html.matchAll(YEAR_HEADING)].flatMap((match) => {
+    const [all, tag = "", content = ""] = match;
+    // "Tentor 2019/2020 (p.g.a. pandemin utgick en)" has a remark.
+    const text = textOf(content)
+      .replaceAll(/\(.*?\)/g, "")
+      .trim();
+    const year = ONLY_YEAR.exec(text)?.[1];
+    // Other paragraphs say nothing of what follows them, but another heading or several years start a section without a year.
+    const isHeading = /20\d\d/.test(text) || (tag.toLowerCase() !== "p" && /[a-zåäö]/i.test(text));
+    return year || isHeading ? [{ end: match.index + all.length, year }] : [];
+  });
+
 /** The files that a page with `title` at `siteUrl` links to, or a syllabus. */
 export function linksOfText(page: string, title: string, siteUrl: string): FileLink[] {
   const html = withoutComments(page);
   const headings = [...html.matchAll(HEADING)].map((match) => ({ end: match.index + match[0].length, text: textOf(match[2] ?? "") }));
+  const sections = yearHeadingsOf(html);
   return [...html.matchAll(LINK)].flatMap((match) => {
     const [, tag = "", content = ""] = match;
     const url = fileUrlOf(attribute(tag, "href"), siteUrl);
@@ -113,7 +139,16 @@ export function linksOfText(page: string, title: string, siteUrl: string): FileL
     const heading = headings.findLast(({ end }) => end <= match.index)?.text ?? "";
     const before = html.slice(0, match.index);
     const names = CANVAS_FILE.test(url) ? [attribute(tag, "title"), textOf(content)] : [fileNameOf(url), textOf(content)];
-    return [{ url, names, context: `${title} ${heading} ${textOf(before).slice(-CONTEXT_LENGTH)}`, line: lastLineOf(before) }];
+    return [
+      {
+        url,
+        names,
+        context: `${title} ${heading} ${textOf(before).slice(-CONTEXT_LENGTH)}`,
+        line: lastLineOf(before),
+        after: textOf(html.slice(match.index + match[0].length).split(LINE_END, 1)[0] ?? ""),
+        year: sections.findLast(({ end }) => end <= match.index)?.year,
+      },
+    ];
   });
 }
 
@@ -164,6 +199,28 @@ const SAYS_NOTHING =
 /** Ends the words before a link when its file has the solutions too, as in "Tenta 14/03/09 med lösningar PDF". */
 const WITH_SOLUTIONS = /(?<![a-zåäö])(med|with) (lösning|solution)[a-zåäö]*:?$/i;
 
+/** Says when the exam that a link names was, as in "Here is the exam from 29 October 2026". */
+const FROM_DAY = /^\s*(från|from|given|den|for|för)(?![a-zåäö])/i;
+
+/** Which of its year's exams one is, as in "Ordinarie tenta", "Andra omtentan" and "Tenta 3", each in a group of its own. */
+const SITTING =
+  /(ordinarie|(?<![a-z])examens?(?![a-z]))|((?:första|first) (?:om|re-?ex)|(?<!(?:andra|second) )re-?exam|omtenta(?:men)?[-_ ]*1(?!\d))|((?:andra|second) (?:om|re-?ex)|omtenta(?:men)?[-_ ]*2(?!\d))|(?<!om)(?:tenta(?:men)?|exam)[-_ ]*([1-3])(?!\d)/gi;
+
+/**
+ * An exam in a section of a year, as "Omtenta 1" under "2023". It counts only when the link or its line says which of the
+ * year's exams it is, since they would be the same exam without it.
+ */
+function examOfYear({ line, year, after = "" }: FileLink, names: readonly string[]): ExamFile | null {
+  const yearOfLine = FROM_DAY.test(after) ? ONLY_YEAR.exec(after.trim())?.[1] : undefined;
+  const sectionYear = yearOfLine ?? year;
+  const file = sectionYear && !isPractice(line) ? readFileName(names, sectionYear) : null;
+  // The link's own words end its line, as in "Andra [omtentan]", and a line can go on from one exam to the next.
+  const [, ...groups] = [...`${names.join(" ")} ${line} ${names.at(-1)}`.matchAll(SITTING)].at(-1) ?? [];
+  const number = groups.at(-1) ?? String(groups.findIndex(Boolean) + 1);
+  const variant = number === "0" ? undefined : number;
+  return file?.date.length === YEAR_LENGTH && variant ? { ...file, variant, label: `${variant} ` } : null;
+}
+
 const yearsAfter = (date: string, years: number) => String(Number(date.slice(0, YEAR_LENGTH)) + years);
 
 /** Teachers go on adding later exams to the pages of a course, but not for longer than this. */
@@ -175,12 +232,34 @@ const MAX_YEARS_OF_USE = 5;
  */
 const monthAfterExamsOf = (date: string) => `${yearsAfter(date, 2)}-02`;
 
+interface NamedLink {
+  file: ExamFile;
+  /** The courses among those that share the page that the file or its line names. */
+  named: readonly string[];
+}
+
+/**
+ * Whether the course `code` has a file of its own in place of `one`. Courses that share a page mostly share their exams too,
+ * whichever of them a file names, but some have one each, as in "tes TMV137, tes MVE630".
+ */
+const hasOwnFile = (code: string, one: NamedLink, all: readonly NamedLink[]) =>
+  one.named.length > 0 &&
+  !one.named.includes(code) &&
+  all.some(
+    ({ named, file }) =>
+      named.includes(code) &&
+      !named.some((other) => one.named.includes(other)) &&
+      (["date", "kind", "hasPaper", "hasSolution"] as const).every((key) => file[key] === one.file[key]),
+  );
+
 /**
  * The exam files among `links`, for every course code that the course goes by or that a file's name mentions. When most
  * files of a folder are named with the day first, a name that can mean two days most likely has the day first too.
  */
 export function examFilesOf(links: readonly FileLink[], course: Pick<Course, "course_code" | "name" | "created_at">): LinkedFile[] {
-  const files = links.flatMap(({ url, names: given, context, line }) => {
+  const ownCodes = courseCodesIn([course.course_code, course.name].join(" "));
+  const read = links.flatMap((link) => {
+    const { url, names: given, context, line, after = "" } = link;
     const telling = given.filter((name) => !SAYS_NOTHING.test(name));
     // Canvas cuts long link texts short, so one that only starts the file's name says nothing more.
     const names = [...new Set(telling.length > 0 ? telling : [line])].filter(
@@ -188,16 +267,20 @@ export function examFilesOf(links: readonly FileLink[], course: Pick<Course, "co
     );
     if (!isDocument(names[0] ?? "")) return [];
     // "Lösning" on a link and "MVE013_231023.pdf" on its file say more together than apart.
-    const file = readFileName(names, line);
+    const file = readFileName(names, line) ?? (FROM_DAY.test(after) ? readFileName(names, after) : null) ?? examOfYear(link, names);
     // A link such as "Series solutions" on a line with a year is seldom of an exam.
     const isVague = file?.date.length === YEAR_LENGTH && !mentionsExams([...names, line].join(" "));
     if (!file || isVague || !mentionsExams([...names, context].join(" "))) return [];
-    const codes = courseCodesIn([course.course_code, course.name, ...names].join(" "));
+    const codes = [...new Set([...ownCodes, ...courseCodesIn(names.join(", "))])];
+    const [named = []] = [names.join(", "), line]
+      .map((text) => courseCodesIn(text).filter((code) => ownCodes.includes(code)))
+      .filter((found) => found.length > 0);
     const said = given.at(-1);
     // A link without words of its own can come after the line of another file.
     const isWithSolutions = said && SAYS_NOTHING.test(said) && WITH_SOLUTIONS.test(line.trim());
-    return { name: names.join(" "), file: isWithSolutions ? { ...file, hasSolution: true } : file, codes, url };
+    return { name: names.join(" "), file: isWithSolutions ? { ...file, hasSolution: true } : file, codes, named, url };
   });
+  const files = read.map((one) => ({ ...one, codes: one.codes.filter((code) => !hasOwnFile(code, one, read)) }));
   const latest = course.created_at ? monthAfterExamsOf(course.created_at) : "";
   const abandoned = course.created_at && yearsAfter(course.created_at, MAX_YEARS_OF_USE);
   // A page can link to a file twice, and only one of the links need say when its exam was.
@@ -269,10 +352,24 @@ async function linksOfCourse({ id, syllabus_body: syllabus }: Course, siteUrl: s
 }
 
 /**
- * The papers in `files` that `check` can open. A teacher can lock a module that is still listed, and an older course can
+ * `files` without those that only have the year of what another page or link to the same file has the month or day of. An
+ * exam and solutions in files of their own stay, since the other link can be to only one of them.
+ */
+function withoutVaguerDates(files: readonly LinkedFile[]): LinkedFile[] {
+  const sameFile = Map.groupBy(files, ({ code, url }) => `${code} ${url}`);
+  return files.filter(
+    ({ code, url, date, hasPaper, hasSolution }) =>
+      !(hasPaper && hasSolution && date.length === YEAR_LENGTH) ||
+      !sameFile.get(`${code} ${url}`)?.some((other) => other.date.length > YEAR_LENGTH && other.date.startsWith(date)),
+  );
+}
+
+/**
+ * The papers in `linked` that `check` can open. A teacher can lock a module that is still listed, and an older course can
  * have the same exam open, so a locked file makes way for the next one.
  */
-export async function openPapersOf(files: readonly LinkedFile[], check: (url: string) => Promise<boolean>) {
+export async function openPapersOf(linked: readonly LinkedFile[], check: (url: string) => Promise<boolean>) {
+  const files = withoutVaguerDates(linked);
   const open = new Map<string, boolean>();
   for (;;) {
     const papers = pairFiles(files.filter(({ url }) => open.get(url) !== false));

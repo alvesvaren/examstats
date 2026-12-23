@@ -3,6 +3,7 @@
  * each named by every code of its course at Chalmers and GU, and each page links to files such as
  * "2024-01-09-exam-with-solutions.pdf".
  */
+import { readCovers } from "./archive-covers.ts";
 import { fetchText } from "./fetch-text.ts";
 import { courseCodesIn, pairFiles, readFileName, type LinkedFile } from "./file-name.ts";
 import { readMost } from "./read-most.ts";
@@ -37,6 +38,7 @@ export const indomet: ExamSource = {
   name: "indomet",
   async fetchPapers(onLeftOut) {
     const pages = coursePagesOf(await fetchText(`${BASE_URL}/sitemap.xml`));
-    return pairFiles((await readMost(pages, CONCURRENCY, onLeftOut, async (page) => examFilesOf(await fetchText(page), page))).flat());
+    const files = await readMost(pages, CONCURRENCY, onLeftOut, async (page) => examFilesOf(await fetchText(page), page));
+    return readCovers(pairFiles(files.flat()));
   },
 };
