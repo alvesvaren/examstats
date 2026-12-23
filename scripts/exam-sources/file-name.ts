@@ -142,12 +142,12 @@ interface NamedFile {
  */
 export function digitOrderOf(folder: readonly NamedFile[], latest = ""): "year" | "day" | null {
   const orders = folder.flatMap(({ name, file }) => {
-    const [, first, month, last] = SIX_DIGITS.exec(name) ?? [];
-    if (!file || first === last) return [];
+    const days = sixDigitDaysIn(name);
+    if (!file || !days || days.yearFirst === days.dayFirst) return [];
     const possible = file.otherDate ? [file.date, file.otherDate].filter((day) => day <= latest) : [file.date];
     if (possible.length !== 1) return [];
-    if (possible[0] === `20${first}-${month}-${last}`) return ["year" as const];
-    return possible[0] === `20${last}-${month}-${first}` ? ["day" as const] : [];
+    if (possible[0] === days.yearFirst) return ["year" as const];
+    return possible[0] === days.dayFirst ? ["day" as const] : [];
   });
   const [order] = (["year", "day"] as const).filter((one) => orders.filter((other) => other === one).length >= orders.length * 0.75);
   return orders.length > 0 ? (order ?? null) : null;
@@ -209,7 +209,18 @@ function inYearOf(month: string | undefined, day: string): string | undefined {
 }
 
 /** Six digits in a row, which can start with the year or the day. */
-const SIX_DIGITS = /(?<!\d)(\d\d)(\d\d)(\d\d)(?!\d)/;
+const SIX_DIGITS = /(?<!\d)(\d\d)(\d\d)(\d\d)(?!\d)/g;
+
+/** The two days that the first six digits in `text` that are a day can mean, the one with the year first before the other. */
+function sixDigitDaysIn(text: string): { yearFirst: string; dayFirst: string } | undefined {
+  // "tmv142186_tenta210315" has the numbers of two courses before its date.
+  return [...text.matchAll(SIX_DIGITS)]
+    .map(([, first = "", month, last = ""]) => ({
+      yearFirst: knownDate(`20${first}`, month, last),
+      dayFirst: knownDate(`20${last}`, month, first),
+    }))
+    .find(({ yearFirst, dayFirst }) => yearFirst.length === DAY_LENGTH || dayFirst.length === DAY_LENGTH);
+}
 
 /**
  * The date that `names` give together. A name with only a month or a year picks between the days that another can mean,
@@ -219,16 +230,15 @@ function dateOf(names: readonly string[]): Pick<ExamFile, "otherDate"> & { date?
   const dates = names.flatMap(datesIn);
   const days = dates.filter((date) => date.length === DAY_LENGTH);
   // What the names say apart from the six digits, the most exact first.
-  const hints = names.flatMap((name) => datesIn(name.replace(SIX_DIGITS, " "))).toSorted((a, b) => b.length - a.length);
+  const hints = names.flatMap((name) => datesIn(name.replaceAll(SIX_DIGITS, " "))).toSorted((a, b) => b.length - a.length);
   const hint = hints.find((date) => date.length < DAY_LENGTH);
   const confirmed = hint && days.find((date) => date.startsWith(hint));
   const date = confirmed ?? days[0] ?? dates.toSorted((a, b) => b.length - a.length)[0];
-  const digits = names.map((name) => SIX_DIGITS.exec(name)).find(Boolean);
+  const sixDigits = names.map(sixDigitDaysIn).find(Boolean);
   const otherDate = date && inYearOf(hint, date);
   if (otherDate) return { date, otherDate };
-  if (confirmed || !digits) return { date };
-  const [, first = "", month, last = ""] = digits;
-  const readings = [knownDate(`20${first}`, month, last), knownDate(`20${last}`, month, first)];
+  if (confirmed || !sixDigits) return { date };
+  const readings = [sixDigits.yearFirst, sixDigits.dayFirst];
   // "ht13" and "vt13" say which study year the exam is of. Its re-exams go on into the next year.
   const term = /(?<![a-z])[hv]t[- _]?(\d\d)(?!\d)/.exec(names.join(" "))?.[1];
   const ofTerm = readings.filter(

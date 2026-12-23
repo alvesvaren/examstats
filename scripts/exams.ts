@@ -10,6 +10,7 @@ import { examPapersFileSchema, type SourcedPaper } from "../src/domain/exam-pape
 import { canvas, guCanvas } from "./exam-sources/canvas.ts";
 import { chalmerstenta } from "./exam-sources/chalmerstenta.ts";
 import { coursePages } from "./exam-sources/course-pages.ts";
+import { computerScience, mathematics } from "./exam-sources/department-pages.ts";
 import { eSection } from "./exam-sources/dropbox.ts";
 import { ftek } from "./exam-sources/ftek.ts";
 import {
@@ -44,6 +45,8 @@ const SOURCES: readonly ExamSource[] = [
   coursePages,
   canvas,
   guCanvas,
+  mathematics,
+  computerScience,
   chalmerstenta,
   ftek,
   skip,

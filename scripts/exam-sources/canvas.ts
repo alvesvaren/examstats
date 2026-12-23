@@ -53,12 +53,12 @@ export interface FileLink {
   line: string;
 }
 
-const textOf = (html: string) => paragraphsOf(html).join(" ");
-const attribute = (tag: string, name: string) => textOf(new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1] ?? "");
+export const textOf = (html: string) => paragraphsOf(html).join(" ");
+export const attribute = (tag: string, name: string) => textOf(new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1] ?? "");
 
 /** How much text before a link belongs to it. */
 const CONTEXT_LENGTH = 200;
-const LINK = /<a(\s[^>]*)>(.*?)<\/a>/gs;
+export const LINK = /<a(\s[^>]*)>(.*?)<\/a>/gs;
 const LINE_START = /<(?:p|li|div|br|h\d|tr)\b/g;
 const HEADING = /<(h\d|strong|summary)\b[^>]*>(.*?)<\/\1>/gs;
 const CANVAS_FILE = /\/courses\/\d+\/files\/\d+/;
@@ -92,7 +92,7 @@ function lastLineOf(html: string): string {
   return textOf(html.slice(start));
 }
 
-/** The files that text written in Canvas links to: a page with `title`, or a syllabus. */
+/** The files that a page with `title` at `siteUrl` links to, or a syllabus. */
 export function linksOfText(html: string, title: string, siteUrl: string): FileLink[] {
   const headings = [...html.matchAll(HEADING)].map((match) => ({ end: match.index + match[0].length, text: textOf(match[2] ?? "") }));
   return [...html.matchAll(LINK)].flatMap((match) => {
@@ -101,13 +101,13 @@ export function linksOfText(html: string, title: string, siteUrl: string): FileL
     if (!url) return [];
     const heading = headings.findLast(({ end }) => end <= match.index)?.text ?? "";
     const before = html.slice(0, match.index);
-    const names = url.startsWith(siteUrl) ? [attribute(tag, "title"), textOf(content)] : [fileNameOf(url), textOf(content)];
+    const names = CANVAS_FILE.test(url) ? [attribute(tag, "title"), textOf(content)] : [fileNameOf(url), textOf(content)];
     return [{ url, names, context: `${title} ${heading} ${textOf(before).slice(-CONTEXT_LENGTH)}`, line: lastLineOf(before) }];
   });
 }
 
 /** Whether a page called `title` can have old exams. Teachers often list them in the course memo, the "kurs-PM". */
-const canHaveExams = (title: string) => mentionsExams(title) || /(kurs|course)[- ]?pm/i.test(title);
+export const canHaveExams = (title: string) => mentionsExams(title) || /(kurs|course)[- ]?pm/i.test(title);
 
 const CANVAS_PAGE = /\/courses\/\d+\/pages\/([^/?#]+)/;
 
@@ -150,11 +150,16 @@ export function itemsOfModules(html: string, courseUrl: string): ModuleItems {
 const SAYS_NOTHING =
   /^(länk|link|pdf|pdf-file?|file?|bilaga|här|here|förhandsgranska dokumentet|preview the document|(skanna|scan)[ _-].*)?[.:]?$/i;
 
+const yearsAfter = (date: string, years: number) => String(Number(date.slice(0, YEAR_LENGTH)) + years);
+
+/** Teachers go on adding later exams to the pages of a course, but not for longer than this. */
+const MAX_YEARS_OF_USE = 5;
+
 /**
  * The month after the last exam of a course created on `date`. Teachers create a spring course in the autumn before, and
  * its last re-exam can be in January, two years after it was created.
  */
-const monthAfterExamsOf = (date: string) => `${Number(date.slice(0, YEAR_LENGTH)) + 2}-02`;
+const monthAfterExamsOf = (date: string) => `${yearsAfter(date, 2)}-02`;
 
 /**
  * The exam files among `links`, for every course code that the course goes by or that a file's name mentions. When most
@@ -177,6 +182,7 @@ export function examFilesOf(links: readonly FileLink[], course: Pick<Course, "co
     return { name: names.join(" "), file, codes, url };
   });
   const latest = course.created_at ? monthAfterExamsOf(course.created_at) : "";
+  const abandoned = course.created_at && yearsAfter(course.created_at, MAX_YEARS_OF_USE);
   // A page can link to a file twice, and only one of the links need say when its exam was.
   const dated = new Set(files.flatMap(({ file, url }) => (!file.otherDate && file.date.length > YEAR_LENGTH ? [url] : [])));
   const settledFiles = files.filter(({ file, url }) => !file.otherDate || !dated.has(url));
@@ -185,6 +191,9 @@ export function examFilesOf(links: readonly FileLink[], course: Pick<Course, "co
     const isDayFirst = digitOrderOf(folder, latest) === "day";
     return folder.flatMap(({ file, codes, url }) => {
       const { date, otherDate } = file;
+      const possible = [date, otherDate].filter((day) => day && !(abandoned && day > abandoned));
+      if (otherDate && possible.length === 1)
+        return codes.map((code) => ({ ...file, date: possible[0]!, otherDate: undefined, code, url }));
       const settled = isDayFirst && otherDate ? { ...file, date: otherDate, otherDate: date } : file;
       return codes.map((code) => ({ ...settled, code, url }));
     });

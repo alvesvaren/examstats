@@ -35,12 +35,21 @@ export class StatusError extends Error {
   }
 }
 
+/** Reads the pages that older sites still have in the encoding from before UTF-8 as well. */
+function decode(bytes: ArrayBuffer): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+}
+
 /** The text at `url`. Tries again after a failure, waiting longer each time, and much longer when the site is busy. */
 export async function fetchText(url: string, init: Omit<RequestInit, "signal"> = {}): Promise<string> {
   for (let attempt = 1; ; attempt++) {
     try {
       const response = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
-      if (response.ok) return await response.text();
+      if (response.ok) return decode(await response.arrayBuffer());
       throw new StatusError(response);
     } catch (error) {
       const status = error instanceof StatusError ? error.status : 0;
