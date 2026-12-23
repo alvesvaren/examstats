@@ -6,11 +6,15 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import type { SourcedPaper } from "../../src/domain/exam-papers.ts";
+import { mapConcurrent } from "../map-concurrent.ts";
+import { paragraphsOf } from "../plain-text.ts";
 import { fetchText, FINAL_STATUSES, StatusError } from "./fetch-text.ts";
 import { courseCodesIn, mentionsExams, pairFiles, readFileName, type LinkedFile } from "./file-name.ts";
 import type { ExamSource } from "./source.ts";
 
 const BASE_URL = "https://canvas.chalmers.se";
+/** Canvas has over a thousand open courses, read a few at a time. */
+const CONCURRENCY = 3;
 const PAUSE_MS = 400;
 /** The most courses that the API lists on one page. */
 const PER_PAGE = 100;
@@ -34,13 +38,7 @@ export interface FileLink {
   context: string;
 }
 
-const ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'", nbsp: " " };
-const textOf = (html: string) =>
-  html
-    .replaceAll(/<[^>]*>/g, " ")
-    .replaceAll(/&([\w#]+);/g, (entity, name: string) => ENTITIES[name] ?? entity)
-    .replaceAll(/\s+/g, " ")
-    .trim();
+const textOf = (html: string) => paragraphsOf(html).join(" ");
 const attribute = (tag: string, name: string) => textOf(new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1] ?? "");
 
 /** How much text before a link belongs to it. */
@@ -165,10 +163,9 @@ async function linksOfCourse({ id, syllabus_body: syllabus }: Course): Promise<F
 export const canvas: ExamSource = {
   name: "canvas",
   async fetchPapers(): Promise<Omit<SourcedPaper, "source">[]> {
-    const files: LinkedFile[] = [];
     // Teachers copy their files to each new course, and the newest copy stays the longest.
-    for (const course of (await openCourses()).toSorted((a, b) => b.id - a.id))
-      files.push(...examFilesOf(await linksOfCourse(course), course));
-    return pairFiles(files);
+    const courses = (await openCourses()).toSorted((a, b) => b.id - a.id);
+    const files = await mapConcurrent(courses, CONCURRENCY, async (course) => examFilesOf(await linksOfCourse(course), course));
+    return pairFiles(files.flat());
   },
 };

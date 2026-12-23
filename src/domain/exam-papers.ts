@@ -33,18 +33,34 @@ export const linkOf = ({ paper, solution }: ExamPaper) => paper ?? solution ?? "
 
 /** The length of a date with its day, such as "2026-01-15". */
 const FULL_DATE_LENGTH = 10;
+/** The length of a date without its day, such as "2026-01". */
+const MONTH_LENGTH = 7;
 
 /** Papers of the same day and kind are the same exam. A month or a year can have several exams, so there only the address tells. */
 const examKey = (paper: ExamPaper) => (paper.date?.length === FULL_DATE_LENGTH ? `${paper.date} ${paper.kind}` : linkOf(paper));
 
 const has = ({ paper, solution }: ExamPaper) => Number(paper !== null) + Number(solution !== null);
 
+const examSittings = (parts: readonly Part[]) => parts.filter(isExam).flatMap((part) => part.sittings);
+
+/** The date of a paper, with the day of the results' only exam that month when the source knows no more than the month. */
+function dateWithDay({ date, kind }: ExamPaper, parts: readonly Part[]) {
+  if (kind !== "exam" || date?.length !== MONTH_LENGTH) return date;
+  const [day, ...others] = new Set(examSittings(parts).flatMap((sitting) => (sitting.date.startsWith(date) ? [sitting.date] : [])));
+  return day && others.length === 0 ? day : date;
+}
+
 /**
  * A course's papers, newest first and those without a date last, with one per exam. When sources share
  * an exam, the first one with both the paper and solutions wins. When none has both, each link comes from the first that has it.
  */
-export const papersOf = (papers: readonly ExamPaper[]): ExamPaper[] =>
-  [...Map.groupBy(papers, examKey).values()]
+export const papersOf = (papers: readonly ExamPaper[], parts: readonly Part[]): ExamPaper[] =>
+  [
+    ...Map.groupBy(
+      papers.map((paper) => ({ ...paper, date: dateWithDay(paper, parts) })),
+      examKey,
+    ).values(),
+  ]
     .map(
       (same) =>
         same.find((paper) => has(paper) === 2) ?? {
@@ -61,8 +77,7 @@ export const papersOf = (papers: readonly ExamPaper[]): ExamPaper[] =>
  */
 export function gradesOfPaper({ date, kind }: ExamPaper, parts: readonly Part[]) {
   if (kind !== "exam") return null;
-  const sittings = parts.filter(isExam).flatMap((part) => part.sittings);
-  return sittings.find((sitting) => sitting.date === date)?.grades ?? null;
+  return examSittings(parts).find((sitting) => sitting.date === date)?.grades ?? null;
 }
 
 /** The sites `papers` link to, such as "chalmerstenta.se", in the order they first appear. */

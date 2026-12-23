@@ -193,7 +193,7 @@ export const en = {
     otherCodes: "The same course under other codes:",
     countOf: (code: string, count: number) => `${code} (${f.count(count)})`,
     /** The sites the links lead to. */
-    source: (hosts: readonly string[]) => `Shared by students on ${f.list(hosts)}. The links lead there.`,
+    source: (hosts: readonly string[]) => `Shared by students and teachers. The links lead to ${f.list(hosts)}.`,
   },
 
   planner: {

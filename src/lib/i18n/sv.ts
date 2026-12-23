@@ -180,7 +180,7 @@ export const sv: Messages = {
     showAll: (count) => `Visa alla ${f.count(count)}`,
     otherCodes: "Samma kurs under andra koder:",
     countOf: (code, count) => `${code} (${f.count(count)})`,
-    source: (hosts) => `Delade av studenter på ${f.list(hosts)}. Länkarna går dit.`,
+    source: (hosts) => `Delade av studenter och lärare. Länkarna går till ${f.list(hosts)}.`,
   },
 
   planner: {

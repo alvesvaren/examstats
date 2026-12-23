@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+import { examFilesOf, itemsOfModules, linksOfText } from "./canvas.ts";
+
+const fileUrl = (id: number, course = 41345) => `https://canvas.chalmers.se/courses/${course}/files/${id}`;
+
+const item = (type: string, title: string) => `
+  <li id="context_module_item_1" style="" class="
+      context_module_item indent_0 ${type}
+    "><span class="type_icon" title="Bilaga"></span><a title="${title}" class="ig-title" href="/courses/41345/modules/items/1">x</a></li>`;
+const module = (name: string, ...items: string[]) =>
+  `<div class="item-group-condensed context_module " aria-label="${name}" id="context_module_1">
+     <ul class="ig-list items context_module_items ">${items.join("")}</ul></div>`;
+
+describe("itemsOfModules", () => {
+  it("reads the files with the module they are in, and the pages about exams", () => {
+    const html =
+      module("Föreläsningar", item("wiki_page WikiPage_1", "Vecka 1"), item("attachment Attachment_2", "F1.pdf")) +
+      module("Gamla tentor", item("attachment Attachment_3", "240105.pdf"), item("wiki_page WikiPage_4", "2024"));
+    const { files, pages } = itemsOfModules(html, 41345);
+    expect(files.map(({ url, names }) => [url, ...names])).toEqual([
+      [fileUrl(2), "F1.pdf"],
+      [fileUrl(3), "240105.pdf"],
+    ]);
+    expect(files[1]?.context).toBe("Gamla tentor");
+    expect(pages).toEqual(["page_id:4"]);
+  });
+});
+
+describe("linksOfText", () => {
+  // From a page of MVE580.
+  const html = `<h3>Gamla tentor</h3><p><a class="instructure_file_link" title="mve580-2026-01-15-ordinarie-tenta.pdf"
+    href="https://canvas.chalmers.se/courses/41345/files/4759283?verifier=abc&amp;wrap=1" target="_blank">Ordinarie tentamen</a> och
+    <a title="Link" href="/courses/40000/files/7/download?wrap=1">lösning</a></p>
+    <a href="http://www.math.chalmers.se/Math/tenta_200115.pdf">tenta</a> <a href="https://shop.example/tenta_200115.pdf">x</a>
+    <a href="/courses/41345/assignments/1">Dugga</a>`;
+
+  it("reads links to files on Canvas and other Chalmers sites, without the keys in their addresses", () => {
+    expect(linksOfText(html, "Tentor").map(({ url }) => url)).toEqual([
+      fileUrl(4759283),
+      fileUrl(7, 40000),
+      "http://www.math.chalmers.se/Math/tenta_200115.pdf",
+    ]);
+  });
+});
+
+describe("examFilesOf", () => {
+  const course = { course_code: "TDA357 / DIT622", name: "Databaser" };
+  const read = (names: string[], context = "") =>
+    examFilesOf([{ url: fileUrl(1), names, context }], course).map((f) => [f.code, f.date, f.hasPaper, f.hasSolution]);
+
+  it("counts an exam for each code of the course and of the file", () => {
+    expect(read(["TDA356_exam_230317_sol.pdf"])).toEqual([
+      ["TDA357", "2023-03-17", false, true],
+      ["DIT622", "2023-03-17", false, true],
+      ["TDA356", "2023-03-17", false, true],
+    ]);
+  });
+
+  it("reads the link and the file name together", () => {
+    expect(read(["TDA357_240405.pdf", "Lösning"], "Gamla tentor")[0]).toEqual(["TDA357", "2024-04-05", false, true]);
+    expect(read(["tes.pdf", "Tentamen 2024-04-05"])[0]).toEqual(["TDA357", "2024-04-05", true, false]);
+  });
+
+  it("takes a file named by its date for an exam only when its place or a course code in the name says so", () => {
+    expect(read(["240405.pdf"], "Föreläsningar")).toEqual([]);
+    expect(read(["240405.pdf"], "Gamla tentor")).toHaveLength(2);
+    expect(read(["tda357_240405_svar.pdf"], "Filer")).toHaveLength(2);
+    expect(read(["Lösningar 240405.pdf"], "Räkneövningar")).toEqual([]);
+  });
+});

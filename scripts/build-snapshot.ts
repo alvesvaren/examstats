@@ -71,7 +71,10 @@ export function buildSnapshot(
     const rounds = ratedRounds(allRounds, latestSurveyYear);
     const coursePlacements = placements.get(course.code) ?? [];
     const listed = courseNames.get(course.code);
-    const papers = papersOf((papersByCode.get(course.code) ?? []).map(({ code: _, source: __, ...paper }) => paper));
+    const papers = papersOf(
+      (papersByCode.get(course.code) ?? []).map(({ code: _, source: __, ...paper }) => paper),
+      parts,
+    );
     details.push({
       code: course.code,
       parts,

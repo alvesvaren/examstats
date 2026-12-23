@@ -16,14 +16,14 @@ const part = (type: string, date: string, U: number): Part => ({ type, code: typ
 describe("papersOf", () => {
   it("puts the newest first and those without a date last, whatever they know of the date", () => {
     const papers = [null, "2012", "2019-01-15", "2012-03"].map((date, i) => paper(date, { paper: `https://a.example/${i}.pdf` }));
-    expect(papersOf(papers).map((p) => p.date)).toEqual(["2019-01-15", "2012-03", "2012", null]);
+    expect(papersOf(papers, []).map((p) => p.date)).toEqual(["2019-01-15", "2012-03", "2012", null]);
   });
 
   it("keeps an exam and a quiz of the same day, and every paper of a month, which can have several exams", () => {
     const sameDay = [paper("2019-01-15"), paper("2019-01-15", { kind: "quiz" })];
     const sameMonth = [paper("2012-03"), paper("2012-03", { paper: "https://a.example/other.pdf" })];
-    expect(papersOf(sameDay)).toHaveLength(2);
-    expect(papersOf(sameMonth)).toHaveLength(2);
+    expect(papersOf(sameDay, [])).toHaveLength(2);
+    expect(papersOf(sameMonth, [])).toHaveLength(2);
   });
 
   it("takes the source with both the exam and solutions, or else each from the first source that has it", () => {
@@ -31,13 +31,21 @@ describe("papersOf", () => {
     const onlyExam = paper("2019-01-15", { paper: exam });
     const onlySolution = paper("2019-01-15", { paper: null, solution });
     const full = paper("2019-01-15", { paper: "https://c.example/exam.pdf", solution: "https://c.example/exam.pdf" });
-    expect(papersOf([onlyExam, onlySolution])).toEqual([paper("2019-01-15", { paper: exam, solution })]);
-    expect(papersOf([onlyExam, onlySolution, full])).toEqual([full]);
+    expect(papersOf([onlyExam, onlySolution], [])).toEqual([paper("2019-01-15", { paper: exam, solution })]);
+    expect(papersOf([onlyExam, onlySolution, full], [])).toEqual([full]);
+  });
+
+  it("finds the day of an exam that has only a month, unless the month had several exams", () => {
+    const parts = [part("Tentamen", "2019-01-15", 7), part("Tentamen", "2019-08-20", 7), part("Laboration", "2019-01-20", 1)];
+    const dates = (all: readonly Part[]) => papersOf([paper("2019-01")], all).map((p) => p.date);
+    expect(dates(parts)).toEqual(["2019-01-15"]);
+    expect(dates([...parts, part("Tentamen", "2019-01-16", 7)])).toEqual(["2019-01"]);
+    expect(papersOf([paper("2019-01"), paper("2019-01-15")], parts)).toHaveLength(1);
   });
 
   it("takes the first source when none of them has solutions", () => {
     const first = paper("2019-01-15");
-    expect(papersOf([first, paper("2019-01-15", { paper: "https://b.example/exam.pdf" })])).toEqual([first]);
+    expect(papersOf([first, paper("2019-01-15", { paper: "https://b.example/exam.pdf" })], [])).toEqual([first]);
   });
 });
 
