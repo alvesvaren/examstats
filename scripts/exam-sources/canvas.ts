@@ -158,6 +158,9 @@ export function itemsOfModules(html: string, courseUrl: string): ModuleItems {
 const SAYS_NOTHING =
   /^(länk|link|pdf|pdf-file?|file?|bilaga|här|here|förhandsgranska dokumentet|preview the document|(skanna|scan)[ _-].*)?[.:]?$/i;
 
+/** Ends the words before a link when its file has the solutions too, as in "Tenta 14/03/09 med lösningar PDF". */
+const WITH_SOLUTIONS = /(?<![a-zåäö])(med|with) (lösning|solution)[a-zåäö]*:?$/i;
+
 const yearsAfter = (date: string, years: number) => String(Number(date.slice(0, YEAR_LENGTH)) + years);
 
 /** Teachers go on adding later exams to the pages of a course, but not for longer than this. */
@@ -187,7 +190,8 @@ export function examFilesOf(links: readonly FileLink[], course: Pick<Course, "co
     const isVague = file?.date.length === YEAR_LENGTH && !mentionsExams([...names, line].join(" "));
     if (!file || isVague || !mentionsExams([...names, context].join(" "))) return [];
     const codes = courseCodesIn([course.course_code, course.name, ...names].join(" "));
-    return { name: names.join(" "), file, codes, url };
+    const isWithSolutions = SAYS_NOTHING.test(given.at(-1) ?? "") && WITH_SOLUTIONS.test(line.trim());
+    return { name: names.join(" "), file: isWithSolutions ? { ...file, hasSolution: true } : file, codes, url };
   });
   const latest = course.created_at ? monthAfterExamsOf(course.created_at) : "";
   const abandoned = course.created_at && yearsAfter(course.created_at, MAX_YEARS_OF_USE);

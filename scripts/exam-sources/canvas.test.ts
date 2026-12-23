@@ -128,6 +128,15 @@ describe("examFilesOf", () => {
     ]);
   });
 
+  it("reads before a link whether its file has the solutions too, or lacks them", () => {
+    const html = `<p>Tenta 14/03/09 med lösningar <a href="tenta140309.pdf">PDF</a></p> <p><a href="050824.pdf">240805 (inga lösningar)</a></p>`;
+    const files = examFilesOf(linksOfText(html, "Tentor", "https://www.math.chalmers.se/~teacher/"), { course_code: "TMV140", name: "" });
+    expect(files.map((f) => [f.hasPaper, f.hasSolution])).toEqual([
+      [true, true],
+      [true, false],
+    ]);
+  });
+
   it("trusts the link that says when the exam was, when a page links to the file twice", () => {
     const links = ["", "Januari 2016"].map((text) => ({ url: fileUrl(1), names: ["tenta050116.pdf", text], context: "", line: "" }));
     expect(new Set(examFilesOf(links, course).map((f) => f.date))).toEqual(new Set(["2016-01-05"]));
