@@ -11,7 +11,7 @@ export interface ExamFile {
   kind: SourcedPaper["kind"];
   hasPaper: boolean;
   hasSolution: boolean;
-  /** What is left of the name without its words for exams and solutions, which tells exams of the same year apart. */
+  /** What is left of the name without its words for exams and solutions, or its number and term, which tells exams of the same year apart. */
   label?: string;
   /** Tells exams of the same day apart, such as "fm" and "em" or "A" and "B". */
   variant?: string;
@@ -29,7 +29,7 @@ const MONTHS = [
   "jan(?:uari|uary)?",
   "feb(?:ruari|ruary)?",
   "mar(?:s|ch)?",
-  "apr(?:il)?",
+  "apr(?:il?)?",
   "ma[jy]",
   "jun[ie]?",
   "jul[iy]?",
@@ -41,8 +41,8 @@ const MONTHS = [
 ];
 /** A month stands alone or right after a word for exam, as in "tentaokt21". */
 const NAMED_MONTH = `(?<![a-zåäö](?<!tenta|exam))(${MONTHS.join("|")})(?![a-zåäö])`;
-/** One digit right after a word numbers the exam, as in "tenta1 mars 2023". */
-const DAY_BEFORE_NAME = "(?<!\\d)(\\d\\d|(?<![a-zåäö])\\d)";
+/** One digit between a word and a space numbers the exam, as in "tenta1 mars 2023", but "tenta5juni2018" has a day. */
+const DAY_BEFORE_NAME = "(?<!\\d)(\\d\\d|(?<![a-zåäö])\\d|\\d(?=[a-z]))";
 const SWEDISH_MONTH = "(?<![a-zåäö])(januari|februari|mars|maj|juni|juli|augusti|oktober)";
 const ANY_MONTH = new RegExp(NAMED_MONTH, "g");
 const MONTH = "(0[1-9]|1[0-2])";
@@ -74,6 +74,10 @@ const DATES: readonly (readonly [RegExp, (...groups: string[]) => string])[] = [
   [pattern(`${DAY}[-_. ]?${MONTH}[-_. ]?(\\d\\d)`), (day, month, year) => knownDate(`20${year}`, month, day)],
   [pattern(`${NAMED_MONTH}[-_ ]?${YEAR}`), (month, year) => knownDate(year, monthNumber(month))],
   [pattern(`${NAMED_MONTH}(\\d\\d)`), (month, year) => knownDate(`20${year}`, monthNumber(month))],
+  [
+    new RegExp(`(?<!\\d)(\\d\\d)[-_ ]?(${MONTHS.join("|")})[-_ ]?(\\d\\d)(?![\\d.:])`),
+    (day, month, year) => knownDate(`20${year}`, monthNumber(month), day),
+  ],
   // An English month before a number can also be a day.
   [pattern(`${SWEDISH_MONTH} (\\d\\d)(?![.:])`), (month, year) => knownDate(`20${year}`, monthNumber(month))],
   [pattern(YEAR), (year) => knownDate(year)],
@@ -103,11 +107,15 @@ const SOLUTIONS_AND_ANSWERS =
 /** Says that the solutions come along with the exam: "tes+lös", "med svar", "w solutions". */
 const TOGETHER =
   /[+&]|(?<![a-z])(med|with|w|inkl|inklusive|incl|including|and|och)[-_. ]*((short|full|kortfattade|fullständiga|exempel på)[-_ ])?(lös|los|l_s|svar|facit|sol|ans)|tes[_ ]facit/;
-/** Half a day, or a letter or number that follows a word for exam. */
-const HALF_DAY = /(?<![a-zåäö])(fm|em)(?![a-zåäö])/;
-const NUMBERED = new RegExp(
-  `(?:tenta(?:men)?|exam|tes|dugga|quiz|del|part|version|variant)[-_ ]*([a-d]|[1-9](?![-_./ ]*(?:${MONTHS.join("|")}|\\d{1,2}[-_./ ])))(?![a-zåäö\\d])`,
-);
+/** What tells exams of the same day apart: half a day, a part, or a letter, as in "Tenta B" and "251002_b". */
+const VARIANTS = [
+  /(?<![a-zåäö])(fm|em)(?![a-zåäö])/,
+  /(?:del|part|version|variant)[-_ ]*([1-9a-d])(?![a-zåäö\d])/,
+  /(?:tenta(?:men)?|exam|tes|dugga|quiz)[-_ ]*([a-d])(?![a-zåäö\d])/,
+  /\d{6}[-_ ]?([a-d])(?![a-zåäö\d])/,
+];
+/** "tenta1 mars 2023". Teachers also number a whole list of exams, so the number only counts when the day is unknown. */
+const NUMBERED = new RegExp(`(?:tenta(?:men)?|exam|tes|dugga|quiz)[-_ ]*([1-9])(?![-_./ ]*\\d{1,2}(?!\\d))(?![a-zåäö\\d])`);
 /** A folder of notes or exercises, where a file named by its date is no exam. */
 const NOTES = /anteckning|föreläsning|övning|sammanfattning|lecture|exercise|labb/i;
 
@@ -127,6 +135,8 @@ export function examFilesIn(files: readonly { name: string; url: string }[], pat
 
 /** The length of a date that is only a year. */
 export const YEAR_LENGTH = 4;
+/** The length of a date with its day. */
+const DAY_LENGTH = 10;
 
 /** Whether `text`, such as a heading over a list of files, is about exams. */
 export const mentionsExams = (text: string) => /tent(a|or)|(?<![a-z])tes(?![a-z])|exam(?!ens|in|pl)|dugg/i.test(text);
@@ -157,6 +167,7 @@ export function readFileName(fileName: string): ExamFile | null {
   const name = fileName
     .normalize("NFC")
     .trim()
+    .replaceAll(/(?<=[a-zåäö])(?=[A-ZÅÄÖ])/g, " ")
     .toLowerCase()
     .replace(EXTENSION, "")
     .replaceAll(COPY, "")
@@ -172,11 +183,15 @@ export function readFileName(fileName: string): ExamFile | null {
   // The archives keep a folder of exams per course, so a name of only a date is an exam.
   const isExam = EXAM.test(name) || name.replaceAll(ANY_MONTH, "").replaceAll(/[^a-zåäö]/g, "").length <= MAX_SHORT_NAME;
   if (!isExam && !hasSolution) return null;
-  const label = name
+  const words = name
     .replaceAll(SOLUTION, "")
     .replaceAll(EXAM_WORDS, "")
+    .replaceAll(/(?<![a-zåäö])(to|for|of|till|för|av)(?![a-zåäö])/g, "")
     .replaceAll(/[^a-zåäö\d]/g, "");
-  const variant = (HALF_DAY.exec(name) ?? NUMBERED.exec(name))?.[1]?.toUpperCase();
+  const variants = date.length === DAY_LENGTH ? VARIANTS : [...VARIANTS, NUMBERED];
+  const variant = variants.map((regex) => regex.exec(name)?.[1]?.toUpperCase()).find(Boolean);
+  // A number and the term say more than the other words, which differ between an exam and its solutions.
+  const label = variant ? `${variant} ${/(?<![a-zåäö])[vh]t/.exec(name)?.[0] ?? ""}` : words;
   return {
     date,
     label,
@@ -207,7 +222,9 @@ export const pairFiles = (files: readonly LinkedFile[]): Omit<SourcedPaper, "sou
   [...Map.groupBy(files, ({ code, date, kind }) => `${code} ${date} ${kind}`).values()].flatMap((sameDate) => {
     const isYear = sameDate[0]!.date.length === YEAR_LENGTH;
     // Archives number exams in different ways, so the variant only counts when there are several to tell apart.
-    const hasVariants = new Set(sameDate.flatMap(({ variant }) => variant ?? [])).size > 1;
+    // Solutions in several parts can belong to one exam, so the papers decide when there are any.
+    const papers = sameDate.filter(({ hasPaper }) => hasPaper);
+    const hasVariants = new Set((papers.length > 0 ? papers : sameDate).flatMap(({ variant }) => variant ?? [])).size > 1;
     const exams = [...Map.groupBy(sameDate, ({ label, variant }) => (isYear ? label : hasVariants && variant)).values()];
     return exams.map((same) => {
       const { code, date, kind, variant } = same[0]!;

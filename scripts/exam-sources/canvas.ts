@@ -74,6 +74,16 @@ function fileUrlOf(href: string, siteUrl: string): string | null {
   return CHALMERS_PDF.test(url.href) ? url.href : null;
 }
 
+/** The name of the file at `url`, with its spaces and letters instead of their codes when they read as such. */
+function fileNameOf(url: string): string {
+  const name = url.split("/").at(-1) ?? "";
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
+
 /** The text of the line or table row that ends where `html` ends. */
 function lastLineOf(html: string): string {
   const row = html.lastIndexOf("<tr");
@@ -90,7 +100,7 @@ export function linksOfText(html: string, title: string, siteUrl: string): FileL
     if (!url) return [];
     const heading = headings.findLast(({ end }) => end <= match.index)?.text ?? "";
     const before = html.slice(0, match.index);
-    const names = url.startsWith(siteUrl) ? [attribute(tag, "title"), textOf(content)] : [url.split("/").at(-1) ?? "", textOf(content)];
+    const names = url.startsWith(siteUrl) ? [attribute(tag, "title"), textOf(content)] : [fileNameOf(url), textOf(content)];
     return [{ url, names, context: `${title} ${heading} ${textOf(before).slice(-CONTEXT_LENGTH)}`, line: lastLineOf(before) }];
   });
 }
@@ -133,7 +143,7 @@ export function itemsOfModules(html: string, courseUrl: string): ModuleItems {
 }
 
 /** What Canvas and teachers call a link whose line says what it is, as in "Tenta 2 juni 2023 med lösningar: pdf-fil". */
-const SAYS_NOTHING = /^(länk|link|pdf|pdf-fil|fil|file|här|here)?[.:]?$/i;
+const SAYS_NOTHING = /^(länk|link|pdf|pdf-fil|fil|file|bilaga|här|here)?[.:]?$/i;
 
 /** A name such as "mve335_240821_svar.pdf", which only exams have. */
 const BARE_NAME = /^([a-z]{3}\d{3}[-_ ]?)+\d{6,8}([-_ ]?(svar|l[öo]sn\w*|sol\w*|facit))?\.pdf$/i;
@@ -157,8 +167,11 @@ export const examFilesOf = (links: readonly FileLink[], course: Pick<Course, "co
     // A link such as "Series solutions" on a line with a year is seldom of an exam.
     const isVague = file?.date.length === YEAR_LENGTH && !mentionsExams([...names, line].join(" "));
     if (!file || isVague || !(BARE_NAME.test(name) || mentionsExams([...names, context].join(" ")))) return [];
+    // "Tenta 2018 - November.pdf" can stand on a line with its day.
+    const dateOfLine = onlyDateIn(line);
+    const date = dateOfLine?.startsWith(file.date) ? dateOfLine : file.date;
     const codes = courseCodesIn([course.course_code, course.name, ...names].join(" "));
-    return codes.map((code) => ({ ...file, code, url }));
+    return codes.map((code) => ({ ...file, date, code, url }));
   });
 
 /** The text at `url`, or null when Canvas keeps it from visitors or no longer has it. */

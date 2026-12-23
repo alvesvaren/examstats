@@ -42,6 +42,10 @@ describe("readFileName", () => {
     ["Matematisk modellering tentamen 20230315.pdf", "2023-03-15", paper],
     ["Demografi tenta 230315.pdf", "2023-03-15", paper],
     ["tenta1 mars 2023.pdf", "2023-03", paper],
+    ["tenta5juni2018.pdf", "2018-06-05", paper],
+    ["Tenta2020marsMC_withSwedish.pdf", "2020-03", paper],
+    ["exam04Apri23.pdf", "2023-04-04", paper],
+    ["exam10Jan23.pdf", "2023-01-10", paper],
     ["Tenta 1 mars 2023.pdf", "2023-03-01", paper],
     ["Exam_marked_2022.pdf", "2022", paper],
     ["Lösningar och svar 230315.pdf", "2023-03-15", solution],
@@ -172,12 +176,23 @@ describe("pairFiles", () => {
   it("pairs a numbered exam with solutions that leave the number out", () => {
     const names = ["Tentamen 1 2023-03-14.pdf", "Lösning 2023-03-14.pdf"];
     expect(pair(...names.map(read))).toEqual([names]);
+    const listed = ["tenta-6 2022-01-04.pdf", "2022-01-04 omtenta1 facit.pdf"];
+    expect(pair(...listed.map(read))).toEqual([listed]);
+    const parts = ["MVE545-191011.pdf", "Lösningar del 1 - 191011.pdf", "Svar del 2-191011.pdf"];
+    expect(pair(...parts.map(read))).toEqual([[parts[0], parts[1]]]);
+    const quizzes = ["dugga_251002a.pdf", "dugga_251002a_losn.pdf", "dugga_251002_b.pdf"];
+    expect(pair(...quizzes.map(read))).toEqual([
+      [quizzes[0], quizzes[1]],
+      [quizzes[2], null],
+    ]);
     const days = ["Tenta 2 juni 2023.pdf", "Lösning 2 juni 2023.pdf"];
     expect(pair(...days.map(read))).toEqual([days]);
   });
 
   it("tells exams of the same year apart by the rest of their names", () => {
     const names = ["tenta1-VT21.pdf", "tenta1-VT21-sol.pdf", "sol-tenta2-VT21.pdf"];
+    const numbered = ["TMA976_2020_Tenta3.pdf", "LösningsförslagTMA976_2020-2021_Tenta3.pdf"];
+    expect(pair(...numbered.map(read))).toEqual([numbered]);
     const files = names.map((name) => ({ ...readFileName(name.replace("VT21", "2021"))!, code: "TMA373", url: name }));
     expect(pair(...files)).toEqual([
       ["tenta1-VT21.pdf", "tenta1-VT21-sol.pdf"],
