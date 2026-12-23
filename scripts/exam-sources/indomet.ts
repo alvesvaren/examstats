@@ -16,13 +16,22 @@ const PDF = /href="([^"]+\/exams\/pdf\/[^"]+\.pdf)"/g;
 
 export const coursePagesOf = (sitemap: string) => [...new Set([...sitemap.matchAll(COURSE_PAGE)].map(([, url]) => url!))];
 
-/** The exam files that the course page at `pageUrl` links to, for every code in its address. */
-export const examFilesOf = (html: string, pageUrl: string): LinkedFile[] =>
-  [...html.matchAll(PDF)].flatMap(([, href = ""]) => {
+/**
+ * The exam files that the course page at `pageUrl` links to, for every code in its address. The solutions of a quiz are
+ * named like those of an exam, so they follow the paper of their day.
+ */
+export function examFilesOf(html: string, pageUrl: string): LinkedFile[] {
+  const files = [...html.matchAll(PDF)].flatMap(([, href = ""]) => {
     const { href: url } = new URL(href, BASE_URL);
     const file = readFileName(url.split("/").at(-1) ?? "");
-    return file ? courseCodesIn(pageUrl).map((code) => ({ ...file, code, url })) : [];
+    return file ? [{ ...file, url }] : [];
   });
+  return files.flatMap((file) => {
+    const papers = files.filter(({ date, hasPaper }) => hasPaper && date === file.date);
+    const isOfQuiz = papers.length > 0 && papers.every(({ kind }) => kind === "quiz");
+    return courseCodesIn(pageUrl).map((code) => ({ ...file, ...(isOfQuiz && { kind: "quiz" as const }), code }));
+  });
+}
 
 export const indomet: ExamSource = {
   name: "indomet",

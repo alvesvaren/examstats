@@ -262,6 +262,18 @@ describe("indomet.github.io", () => {
   });
 });
 
+describe("quizzes at indomet.github.io", () => {
+  it("takes the solutions of a day with only a quiz as the quiz's", () => {
+    const names = ["2013-02-13-dugga-exam", "2013-02-13-solutions", "2013-06-01-solutions"];
+    const html = names.map((name) => `<a href="https://indomet.github.io/exam-archive/exams/pdf/chalmers/dat055/${name}.pdf">PDF</a>`);
+    expect(indomet.examFilesOf(html.join(""), "https://x.example/courses/chalmers-dat055/").map((f) => f.kind)).toEqual([
+      "quiz",
+      "quiz",
+      "exam",
+    ]);
+  });
+});
+
 describe("courses.g3dflow.com", () => {
   it("reads the linked exams, and not the ones the teacher has commented out", () => {
     const html = `<a href="pre2020/2019-10-31.pdf">Exam 2019</a><!--<a href="2020-08-17.pdf">x</a>--><a href="2025-10-31.pdf">x</a>`;
