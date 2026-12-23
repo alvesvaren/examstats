@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { examFilesOf, itemsOfModules, linksOfText, openPapersOf } from "./canvas.ts";
+import { examFilesOf, examPagesOfText, itemsOfModules, linksOfText, openPapersOf, sharedCoursesOf } from "./canvas.ts";
 
-const fileUrl = (id: number, course = 41345) => `https://canvas.chalmers.se/courses/${course}/files/${id}`;
+const SITE = "https://canvas.chalmers.se";
+const fileUrl = (id: number, course = 41345) => `${SITE}/courses/${course}/files/${id}`;
 
 const item = (type: string, title: string) => `
   <li id="context_module_item_1" style="" class="
@@ -16,7 +17,7 @@ describe("itemsOfModules", () => {
     const html =
       module("Föreläsningar", item("wiki_page WikiPage_1", "Vecka 1"), item("attachment Attachment_2", "F1.pdf")) +
       module("Gamla tentor", item("attachment Attachment_3", "240105.pdf"), item("wiki_page WikiPage_4", "2024"));
-    const { files, pages } = itemsOfModules(html, 41345);
+    const { files, pages } = itemsOfModules(html, `${SITE}/courses/41345`);
     expect(files.map(({ url, names }) => [url, ...names])).toEqual([
       [fileUrl(2), "F1.pdf"],
       [fileUrl(3), "240105.pdf"],
@@ -35,11 +36,18 @@ describe("linksOfText", () => {
     <a href="/courses/41345/assignments/1">Dugga</a>`;
 
   it("reads links to files on Canvas and other Chalmers sites, without the keys in their addresses", () => {
-    expect(linksOfText(html, "Tentor").map(({ url }) => url)).toEqual([
+    expect(linksOfText(html, "Tentor", SITE).map(({ url }) => url)).toEqual([
       fileUrl(4759283),
       fileUrl(7, 40000),
       "http://www.math.chalmers.se/Math/tenta_200115.pdf",
     ]);
+  });
+});
+
+describe("examPagesOfText", () => {
+  it("finds the linked pages that can have exams", () => {
+    const html = `<a href="/courses/1/pages/old-exams?x=1">Here</a> <a href="/courses/1/pages/4">Kurs-PM</a> <a href="/courses/1/pages/labs">Labs</a>`;
+    expect(examPagesOfText(html)).toEqual(["old-exams", "4"]);
   });
 });
 
@@ -65,12 +73,17 @@ describe("examFilesOf", () => {
     const html = `<h3>Gamla tentor</h3><p>2020-01-02 <a title="a.pdf" href="/courses/1/files/1">tes</a></p>
       <table><tr><td><p>April 26, 2023</p></td><td><a title="exam.pdf" href="/courses/1/files/2">Exam</a>,
       <a title="sol.pdf" href="/courses/1/files/3">Solutions</a></td></tr></table>`;
-    expect(examFilesOf(linksOfText(html, ""), { course_code: "MVE510", name: "" }).map((f) => [f.date, f.hasPaper])).toEqual([
+    expect(examFilesOf(linksOfText(html, "", SITE), { course_code: "MVE510", name: "" }).map((f) => [f.date, f.hasPaper])).toEqual([
       ["2020-01-02", true],
       ["2023-04-26", true],
       ["2023-04-26", false],
     ]);
     expect(read(["exam.pdf"], "Exams", "2022-01-03 and 2023-01-03")).toEqual([]);
+  });
+
+  it("reads the line when the link says nothing itself", () => {
+    expect(read(["Länk", "pdf-fil"], "", "MVE635-tenta 2 juni 2023 med lösningar")[0]).toEqual(["TDA357", "2023-06-02", true, true]);
+    expect(read(["Länk", "pdf-fil"], "", "Övningstenta 27 april 2024 med lösningar")).toEqual([]);
   });
 
   it("takes a file named by its date for an exam only when its place or a course code in the name says so", () => {
@@ -95,5 +108,21 @@ describe("openPapersOf", () => {
     const files = [file("MVE575", "locked"), file("MVE575", "older"), file("MVE335", "locked")];
     const papers = await openPapersOf(files, (url) => Promise.resolve(url !== "locked"));
     expect(papers.map(({ code, paper }) => [code, paper])).toEqual([["MVE575", "older"]]);
+  });
+});
+
+const courseOf = (id: number, code: string) => ({ id, course_code: code, name: "" });
+
+describe("sharedCoursesOf", () => {
+  it("keeps the courses of the University of Gothenburg that Chalmers shares, under Chalmers' code", () => {
+    const shared = sharedCoursesOf([
+      courseOf(1, "MMG710 Autumn 26"),
+      courseOf(2, "MMA150 Spring 26"),
+      courseOf(3, "MMGF20/LGMA50/MVE765 V26"),
+    ]);
+    expect(shared.map((c) => [c.id, c.course_code])).toEqual([
+      [1, "TMA362"],
+      [3, "MVE765"],
+    ]);
   });
 });

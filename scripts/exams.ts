@@ -7,12 +7,22 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { examPapersFileSchema, type SourcedPaper } from "../src/domain/exam-papers.ts";
-import { canvas } from "./exam-sources/canvas.ts";
+import { canvas, guCanvas } from "./exam-sources/canvas.ts";
 import { chalmerstenta } from "./exam-sources/chalmerstenta.ts";
 import { eSection } from "./exam-sources/dropbox.ts";
 import { ftek } from "./exam-sources/ftek.ts";
 import { g3dflow } from "./exam-sources/g3dflow.ts";
-import { advancedPython, dataStructures, python, skip } from "./exam-sources/github.ts";
+import {
+  advancedPython,
+  dataStructures,
+  dslsOfMath,
+  functionalProgramming,
+  programmingLanguages,
+  python,
+  scientificPython,
+  skip,
+  vectorFields,
+} from "./exam-sources/github.ts";
 import { gsSection, kfkbSection, kSection, vSection } from "./exam-sources/google-drive.ts";
 import type { ExamSource } from "./exam-sources/source.ts";
 import { toJsonLines } from "./json-lines.ts";
@@ -24,8 +34,14 @@ const SOURCES: readonly ExamSource[] = [
   dataStructures,
   advancedPython,
   python,
+  scientificPython,
+  dslsOfMath,
+  functionalProgramming,
+  programmingLanguages,
+  vectorFields,
   g3dflow,
   canvas,
+  guCanvas,
   chalmerstenta,
   ftek,
   skip,

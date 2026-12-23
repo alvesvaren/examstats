@@ -4,7 +4,17 @@ import type { SourcedPaper } from "../src/domain/exam-papers.ts";
 import { courseCodesOf, papersOfPage } from "./exam-sources/chalmerstenta.ts";
 import * as ftek from "./exam-sources/ftek.ts";
 import * as g3dflow from "./exam-sources/g3dflow.ts";
-import { readAdvancedPythonPath, readDataStructuresPath, readPythonPath, readSkipPath } from "./exam-sources/github.ts";
+import {
+  readAdvancedPythonPath,
+  readAfpPath,
+  readDataStructuresPath,
+  readDslPath,
+  readPltPath,
+  readPythonPath,
+  readScientificPythonPath,
+  readSkipPath,
+  readVectorFieldsPath,
+} from "./exam-sources/github.ts";
 import { examFilesOf, itemsOfPage } from "./exam-sources/google-drive.ts";
 import type { ExamSource } from "./exam-sources/source.ts";
 import { refreshPapers } from "./exams.ts";
@@ -196,6 +206,44 @@ describe("Python archives", () => {
       ["DAT690", true],
     ]);
     expect(["exams/exam_2026_04 Q4 API.pdf", "exams/demo_exam_HT26_1.md"].flatMap(readAdvancedPythonPath)).toEqual([]);
+  });
+});
+
+const readAll = (readPath: typeof readDslPath, ...paths: string[]) => paths.flatMap(readPath).map((f) => [f.code, f.date, f.hasSolution]);
+
+describe("archives of one course", () => {
+  it("reads the month in the names of the exams and their solutions, and nothing else in the repository", () => {
+    expect(
+      readAll(
+        readScientificPythonPath,
+        "previous_exams/exam_2024-08/exam_2024-08.md",
+        "previous_exams/exam_2024-08/question1.py",
+        "previous_exams/problems_not_used_yet/q2_solar_surface/solar_surface.py",
+      ),
+    ).toEqual([["DAT171", "2024-08", false]]);
+    expect(
+      readAll(readDslPath, "Exam/2024-03/Solution_2024-03.pdf", "Exam/2023-08/Exam_2023_08.pdf", "Exam/2016-Practice/PracticeExam.pdf"),
+    ).toEqual([
+      ["DAT326", "2024-03", true],
+      ["DAT326", "2023-08", false],
+    ]);
+    expect(readAll(readAfpPath, "lout/assets/exams/2026-03-solved.pdf", "lout/assets/exams/2014-08/2014-08.pdf")).toEqual([
+      ["TDA342", "2026-03", true],
+      ["TDA342", "2014-08", false],
+    ]);
+  });
+
+  it("reads which exam of the year it is as its month", () => {
+    expect(readAll(readPltPath, "exams/solutions-plt-2022-3.pdf")).toEqual([
+      ["DAT151", "2022-08", true],
+      ["DAT150", "2022-08", true],
+    ]);
+  });
+
+  it("takes the course from the file name", () => {
+    expect(readAll(readVectorFieldsPath, "doc/static/2019/pub/download/tentamina/ffm232-150817_losn.pdf")).toEqual([
+      ["FFM232", "2015-08-17", true],
+    ]);
   });
 });
 

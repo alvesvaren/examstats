@@ -102,6 +102,45 @@ export const readAdvancedPythonPath: ReadPath = (path) => {
   return ADVANCED_PYTHON.map((code) => ({ code, date: knownDate(year, month), kind: "exam", hasPaper: !hasSolution, hasSolution }));
 };
 
+/** Reads `pattern`, whose groups are a year and a month, as papers of `code`. */
+const monthlyPapers =
+  (code: string, pattern: RegExp): ReadPath =>
+  (path) => {
+    const [, year, month] = pattern.exec(path) ?? [];
+    if (!year) return [];
+    const hasSolution = /sol/i.test(path.split("/").at(-1) ?? "");
+    return [{ code, date: knownDate(year, month), kind: "exam", hasPaper: !hasSolution, hasSolution }];
+  };
+
+/** "previous_exams/exam_2024-08/exam_2024-08.md". The repository also has problems for exams to come, which stay unlinked. */
+export const readScientificPythonPath = monthlyPapers("DAT171", /^previous_exams\/exam_[\d-]+\/exam_(\d{4})-(\d\d)\.md$/);
+/** "Exam/2024-03/Solution_2024-03.pdf". Most solutions are one file per problem, and those are left out. */
+export const readDslPath = monthlyPapers("DAT326", /^Exam\/[\d-]+\/(?:Exam|Sol\w*)[-_](\d{4})[-_](\d\d)(?:\.lhs)?\.pdf$/);
+/** "lout/assets/exams/2026-03-solved.pdf", or in a folder of its own before 2016. */
+export const readAfpPath = monthlyPapers("TDA342", /^lout\/assets\/exams\/(?:[\d-]+\/)?(\d{4})-(\d\d)(?:-solved)?\.pdf$/);
+
+const PLT_PATH = /^exams\/(exam|solutions)-plt-(\d{4})-([123])\.pdf$/;
+/** The exam of the course comes in January, and the re-exams in April and August. */
+const PLT_MONTHS = ["01", "04", "08"];
+
+/** "exams/solutions-plt-2022-3.pdf", the third exam of 2022. */
+export const readPltPath: ReadPath = (path) => {
+  const [, content, year, number] = PLT_PATH.exec(path) ?? [];
+  if (!year) return [];
+  const hasSolution = content === "solutions";
+  const date = knownDate(year, PLT_MONTHS[Number(number) - 1]);
+  return ["DAT151", "DAT150"].map((code) => ({ code, date, kind: "exam", hasPaper: !hasSolution, hasSolution }));
+};
+
+const VECTOR_FIELDS_PATH = /^doc\/(?:static\/\d{4}\/)?pub\/download\/tentamina\/([^/]+\.pdf)$/;
+
+/** "doc/pub/download/tentamina/ffm234-201024_losn.pdf". The course was FFM232 before 2017. */
+export const readVectorFieldsPath: ReadPath = (path) => {
+  const name = VECTOR_FIELDS_PATH.exec(path)?.[1] ?? "";
+  const file = readFileName(name);
+  return file ? courseCodesIn(name).map((code) => ({ ...file, code })) : [];
+};
+
 /** SKIP, for students of the former IT faculty, whose courses GU and Chalmers share. */
 export const skip = githubSource("skip", "skipgu/past-exams", readSkipPath);
 /** The teachers' own archive. */
@@ -110,3 +149,9 @@ export const dataStructures = githubSource("data-structures", "ChalmersGU-data-s
 export const python = githubSource("python", "jyp/python-courses-exams", readPythonPath);
 /** The teachers' own archive. */
 export const advancedPython = githubSource("advanced-python", "cse-chalmers-gu-python/chalmers-advanced-python", readAdvancedPythonPath);
+/** The teachers' own archives, each of one course. */
+export const scientificPython = githubSource("scientific-python", "Micket/pycourse", readScientificPythonPath);
+export const dslsOfMath = githubSource("dsls-of-math", "DSLsofMath/DSLsofMath", readDslPath);
+export const functionalProgramming = githubSource("functional-programming", "teach-afp/www", readAfpPath);
+export const programmingLanguages = githubSource("programming-languages", "teach-plt/www", readPltPath);
+export const vectorFields = githubSource("vector-fields", "physics-chalmers/ffm234", readVectorFieldsPath);

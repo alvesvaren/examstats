@@ -5,7 +5,6 @@
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
-import type { SourcedPaper } from "../../src/domain/exam-papers.ts";
 import { mapConcurrent } from "../map-concurrent.ts";
 import { paragraphsOf } from "../plain-text.ts";
 import { fetchText, FINAL_STATUSES, isOpen, StatusError } from "./fetch-text.ts";
@@ -21,7 +20,10 @@ import {
 } from "./file-name.ts";
 import type { ExamSource } from "./source.ts";
 
-const BASE_URL = "https://canvas.chalmers.se";
+const CHALMERS_URL = "https://canvas.chalmers.se";
+const GU_URL = "https://canvas.gu.se";
+/** The courses that Chalmers shares with the University of Gothenburg, whose Canvas can have exams that ours lacks. */
+const GU_COURSES: Readonly<Record<string, string>> = { LGMA50: "MVE765", MMG710: "TMA362", MSG811: "MVE635" };
 /** Canvas has over a thousand open courses, read a few at a time. */
 const CONCURRENCY = 3;
 const PAUSE_MS = 400;
@@ -37,7 +39,7 @@ const courseSchema = z.object({
 type Course = z.infer<typeof courseSchema>;
 const coursesSchema = z.array(z.object({ course: courseSchema }));
 const pageListSchema = z.array(z.object({ page_id: z.number(), title: z.string(), front_page: z.boolean() }));
-const pageSchema = z.object({ title: z.string(), body: z.string().nullish() });
+const pageSchema = z.object({ page_id: z.number(), title: z.string(), body: z.string().nullish() });
 
 export interface FileLink {
   url: string;
@@ -61,12 +63,12 @@ const CANVAS_FILE = /\/courses\/\d+\/files\/\d+/;
 const CHALMERS_PDF = /^https?:\/\/([\w-]+\.)*chalmers\.se\/.*\.pdf$/i;
 
 /** The address of the file that `href` opens, without the parts that only say how it was reached. */
-function fileUrlOf(href: string): string | null {
-  const url = URL.parse(href, BASE_URL);
+function fileUrlOf(href: string, siteUrl: string): string | null {
+  const url = URL.parse(href, siteUrl);
   if (!url) return null;
-  if (url.origin === BASE_URL) {
+  if (url.origin === siteUrl) {
     const path = CANVAS_FILE.exec(url.pathname)?.[0];
-    return path ? `${BASE_URL}${path}` : null;
+    return path ? `${siteUrl}${path}` : null;
   }
   return CHALMERS_PDF.test(url.href) ? url.href : null;
 }
@@ -79,18 +81,30 @@ function lastLineOf(html: string): string {
 }
 
 /** The files that text written in Canvas links to: a page with `title`, or a syllabus. */
-export function linksOfText(html: string, title: string): FileLink[] {
+export function linksOfText(html: string, title: string, siteUrl: string): FileLink[] {
   const headings = [...html.matchAll(HEADING)].map((match) => ({ end: match.index + match[0].length, text: textOf(match[2] ?? "") }));
   return [...html.matchAll(LINK)].flatMap((match) => {
     const [, tag = "", content = ""] = match;
-    const url = fileUrlOf(attribute(tag, "href"));
+    const url = fileUrlOf(attribute(tag, "href"), siteUrl);
     if (!url) return [];
     const heading = headings.findLast(({ end }) => end <= match.index)?.text ?? "";
     const before = html.slice(0, match.index);
-    const names = url.startsWith(BASE_URL) ? [attribute(tag, "title"), textOf(content)] : [url.split("/").at(-1) ?? "", textOf(content)];
+    const names = url.startsWith(siteUrl) ? [attribute(tag, "title"), textOf(content)] : [url.split("/").at(-1) ?? "", textOf(content)];
     return [{ url, names, context: `${title} ${heading} ${textOf(before).slice(-CONTEXT_LENGTH)}`, line: lastLineOf(before) }];
   });
 }
+
+/** Whether a page called `title` can have old exams. Teachers often list them in the course memo, the "kurs-PM". */
+const canHaveExams = (title: string) => mentionsExams(title) || /(kurs|course)[- ]?pm/i.test(title);
+
+const CANVAS_PAGE = /\/courses\/\d+\/pages\/([^/?#]+)/;
+
+/** The pages that can have old exams among those that `html` links to, each as the API names it by its address. */
+export const examPagesOfText = (html: string): string[] =>
+  [...html.matchAll(LINK)].flatMap(([, tag = "", content = ""]) => {
+    const slug = CANVAS_PAGE.exec(attribute(tag, "href"))?.[1];
+    return slug && canHaveExams(`${slug} ${textOf(content)}`) ? [slug] : [];
+  });
 
 const MODULE = /<div[^>]*\bclass="[^"]*\bcontext_module\b(?!_)[^"]*"[^>]*>/g;
 const MODULE_ITEM = /<li\s+id="context_module_item_\d+".*?<a([^>]*)>/gs;
@@ -102,7 +116,7 @@ export interface ModuleItems {
 }
 
 /** What the page of a course's modules links to. */
-export function itemsOfModules(html: string, courseId: number): ModuleItems {
+export function itemsOfModules(html: string, courseUrl: string): ModuleItems {
   const modules = [...html.matchAll(MODULE)].map((match) => ({ start: match.index, name: attribute(match[0], "aria-label") }));
   const items: ModuleItems = { files: [], pages: [] };
   for (const match of html.matchAll(MODULE_ITEM)) {
@@ -110,20 +124,25 @@ export function itemsOfModules(html: string, courseId: number): ModuleItems {
     const title = attribute(tag, "title");
     const context = modules.findLast(({ start }) => start < match.index)?.name ?? "";
     const file = /\bAttachment_(\d+)/.exec(item)?.[1];
-    if (file) items.files.push({ url: `${BASE_URL}/courses/${courseId}/files/${file}`, names: [title], context, line: "" });
+    if (file) items.files.push({ url: `${courseUrl}/files/${file}`, names: [title], context, line: "" });
     const page = /\bWikiPage_(\d+)/.exec(item)?.[1];
-    if (page && mentionsExams(`${title} ${context}`)) items.pages.push(`page_id:${page}`);
+    if (page && canHaveExams(`${title} ${context}`)) items.pages.push(`page_id:${page}`);
   }
   return items;
 }
+
+/** What Canvas and teachers call a link whose line says what it is, as in "Tenta 2 juni 2023 med lösningar: pdf-fil". */
+const SAYS_NOTHING = /^(länk|link|pdf|pdf-fil|fil|file|här|here)?[.:]?$/i;
 
 /** A name such as "mve335_240821_svar.pdf", which only exams have. */
 const BARE_NAME = /^([a-z]{3}\d{3}[-_ ]?)+\d{6,8}([-_ ]?(svar|l[öo]sn\w*|sol\w*|facit))?\.pdf$/i;
 
 /** The exam files among `links`, for every course code that the course goes by or that a file's name mentions. */
 export const examFilesOf = (links: readonly FileLink[], course: Pick<Course, "course_code" | "name">): LinkedFile[] =>
-  links.flatMap(({ url, names, context, line }) => {
-    const [name = "", ...rest] = [...new Set(names.filter(Boolean))];
+  links.flatMap(({ url, names: given, context, line }) => {
+    const telling = given.filter((name) => !SAYS_NOTHING.test(name));
+    const names = telling.length > 0 ? telling : [line];
+    const [name = "", ...rest] = [...new Set(names)];
     if (!isDocument(name)) return [];
     const base = name.replace(/\.\w+$/, "");
     // "Lösning" on a link and "MVE013_231023.pdf" on its file say more together than apart.
@@ -154,11 +173,11 @@ async function openText(url: string): Promise<string | null> {
   }
 }
 
-async function openCourses(): Promise<Course[]> {
+async function openCourses(siteUrl: string): Promise<Course[]> {
   const courses: Course[] = [];
   for (let page = 1; ; page++) {
     const listed = coursesSchema.parse(
-      JSON.parse(await fetchText(`${BASE_URL}/api/v1/search/all_courses?public_only=true&per_page=${PER_PAGE}&page=${page}`)),
+      JSON.parse(await fetchText(`${siteUrl}/api/v1/search/all_courses?public_only=true&per_page=${PER_PAGE}&page=${page}`)),
     );
     courses.push(...listed.map(({ course }) => course));
     if (listed.length === 0) return courses;
@@ -166,24 +185,28 @@ async function openCourses(): Promise<Course[]> {
   }
 }
 
-async function linksOfCourse({ id, syllabus_body: syllabus }: Course): Promise<FileLink[]> {
-  const links = linksOfText(syllabus ?? "", "");
-  const pageIds = new Set<string>();
-  const modules = await openText(`${BASE_URL}/courses/${id}/modules`);
+async function linksOfCourse({ id, syllabus_body: syllabus }: Course, siteUrl: string): Promise<FileLink[]> {
+  const links = linksOfText(syllabus ?? "", "", siteUrl);
+  const pageIds = new Set(examPagesOfText(syllabus ?? ""));
+  const modules = await openText(`${siteUrl}/courses/${id}/modules`);
   if (modules) {
-    const { files, pages } = itemsOfModules(modules, id);
+    const { files, pages } = itemsOfModules(modules, `${siteUrl}/courses/${id}`);
     links.push(...files);
     for (const page of pages) pageIds.add(page);
   }
-  const list = await openText(`${BASE_URL}/api/v1/courses/${id}/pages?per_page=${PER_PAGE}`);
+  const list = await openText(`${siteUrl}/api/v1/courses/${id}/pages?per_page=${PER_PAGE}`);
   for (const page of list ? pageListSchema.parse(JSON.parse(list)) : [])
-    if (page.front_page || mentionsExams(page.title)) pageIds.add(`page_id:${page.page_id}`);
+    if (page.front_page || canHaveExams(page.title)) pageIds.add(`page_id:${page.page_id}`);
+  const read = new Set<number>();
+  // A set goes on to what is added while it is read, so a page about exams can lead to another.
   for (const pageId of pageIds) {
-    const page = await openText(`${BASE_URL}/api/v1/courses/${id}/pages/${pageId}`);
-    if (page) {
-      const { title, body } = pageSchema.parse(JSON.parse(page));
-      links.push(...linksOfText(body ?? "", title));
-    }
+    const page = await openText(`${siteUrl}/api/v1/courses/${id}/pages/${pageId}`);
+    if (!page) continue;
+    const { page_id, title, body } = pageSchema.parse(JSON.parse(page));
+    if (read.has(page_id)) continue;
+    read.add(page_id);
+    links.push(...linksOfText(body ?? "", title, siteUrl));
+    for (const linked of examPagesOfText(body ?? "")) pageIds.add(linked);
   }
   return links;
 }
@@ -203,16 +226,30 @@ export async function openPapersOf(files: readonly LinkedFile[], check: (url: st
   }
 }
 
+async function papersOfCourses(courses: readonly Course[], siteUrl: string) {
+  // Teachers copy their files to each new course, and the newest copy stays the longest.
+  const newestFirst = courses.toSorted((a, b) => b.id - a.id);
+  const files = await mapConcurrent(newestFirst, CONCURRENCY, async (course) => examFilesOf(await linksOfCourse(course, siteUrl), course));
+  return openPapersOf(files.flat(), async (url) => {
+    const opens = await isOpen(url);
+    await sleep(PAUSE_MS);
+    return opens;
+  });
+}
+
 export const canvas: ExamSource = {
   name: "canvas",
-  async fetchPapers(): Promise<Omit<SourcedPaper, "source">[]> {
-    // Teachers copy their files to each new course, and the newest copy stays the longest.
-    const courses = (await openCourses()).toSorted((a, b) => b.id - a.id);
-    const files = await mapConcurrent(courses, CONCURRENCY, async (course) => examFilesOf(await linksOfCourse(course), course));
-    return openPapersOf(files.flat(), async (url) => {
-      const opens = await isOpen(url);
-      await sleep(PAUSE_MS);
-      return opens;
-    });
-  },
+  fetchPapers: async () => papersOfCourses(await openCourses(CHALMERS_URL), CHALMERS_URL),
+};
+
+/** The shared courses among `courses`, each with the code that Chalmers has for it. */
+export const sharedCoursesOf = (courses: readonly Course[]): Course[] =>
+  courses.flatMap((course) => {
+    const codes = Object.entries(GU_COURSES).flatMap(([gu, chalmers]) => (course.course_code?.includes(gu) ? [chalmers] : []));
+    return codes.length > 0 ? [{ ...course, course_code: codes.join(" ") }] : [];
+  });
+
+export const guCanvas: ExamSource = {
+  name: "gu-canvas",
+  fetchPapers: async () => papersOfCourses(sharedCoursesOf(await openCourses(GU_URL)), GU_URL),
 };
