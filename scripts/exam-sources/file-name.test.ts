@@ -44,6 +44,7 @@ describe("readFileName", () => {
     ["tenta1 mars 2023.pdf", "2023-03", paper],
     ["tenta5juni2018.pdf", "2018-06-05", paper],
     ["Tenta2020marsMC_withSwedish.pdf", "2020-03", paper],
+    ["t_2024_05_27 2024-05-27 (lösningsförslag i tesen)", "2024-05-27", both],
     ["exam04Apri23.pdf", "2023-04-04", paper],
     ["exam10Jan23.pdf", "2023-01-10", paper],
     ["Tenta 1 mars 2023.pdf", "2023-03-01", paper],

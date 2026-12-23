@@ -98,7 +98,7 @@ const NOT_AN_EXAM =
 const ASIDE = /(without|utan|no)[-_ ]*(lös|los|l_s|svar|facit|sol|ans)[a-zåäö]*|(med|with|and|och|inkl)[-_ ]*formel[-_ ]?[a-zåäö]*/g;
 const SOLUTION =
   /(l(ö|oe|o|_|o_)?sn(ing)?|solution|(?<![a-z])soln?s?(?![a-z])|(?<![a-z])l[öo]s(?![a-zåäö])|svar|facit|(?<![a-z])ans(?=wer|[^a-z]|$))[a-zåäö]*/g;
-const EXAM = /tenta|(?<![a-z])tnta?|(?<![a-z])tes(?![a-z])|these|exam|problem|uppgifter|frågor|(?<![a-z])test(?![a-z])|dugga|quiz/;
+const EXAM = /tenta|(?<![a-z])tnta?|(?<![a-z])tes(en)?(?![a-z])|these|exam|problem|uppgifter|frågor|(?<![a-z])test(?![a-z])|dugga|quiz/;
 const EXAM_WORDS = new RegExp(`(${EXAM.source})(men)?`, "g");
 const QUIZ = /dugga|quiz/;
 /** "Lösningar och svar", which are both solutions. */
@@ -106,7 +106,7 @@ const SOLUTIONS_AND_ANSWERS =
   /((?:lös|solution|svar|answer|facit)[a-zåäö]*)[-_ ]*(?:och|and|&|\+)[-_ ]*(?=lös|solution|svar|answer|facit)/g;
 /** Says that the solutions come along with the exam: "tes+lös", "med svar", "w solutions". */
 const TOGETHER =
-  /[+&]|(?<![a-z])(med|with|w|inkl|inklusive|incl|including|and|och)[-_. ]*((short|full|kortfattade|fullständiga|exempel på)[-_ ])?(lös|los|l_s|svar|facit|sol|ans)|tes[_ ]facit/;
+  /[+&]|(?<![a-z])(med|with|w|inkl|inklusive|incl|including|and|och)[-_. ]*((short|full|kortfattade|fullständiga|exempel på)[-_ ])?(lös|los|l_s|svar|facit|sol|ans)|tes[_ ]facit|i tesen/;
 /** What tells exams of the same day apart: half a day, a part, or a letter, as in "Tenta B" and "251002_b". */
 const VARIANTS = [
   /(?<![a-zåäö])(fm|em)(?![a-zåäö])/,
@@ -139,7 +139,7 @@ export const YEAR_LENGTH = 4;
 const DAY_LENGTH = 10;
 
 /** Whether `text`, such as a heading over a list of files, is about exams. */
-export const mentionsExams = (text: string) => /tent(a|or)|(?<![a-z])tes(?![a-z])|exam(?!ens|in|pl)|dugg/i.test(text);
+export const mentionsExams = (text: string) => /tent(a|or)|(?<![a-z])tes(en)?(?![a-z])|exam(?!ens|in|pl)|dugg/i.test(text);
 
 /** An archive's own short name of a course, such as "SAT_231027.pdf". */
 const MAX_SHORT_NAME = 4;
