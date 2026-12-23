@@ -55,6 +55,8 @@ const monthNumber = (name: string) => twoDigits(String(MONTHS.findIndex((month) 
 
 /** The ways to write a date, the least ambiguous first, each with how to read its groups. */
 const DATES: readonly (readonly [RegExp, (...groups: string[]) => string])[] = [
+  // "200112xx" is December 2001.
+  [pattern(`${YEAR}${MONTH}xx`), (year, month) => knownDate(year, month)],
   [pattern(`${YEAR}[-_. ]?${MONTH}[-_. ]?${DAY}`), (year, month, day) => knownDate(year, month, day)],
   [pattern(`${YEAR}[-_](0?[1-9]|1[0-2])[-_](\\d\\d?)`), (year, month, day) => knownDate(year, twoDigits(month), twoDigits(day))],
   [pattern(`(\\d\\d?)/(\\d\\d?)[- ]${YEAR}`), (day, month, year) => knownDate(year, twoDigits(month), twoDigits(day))],
@@ -93,7 +95,7 @@ const HIDDEN = /^\._/;
 const COURSE_CODE = /(?<![a-zåäö])[a-z]{3}[ -]?\d{3}(?!\d)/g;
 /** Practice material, and files with only a part of an exam. Courses are about modelling, statistics and project management. */
 const NOT_AN_EXAM =
-  /exemp(?!el på l)|exercise|example|övn|ovn|demo(?!gra|kra)|fiktiv|model(?!ing|ling|ler)|träning|practice|formel|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t(?![-_ ]?(led|manag|ekonom|plan|styr|org))|labb?(?![a-z])|workshop|examens|instudering|fig(?![a-z])|figur|topics|sample|samling|presentation|protokoll|typtent|resultat|results|(?<!mat\w*[-_ ])statisti|granskning|genomgång|minnesanteck|kandidat|expectation|räkning|examinat|fel facit/;
+  /exemp(?!el på l)|exercise|example|övn|ovn|demo(?!gra|kra)|fiktiv|model(?!ing|ling|ler)|träning|practice|formel|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t(?![-_ ]?(led|manag|ekonom|plan|styr|org))|labb?(?![a-z])|workshop|examens|instudering|fig(?![a-z])|figur|topics|sample|samling|presentation|protokoll|typtent|resultat|results|(?<!mat\w*[-_ ])statisti|granskning|genomgång|minnesanteck|kandidat|expectation|räkning|examinat|student[-_ ]*(answer|svar)|fel facit/;
 /** The solutions or formulas that a file says it lacks or comes with, which are no reason to take it for something else. */
 const ASIDE = /(without|utan|no)[-_ ]*(lös|los|l_s|svar|facit|sol|ans)[a-zåäö]*|(med|with|and|och|inkl)[-_ ]*formel[-_ ]?[a-zåäö]*/g;
 const SOLUTION =

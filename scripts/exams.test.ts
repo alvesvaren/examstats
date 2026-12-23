@@ -15,6 +15,7 @@ import {
   readSkipPath,
   readVectorFieldsPath,
 } from "./exam-sources/github.ts";
+import * as indomet from "./exam-sources/indomet.ts";
 import { readMost } from "./exam-sources/read-most.ts";
 import { examFilesOf } from "./exam-sources/google-drive.ts";
 import type { ExamSource } from "./exam-sources/source.ts";
@@ -240,6 +241,24 @@ describe("archives of one course", () => {
       ["FFM232", "2015-08-17", true],
     ]);
     expect(readAll(readVectorFieldsPath, "doc/pub/download/tentamina/tent2208variant1_losn.pdf")).toEqual([["FFM234", "2022-08", true]]);
+  });
+});
+
+describe("indomet.github.io", () => {
+  const page = "https://indomet.github.io/exam-archive/courses/chalmers-university-of-technology-university-of-gothenburg-dat360-dit345/";
+
+  it("reads the course pages of Chalmers from the sitemap", () => {
+    const others = page.replace("chalmers-university-of-technology-", "");
+    expect(indomet.coursePagesOf(`<loc>${page}</loc><loc>${page}</loc><loc>${others}</loc>`)).toEqual([page]);
+  });
+
+  it("reads the files of a course page for each code of the course", () => {
+    const pdf = "https://indomet.github.io/exam-archive/exams/pdf/gu/dit345/2022-01-05-exam-with-solutions.pdf";
+    const exam = { date: "2022-01-05", kind: "exam", hasPaper: true, hasSolution: true, url: pdf };
+    expect(indomet.examFilesOf(`<a href="${page}">x</a><a class="pdf" href="${pdf}" rel="nofollow">PDF</a>`, page)).toMatchObject([
+      { ...exam, code: "DAT360" },
+      { ...exam, code: "DIT345" },
+    ]);
   });
 });
 

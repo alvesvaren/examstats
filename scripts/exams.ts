@@ -24,6 +24,7 @@ import {
   vectorFields,
 } from "./exam-sources/github.ts";
 import { gsSection, kfkbSection, kSection, vSection } from "./exam-sources/google-drive.ts";
+import { indomet } from "./exam-sources/indomet.ts";
 import type { ExamSource } from "./exam-sources/source.ts";
 import { toJsonLines } from "./json-lines.ts";
 
@@ -45,6 +46,7 @@ const SOURCES: readonly ExamSource[] = [
   chalmerstenta,
   ftek,
   skip,
+  indomet,
   kSection,
   vSection,
   kfkbSection,
