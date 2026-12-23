@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { SourcedPaper } from "../src/domain/exam-papers.ts";
-import { onDayOfCover, withoutMisfiled } from "./exam-sources/covers.ts";
+import { onDayOfCover, underTheirCourse } from "./exam-sources/covers.ts";
 import { courseCodesOf, papersOfPage } from "./exam-sources/chalmerstenta.ts";
 import * as ftek from "./exam-sources/ftek.ts";
 import * as coursePages from "./exam-sources/course-pages.ts";
@@ -289,9 +289,9 @@ describe("quizzes at indomet.github.io", () => {
 });
 
 describe("what the first pages of papers say", () => {
-  it("drops minutes filed as an exam", () => {
-    const papers = [paper("a", "DAT043", "2020-08-19"), paper("a", "DAT043", "2021-08-19")];
-    expect(withoutMisfiled(papers).map(({ date }) => date)).toEqual(["2021-08-19"]);
+  it("drops minutes filed as an exam, and moves an exam to the course that it is of", () => {
+    const papers = [paper("a", "DAT043", "2020-08-19"), paper("a", "DAT043", "2021-08-19"), paper("a", "IMS145", "2020-10-30")];
+    expect(underTheirCourse(papers).map(({ code, date }) => `${code} ${date}`)).toEqual(["DAT043 2021-08-19", "SEE095 2020-10-30"]);
   });
 
   it("moves an exam to the day that it says itself, whatever its page says", () => {
