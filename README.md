@@ -10,8 +10,9 @@ GitHub Actions fetch the sources and commit them to `data/`:
 - `data/evaluations.json`: a monthly Action runs `pnpm evaluations`. The survey site is slow to crawl and changes rarely.
 - `data/programme-plans.json`: a weekly Action runs `pnpm programme-plans` and commits when a plan changes. It holds every academic year since 2021/2022. The current one switches in July.
 - `data/exams.json`: a weekly Action runs `pnpm exams`. It holds links to old exams and solutions that students and teachers share on other sites, not the papers themselves.
-- `data/shared-exams.json`: made by hand from the first pages of the exams. It says which courses sat the same exam, so each of them links to it.
 - `data/names.json`: the Action of the programme plans writes the English and Swedish names of every course and programme on chalmers.se since 2021/2022, and the newest academic year chalmers.se offers each course in.
+
+`data/shared-exams.json` is made by hand from the first pages of the exams. It says which courses sat the same exam, so each of them links to it.
 
 Every push deploys to Vercel. The build turns `data/` into static JSON next to the site and reads no network, so it works while a source is down. When a fetch fails, the committed data stays as it was.
 

@@ -8,6 +8,10 @@ const webUrl = z.url({ protocol: /^https?$/ });
 /** A day, or only the month or year when the source knows no more. */
 const paperDate = z.union([z.iso.date(), z.string().regex(/^\d{4}(-(0[1-9]|1[0-2]))?$/)]);
 
+/** What a paper can link to. */
+export const PAPER_LINKS = ["paper", "solution"] as const;
+type PaperLink = (typeof PAPER_LINKS)[number];
+
 export const examPaperSchema = z.object({
   /** Null when the source does not say when the exam was. */
   date: paperDate.nullable(),
@@ -26,6 +30,8 @@ export const examPaperSchema = z.object({
   paper: webUrl.nullable(),
   /** The same address as `paper` when the solutions are in the same file, and null when the source has none. */
   solution: webUrl.nullable(),
+  /** The links that open only for those who sign in. Canvas can also ask that they are in the course. */
+  needsLogin: z.array(z.enum(PAPER_LINKS)).optional(),
 });
 
 /** The committed file that `pnpm exams` writes and `pnpm snapshot` reads. It holds links only, never the papers. */
@@ -192,9 +198,28 @@ function byExam(papers: readonly ExamPaper[], parts: readonly Part[]): ExamPaper
   });
 }
 
+/** One paper of those of the `same` exam. */
+function merged(same: readonly ExamPaper[]): ExamPaper {
+  const complete = same.find((paper) => has(paper) === 2 && !paper.needsLogin);
+  if (complete) return complete;
+  const sourceOf = (link: PaperLink) => {
+    const linked = same.filter((paper) => paper[link]);
+    return linked.find((paper) => !paper.needsLogin?.includes(link)) ?? linked[0];
+  };
+  const { needsLogin: _, ...first } = same[0]!;
+  const needsLogin = PAPER_LINKS.filter((link) => sourceOf(link)?.needsLogin?.includes(link));
+  return {
+    ...first,
+    paper: sourceOf("paper")?.paper ?? null,
+    solution: sourceOf("solution")?.solution ?? null,
+    ...(needsLogin.length > 0 && { needsLogin }),
+  };
+}
+
 /**
  * A course's papers, newest first and those without a date last, with one per exam. When sources share
- * an exam, the first one with both the paper and solutions wins. When none has both, each link comes from the first that has it.
+ * an exam, the first one with both the paper and solutions wins. When none has both, each link comes from the first that
+ * has it. A link that needs a login only shows when no source has an open one.
  */
 export const papersOf = (papers: readonly ExamPaper[], parts: readonly Part[]): ExamPaper[] =>
   byExam(
@@ -204,14 +229,7 @@ export const papersOf = (papers: readonly ExamPaper[], parts: readonly Part[]): 
     ),
     parts,
   )
-    .map(
-      (same) =>
-        same.find((paper) => has(paper) === 2) ?? {
-          ...same[0]!,
-          paper: same.find((p) => p.paper)?.paper ?? null,
-          solution: same.find((p) => p.solution)?.solution ?? null,
-        },
-    )
+    .map(merged)
     .toSorted((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || a.kind.localeCompare(b.kind));
 
 /**

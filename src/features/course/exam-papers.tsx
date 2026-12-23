@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { ExternalLinkIcon } from "lucide-react";
+import { ExternalLinkIcon, LockIcon } from "lucide-react";
 import { useState } from "react";
 import { cn } from "cn";
 import { GradeBar } from "@/components/grade";
@@ -74,6 +74,12 @@ function PaperList({ papers, parts }: Pick<ExamPapersProps, "papers" | "parts">)
         </Button>
       )}
       <p className="mt-3 text-xs text-muted-foreground">{t.papers.source(hostsOf(papers))}</p>
+      {papers.some((paper) => paper.needsLogin) && (
+        <p className="mt-1 text-xs text-muted-foreground">
+          <LockIcon className="mr-1 inline size-3 align-[-0.125em]" aria-hidden />
+          {t.papers.loginNote}
+        </p>
+      )}
     </div>
   );
 }
@@ -94,29 +100,53 @@ function PaperRow({ paper, parts }: { paper: ExamPaper; parts: readonly Part[] }
           href={paper.paper}
           label={isQuiz ? t.papers.quizWithSolution : t.papers.examWithSolution}
           day={day}
+          locked={paper.needsLogin?.includes("paper")}
           className="col-span-2"
         />
       ) : (
         <>
-          <span>{paper.paper && <PaperLink href={paper.paper} label={isQuiz ? t.papers.quiz : t.papers.exam} day={day} />}</span>
-          {paper.solution && <PaperLink href={paper.solution} label={t.papers.solution} day={day} />}
+          <span>
+            {paper.paper && (
+              <PaperLink
+                href={paper.paper}
+                label={isQuiz ? t.papers.quiz : t.papers.exam}
+                day={day}
+                locked={paper.needsLogin?.includes("paper")}
+              />
+            )}
+          </span>
+          {paper.solution && (
+            <PaperLink href={paper.solution} label={t.papers.solution} day={day} locked={paper.needsLogin?.includes("solution")} />
+          )}
         </>
       )}
     </li>
   );
 }
 
-function PaperLink({ href, label, day, className }: { href: string; label: string; day: string; className?: string }) {
+interface PaperLinkProps {
+  href: string;
+  label: string;
+  day: string;
+  /** Whether the file opens only for those who sign in. */
+  locked?: boolean;
+  className?: string;
+}
+
+function PaperLink({ href, label, day, locked = false, className }: PaperLinkProps) {
+  const t = useMessages();
+  const Icon = locked ? LockIcon : ExternalLinkIcon;
   return (
     <a
       href={href}
       target="_blank"
       rel="noreferrer"
-      aria-label={`${label}, ${day}`}
+      aria-label={[label, day, ...(locked ? [t.papers.needsLogin] : [])].join(", ")}
+      title={locked ? t.papers.needsLogin : undefined}
       className={cn("inline-flex items-center gap-1 underline-offset-4 hover:underline", className)}
     >
       {label}
-      <ExternalLinkIcon className="size-3 text-muted-foreground" aria-hidden />
+      <Icon className="size-3 text-muted-foreground" aria-hidden />
     </a>
   );
 }

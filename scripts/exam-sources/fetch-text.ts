@@ -26,19 +26,22 @@ function downloadOf(url: string): string {
   return download.href;
 }
 
-/** Where Canvas sends a visitor who asks for a closed file, with the status of a page that opens. */
+/** Where Canvas sends a visitor who asks for a closed file, with the status of a page that opens. A file that does not exist gives 404. */
 const LOGIN_PAGE = /^https:\/\/[^/]*\blogin\.|\/login(\/|\?|$)/;
 
-/** Whether `url` opens for anyone. Only an answer that says no counts, not a site that is down for a moment. */
-export async function isOpen(url: string): Promise<boolean> {
+/** Whether a file opens for anyone, only for those who sign in, or not at all. */
+export type Access = "open" | "login" | "gone";
+
+/** Who can open `url`. Only an answer that says no counts, not a site that is down for a moment. */
+export async function accessTo(url: string): Promise<Access> {
   const isDropbox = DROPBOX_FILE.test(url);
   try {
     const response = await fetch(isDropbox ? downloadOf(url) : url, { method: "HEAD", signal: AbortSignal.timeout(TIMEOUT_MS) });
-    if (isDropbox && response.ok && response.headers.get("content-type")?.startsWith("text/html")) return false;
-    if (LOGIN_PAGE.test(response.url)) return false;
-    return !FINAL_STATUSES.includes(statusOf(response));
+    if (isDropbox && response.ok && response.headers.get("content-type")?.startsWith("text/html")) return "gone";
+    if (LOGIN_PAGE.test(response.url)) return "login";
+    return FINAL_STATUSES.includes(statusOf(response)) ? "gone" : "open";
   } catch {
-    return true;
+    return "open";
   }
 }
 

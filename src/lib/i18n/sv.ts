@@ -182,6 +182,8 @@ export const sv: Messages = {
     otherCodes: "Samma kurs under andra koder:",
     countOf: (code, count) => `${code} (${f.count(count)})`,
     source: (hosts) => `Delade av studenter och lärare. Länkarna går till ${f.list(hosts)}.`,
+    needsLogin: "kräver inloggning",
+    loginNote: "Länkar med lås kräver inloggning på Chalmers, och en del öppnas bara för den som har läst kursen.",
   },
 
   planner: {

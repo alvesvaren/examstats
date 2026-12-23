@@ -48,6 +48,15 @@ describe("papersOf", () => {
     expect(papersOf([onlyExam, onlySolution, full], [])).toEqual([full]);
   });
 
+  it("prefers an open link to one that needs a login", () => {
+    const locked = paper("2019-01-15", { solution: "https://a.example/solution.pdf", needsLogin: ["paper", "solution"] });
+    const open = paper("2019-01-15", { paper: "https://b.example/exam.pdf" });
+    expect(papersOf([locked, open], [])).toEqual([
+      paper("2019-01-15", { paper: open.paper, solution: locked.solution, needsLogin: ["solution"] }),
+    ]);
+    expect(papersOf([locked], [])).toEqual([locked]);
+  });
+
   it("finds the day of an exam that has only a month, unless the month had several exams", () => {
     const parts = [part("Tentamen", "2019-01-15", 7), part("Tentamen", "2019-08-20", 7), part("Laboration", "2019-01-20", 1)];
     const dates = (all: readonly Part[]) => papersOf([paper("2019-01")], all).map((p) => p.date);

@@ -1,7 +1,7 @@
 /** Reads the pages about their own courses that teachers of physics and mathematics have on the servers of their departments. */
 import { setTimeout as sleep } from "node:timers/promises";
-import { examFilesOf, linksOfText, openPapersOf } from "./canvas.ts";
-import { fetchText, isOpen } from "./fetch-text.ts";
+import { examFilesOf, linksOfText, papersWithAccess } from "./canvas.ts";
+import { fetchText, accessTo } from "./fetch-text.ts";
 import { readMost } from "./read-most.ts";
 import type { ExamSource } from "./source.ts";
 
@@ -60,10 +60,10 @@ export const teacherPages: ExamSource = {
       // A page can link to a file twice, and one of the links can say less of its date.
       return files.filter((file) => !files.some(({ url, date }) => url === file.url && date !== file.date && date.startsWith(file.date)));
     });
-    return openPapersOf(papers.flat(), async (url) => {
-      const opens = await isOpen(url);
+    return papersWithAccess(papers.flat(), async (url) => {
+      const access = await accessTo(url);
       await sleep(PAUSE_MS);
-      return opens;
+      return access;
     });
   },
 };

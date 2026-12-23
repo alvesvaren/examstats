@@ -195,6 +195,8 @@ export const en = {
     countOf: (code: string, count: number) => `${code} (${f.count(count)})`,
     /** The sites the links lead to. */
     source: (hosts: readonly string[]) => `Shared by students and teachers. The links lead to ${f.list(hosts)}.`,
+    needsLogin: "needs a login",
+    loginNote: "Links with a lock need a Chalmers login, and some only open for those who took the course.",
   },
 
   planner: {

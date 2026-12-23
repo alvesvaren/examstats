@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { examFilesOf, examPagesOfText, itemsOfModules, linksOfText, openPapersOf, sharedCoursesOf } from "./canvas.ts";
+import { examFilesOf, examPagesOfText, itemsOfModules, linksOfText, papersWithAccess, sharedCoursesOf } from "./canvas.ts";
 import { pairFiles } from "./file-name.ts";
 
 const SITE = "https://canvas.chalmers.se";
@@ -287,21 +287,35 @@ const file = (code: string, url: string) => ({
   hasSolution: false,
 });
 
-describe("openPapersOf", () => {
-  it("links the next copy of an exam when the newest is locked, and drops an exam without an open copy", async () => {
-    const files = [file("MVE575", "locked"), file("MVE575", "older"), file("MVE335", "locked")];
-    const papers = await openPapersOf(files, (url) => Promise.resolve(url !== "locked"));
-    expect(papers.map(({ code, paper }) => [code, paper])).toEqual([["MVE575", "older"]]);
+/** Answers for files called "locked", "gone" and anything else. */
+const access = (url: string) => {
+  if (url === "locked") return Promise.resolve("login" as const);
+  return Promise.resolve(url === "gone" ? ("gone" as const) : ("open" as const));
+};
+
+describe("papersWithAccess", () => {
+  it("links the next copy of an exam when the newest needs a login, and keeps an exam without an open copy", async () => {
+    const files = [file("MVE575", "locked"), file("MVE575", "older"), file("MVE335", "locked"), file("MVE090", "gone")];
+    const papers = await papersWithAccess(files, access);
+    expect(papers.map(({ code, paper, needsLogin }) => [code, paper, needsLogin])).toEqual([
+      ["MVE575", "older", undefined],
+      ["MVE335", "locked", ["paper"]],
+    ]);
+  });
+
+  it("takes from a file that needs a login only what no open file has", async () => {
+    const files = [{ ...file("MVE575", "locked"), hasSolution: true }, file("MVE575", "open")];
+    expect(await papersWithAccess(files, access)).toMatchObject([{ paper: "open", solution: "locked", needsLogin: ["solution"] }]);
   });
 
   it("drops a file under only its year when another page has its month", async () => {
     const both = { ...file("MVE090", "ht11a"), hasSolution: true };
-    const papers = await openPapersOf(
+    const papers = await papersWithAccess(
       [
         { ...both, date: "2011" },
         { ...both, date: "2011-10" },
       ],
-      () => Promise.resolve(true),
+      () => Promise.resolve("open"),
     );
     expect(papers.map(({ date }) => date)).toEqual(["2011-10"]);
   });

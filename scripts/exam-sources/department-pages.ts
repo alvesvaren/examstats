@@ -4,8 +4,18 @@
  * hold drafts, so only the files that a page links to count.
  */
 import { setTimeout as sleep } from "node:timers/promises";
-import { attribute, canHaveExams, examFilesOf, LINK, linksOfText, openPapersOf, textOf, withoutComments, type FileLink } from "./canvas.ts";
-import { fetchText, FINAL_STATUSES, isOpen, StatusError } from "./fetch-text.ts";
+import {
+  attribute,
+  canHaveExams,
+  examFilesOf,
+  LINK,
+  linksOfText,
+  papersWithAccess,
+  textOf,
+  withoutComments,
+  type FileLink,
+} from "./canvas.ts";
+import { fetchText, FINAL_STATUSES, accessTo, StatusError } from "./fetch-text.ts";
 import type { LinkedFile } from "./file-name.ts";
 import { readMost } from "./read-most.ts";
 import type { ExamSource, OnLeftOut } from "./source.ts";
@@ -111,10 +121,10 @@ const departmentSource = (name: string, yearsOf: (onLeftOut: OnLeftOut) => Promi
     const newestFirst = (await yearsOf(onLeftOut)).toSorted((a, b) => b.year - a.year);
     if (newestFirst.length === 0) throw new Error(`No courses at ${name}`);
     const files = await readMost(newestFirst, CONCURRENCY, onLeftOut, filesOfYear);
-    return openPapersOf(files.flat(), async (url) => {
-      const opens = await isOpen(url);
+    return papersWithAccess(files.flat(), async (url) => {
+      const access = await accessTo(url);
       await sleep(PAUSE_MS);
-      return opens;
+      return access;
     });
   },
 });

@@ -5,9 +5,10 @@
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
+import { PAPER_LINKS } from "../../src/domain/exam-papers.ts";
 import { mapConcurrent } from "../map-concurrent.ts";
 import { paragraphsOf } from "../plain-text.ts";
-import { fetchText, FINAL_STATUSES, isOpen, StatusError } from "./fetch-text.ts";
+import { accessTo, fetchText, FINAL_STATUSES, StatusError, type Access } from "./fetch-text.ts";
 import {
   courseCodesIn,
   digitOrderOf,
@@ -460,19 +461,38 @@ function withoutVaguerDates(files: readonly LinkedFile[]): LinkedFile[] {
   );
 }
 
+/** Files of the same exam have the same key. Without a day, only their labels tell exams apart. */
+const examKeyOf = ({ code, date, kind, variant, label }: LinkedFile) =>
+  `${code} ${date} ${kind} ${date.length === YEAR_LENGTH ? label : (variant ?? "")}`;
+
 /**
- * The papers in `linked` that `check` can open. A teacher can lock a module that is still listed, and an older course can
- * have the same exam open, so a locked file makes way for the next one.
+ * The papers in `linked` that `check` can reach. A teacher can lock a module that is still listed, and an older course can
+ * have the same exam open, so a file that needs a login makes way for the next one, and stays only when no other has as much.
  */
-export async function openPapersOf(linked: readonly LinkedFile[], check: (url: string) => Promise<boolean>) {
+export async function papersWithAccess(linked: readonly LinkedFile[], check: (url: string) => Promise<Access>) {
   const files = withoutVaguerDates(linked);
-  const open = new Map<string, boolean>();
+  const access = new Map<string, Access>();
+  const accessOf = (url: string | null) => (url === null ? undefined : access.get(url));
   for (;;) {
-    const papers = pairFiles(files.filter(({ url }) => open.get(url) !== false));
+    const existing = files.filter(({ url }) => accessOf(url) !== "gone");
+    const openByExam = Map.groupBy(
+      existing.filter(({ url }) => accessOf(url) !== "login"),
+      examKeyOf,
+    );
+    const usable = existing.filter((file) => {
+      const others = accessOf(file.url) === "login" ? (openByExam.get(examKeyOf(file)) ?? []) : [];
+      return !(["hasPaper", "hasSolution"] as const).every((part) => !file[part] || others.some((other) => other[part]));
+    });
+    const papers = pairFiles(usable);
     const links = new Set(papers.flatMap(({ paper, solution }) => [paper, solution]));
-    const unchecked = [...links].flatMap((url) => (url !== null && !open.has(url) ? [url] : []));
-    if (unchecked.length === 0) return papers;
-    await mapConcurrent(unchecked, CONCURRENCY, async (url) => open.set(url, await check(url)));
+    const unchecked = [...links].flatMap((url) => (url !== null && !access.has(url) ? [url] : []));
+    if (unchecked.length === 0) {
+      return papers.map((paper) => {
+        const needsLogin = PAPER_LINKS.filter((link) => accessOf(paper[link]) === "login");
+        return needsLogin.length > 0 ? { ...paper, needsLogin } : paper;
+      });
+    }
+    await mapConcurrent(unchecked, CONCURRENCY, async (url) => access.set(url, await check(url)));
   }
 }
 
@@ -482,10 +502,10 @@ async function papersOfCourses(courses: readonly Course[], siteUrl: string, onLe
   const files = await readMost(newestFirst, CONCURRENCY, onLeftOut, async (course) =>
     examFilesOf(await linksOfCourse(course, siteUrl), course),
   );
-  return openPapersOf(files.flat(), async (url) => {
-    const opens = await isOpen(url);
+  return papersWithAccess(files.flat(), async (url) => {
+    const access = await accessTo(url);
     await sleep(PAUSE_MS);
-    return opens;
+    return access;
   });
 }
 
