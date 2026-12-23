@@ -127,6 +127,11 @@ describe("readFileName", () => {
     expect(readFileName(["Tentamen_21032019.pdf", "210319"], "Tenta_210319")).toMatchObject({ date: "2019-03-21" });
     expect(readFileName(["tenta-13dec19.pdf"], "tentatesen 2013-12-19")).toMatchObject({ date: "2013-12-19" });
     expect(readFileName(["Lsg140101.pdf"], "14 januari 2014")).toMatchObject({ date: "2014-01-01", otherDate: "2014-01-14" });
+    expect(readFileName(["2011-12-nosol.pdf"], "2012-12-10 went through last year's exam")).toMatchObject({ date: "2011-12" });
+    expect(readFileName(["15-exam-sol.pdf"], "The exam took place 2017-01-09")).toBeNull();
+    expect(readFileName(["14-Reexam.pdf"], "2017-01-09")).toBeNull();
+    expect(readFileName(["17-exam.pdf", "Trial exam (January 2018)"])).toMatchObject({ date: "2018-01" });
+    expect(readFileName(["tenta201708.pdf", "extenta"])).toMatchObject({ date: "2017-08" });
     // "16-01-04" settles what six digits mean, and the same six digits do not.
     expect(readFileName(["tenta_160104_lsg.pdf"], "16-01-04 tenta_160104.pdf")!.otherDate).toBeUndefined();
     expect(readFileName(["tenta_160104_lsg.pdf"], "tenta_160104.pdf")!.otherDate).toBe("2004-01-16");

@@ -101,7 +101,13 @@ const COURSE_CODE = /(?<![a-zåäö])([a-z]{3})[ -]?(\d{3})(?=(?:\d{6}|\d{8})?(?
 const YEARS = /(20\d\d)[-–](20\d\d)(?!\d)/g;
 /** Practice material, and files with only a part of an exam. Courses are about modelling, statistics and project management. */
 const NOT_AN_EXAM =
-  /exemp(?!el på l)|prov(tenta|dugga)|typ(tent|dugg)|(?<![a-z])(prov|test|trial|ex)[-_ ]*(tent|tnt|dugg|exam)|tentamensbeskrivning|(exam|tenta(men)?)[-_ ]*types|pm[-_ ]*tenta|adressavkodning|assemblerprogrammering|begrepp|bevis[-_ ]?sats|sant[-_ ]*falskt|schema|sammanfattning|repetit|^svar(are| till)[-_ ]*uppg|slides|pictures|mock(?![a-z])|exercise|example|övn|ovn|demo(?!gra|kra)|fiktiv|model(?!ing|ling|ler)|tr[äa]ning|practice|formel|formula|blankett|(?<![a-z])cover|kriteri|(exam|tenta(men)?)[-_ ]*info|instruktion|teorilista|summary|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t(?![-_ ]?(led|manag|ekonom|plan|styr|org))|labb?(?![a-z])|workshop|examens|instudering|fig(?![a-z])|figur|topics|sample|samling|presentation|protokoll|resultat|results|(tenta(mens?)?|exam)[-_ ]*statisti|statisti(k|cs)[-_ ]*(för|for|från|of|over)|granskning|genomgång|anteckn|kandidat|expectation|(?<!be)räkning|examinat|student|(?<![a-z])ss?\d\d(?!\d)|fel facit/;
+  /exemp(?!el på l)|prov(tenta|dugga)|typ(tent|dugg)|(?<![a-z])((prov|test)[-_ ]*|ex[-_ ]+)(tent|tnt|dugg|exam)|(?<![a-z])ex(tnt|dugg)|tentamensbeskrivning|(exam|tenta(men)?)[-_ ]*types|pm[-_ ]*tenta|adressavkodning|assemblerprogrammering|begrepp|bevis[-_ ]?sats|sant[-_ ]*falskt|schema|(?<!ans[-_ ])sammanfattning|repetit|^svar(are| till)[-_ ]*uppg|slides|pictures|mock(?![a-z])|exercise|example|övn|ovn|demo(?!gra|kra)|fiktiv|model(?!ing|ling|ler)|tr[äa]ning|practice|formel|formula|blankett|(?<![a-z])cover|kriteri|(exam|tenta(men)?)[-_ ]*info|instruktion|teorilista|summary|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t(?![-_ ]?(led|manag|ekonom|plan|styr|org))|labb?(?![a-z])|workshop|examens|instudering|fig(?![a-z])|figur|topics|sample|samling|presentation|protokoll|resultat|results|(tenta(mens?)?|exam)[-_ ]*statisti|statisti(k|cs)[-_ ]*(för|for|från|of|over)|granskning|genomgång|anteckn|kandidat|expectation|(?<!be)räkning|examinat|student|(?<![a-z])ss?\d\d(?!\d)|fel facit/;
+/** Only in a file's own name, since teachers also call a real exam from an earlier year a trial exam. */
+const TRIAL_EXAM = /(?<![a-z])trial[-_ ]*exam/;
+/** The year that starts a name such as "15-exam-sol.pdf". */
+const YEAR_BEFORE_EXAM = /^(1\d|2\d)[-_ ](?:re-?)?(?:exam|tenta)/;
+/** Says that the date of a line is not that of its exam, as in "Dec 10: went through last year's exam". */
+const LAST_YEARS = /last year|förra året/i;
 /** The solutions or formulas that a file says it lacks or comes with, which are no reason to take it for something else. */
 const ASIDE = /(without|utan|no)[-_ ]*(lös|los|l_s|svar|facit|sol|ans)[a-zåäö]*|(med|with|and|och|inkl)[-_ ]*form(el|ul)[-_ ]?[a-zåäö]*/g;
 const SOLUTION =
@@ -257,6 +263,7 @@ type ReadDate = ReturnType<typeof dateOf>;
  * beside its month.
  */
 function withDateBeside(own: ReadDate, beside: string): ReadDate {
+  if (LAST_YEARS.test(beside)) return own;
   const sure = onlyDateIn(beside.replaceAll(/(?<!\d)\d{6}(?!\d)/g, " "));
   const date = sure ?? onlyDateIn(beside);
   // Six digits beside a file, often of the exam beside its solutions, can mean two days just as its own can.
@@ -317,6 +324,10 @@ export function readFileName(fileNames: readonly string[], beside = ""): ExamFil
   const own = read.date && read.date.length > YEAR_LENGTH ? read : dateOf(withoutWords);
   const { date, otherDate } = withDateBeside(own, beside);
   const isOther = fileNames.some((part) => HIDDEN.test(part)) || names.some((part) => OTHER_EXTENSION.test(part));
+  if (TRIAL_EXAM.test(names[0] ?? "")) return null;
+  // The exam of a study year is in that year or the next, so a later date beside the name is of another exam.
+  const year = YEAR_BEFORE_EXAM.exec(names[0] ?? "")?.[1];
+  if (year && date && Number(date.slice(2, YEAR_LENGTH)) > Number(year) + 1) return null;
   // A span of several years is a collection.
   if (!date || isOther || NOT_AN_EXAM.test(name) || name.search(YEARS) >= 0) return null;
   const hasSolution = name.search(SOLUTION) >= 0;
