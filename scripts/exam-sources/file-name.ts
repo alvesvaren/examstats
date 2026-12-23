@@ -203,8 +203,9 @@ function datesIn(text: string): string[] {
 function inYearOf(month: string | undefined, day: string): string | undefined {
   if (month?.length !== MONTH_LENGTH || day.length !== DAY_LENGTH || day.startsWith(month)) return undefined;
   const moved = knownDate(month.slice(0, YEAR_LENGTH), day.slice(5, 7), day.slice(8));
-  // A leap day has no other year.
-  return moved.length === DAY_LENGTH && moved.startsWith(month) ? moved : undefined;
+  // The month of "2021_January14" can also be read as of 2014, and a leap day has no other year.
+  const isDay = month.slice(2, YEAR_LENGTH) === day.slice(8);
+  return !isDay && moved.length === DAY_LENGTH && moved.startsWith(month) ? moved : undefined;
 }
 
 /** Six digits in a row, which can start with the year or the day. */
@@ -230,7 +231,9 @@ function dateOf(names: readonly string[]): Pick<ExamFile, "otherDate"> & { date?
   const readings = [knownDate(`20${first}`, month, last), knownDate(`20${last}`, month, first)];
   // "ht13" and "vt13" say which study year the exam is of. Its re-exams go on into the next year.
   const term = /(?<![a-z])[hv]t[- _]?(\d\d)(?!\d)/.exec(names.join(" "))?.[1];
-  const ofTerm = readings.filter((reading) => reading && term && [0, 1].includes(Number(reading.slice(2, YEAR_LENGTH)) - Number(term)));
+  const ofTerm = readings.filter(
+    (reading) => reading.length === DAY_LENGTH && term && [0, 1].includes(Number(reading.slice(2, YEAR_LENGTH)) - Number(term)),
+  );
   if (ofTerm.length === 1) return { date: ofTerm[0] };
   const otherReading = readings.find((reading) => reading !== date && days.includes(reading));
   return { date, ...(date && readings.includes(date) && otherReading && { otherDate: otherReading }) };
