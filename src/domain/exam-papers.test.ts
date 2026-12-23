@@ -13,6 +13,12 @@ const paper = (date: string | null, overrides: Partial<ExamPaper> = {}): ExamPap
 const grades = (U: number) => ({ U, "3": 1, "4": 0, "5": 0, G: 0, VG: 0, TG: 0 });
 const part = (type: string, date: string, U: number): Part => ({ type, code: type, sittings: [{ date, grades: grades(U) }] });
 
+/** The dates of a paper of 2027-03-25 in a course with exams on `days`. */
+const datesWithExamsOn = (...days: string[]) => {
+  const parts = days.map((day) => part("Tentamen", day, 7));
+  return papersOf([paper("2027-03-25")], parts).map((p) => p.date);
+};
+
 describe("papersOf", () => {
   it("puts the newest first and those without a date last, whatever they know of the date", () => {
     const papers = [null, "2012", "2019-01-15", "2012-03"].map((date, i) => paper(date, { paper: `https://a.example/${i}.pdf` }));
@@ -41,6 +47,16 @@ describe("papersOf", () => {
     expect(dates(parts)).toEqual(["2019-01-15"]);
     expect(dates([...parts, part("Tentamen", "2019-01-16", 7)])).toEqual(["2019-01"]);
     expect(papersOf([paper("2019-01"), paper("2019-01-15")], parts)).toHaveLength(1);
+  });
+
+  it("keeps the exams of a morning and an afternoon apart", () => {
+    expect(papersOf([paper("2019-01-15", { variant: "FM" }), paper("2019-01-15", { variant: "EM" })], [])).toHaveLength(2);
+  });
+
+  it("reads a day the other way around when only that day had an exam", () => {
+    expect(datesWithExamsOn("2025-03-27")).toEqual(["2025-03-27"]);
+    expect(datesWithExamsOn("2025-03-27", "2027-03-25")).toEqual(["2027-03-25"]);
+    expect(datesWithExamsOn("2024-01-15")).toEqual(["2027-03-25"]);
   });
 
   it("takes the first source when none of them has solutions", () => {

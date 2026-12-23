@@ -1,5 +1,6 @@
 /** Reads the exam archives that teachers and students keep in public GitHub repositories, from each repository's list of files. */
 import { z } from "zod";
+import { fetchText } from "./fetch-text.ts";
 import { courseCodesIn, knownDate, pairFiles, readFileName, type LinkedFile } from "./file-name.ts";
 import type { ExamSource } from "./source.ts";
 
@@ -8,12 +9,10 @@ const treeSchema = z.object({ truncated: z.literal(false), tree: z.array(z.objec
 /** The files of `repository`. Actions share an address, so the token keeps them clear of each other's rate limit. */
 async function listFiles(repository: string): Promise<string[]> {
   const token = process.env.GITHUB_TOKEN;
-  const response = await fetch(`https://api.github.com/repos/${repository}/git/trees/HEAD?recursive=1`, {
+  const text = await fetchText(`https://api.github.com/repos/${repository}/git/trees/HEAD?recursive=1`, {
     headers: token ? { authorization: `Bearer ${token}` } : {},
-    signal: AbortSignal.timeout(60_000),
   });
-  if (!response.ok) throw new Error(`GitHub answered ${response.status} for ${repository}`);
-  return treeSchema.parse(await response.json()).tree.flatMap(({ path, type }) => (type === "blob" ? [path] : []));
+  return treeSchema.parse(JSON.parse(text)).tree.flatMap(({ path, type }) => (type === "blob" ? [path] : []));
 }
 
 const linkTo = (repository: string, path: string) =>
@@ -52,12 +51,20 @@ export const readSkipPath: ReadPath = (path) => {
 const DATA_STRUCTURES = ["DAT038", "TDA417", "DAT495", "DAT525"];
 const DATA_STRUCTURES_PATH = /^(\d{4})-(\d\d)-(\d\d)\/(.*)(exam|solution).*\.pdf$/i;
 
-/** "2024-08-22/exam.pdf". The exams of DIT961 are of another course. */
+/** "2024-08-22/exam.pdf", or "exam-lindholmen.pdf" when the campuses had different exams. The exams of DIT961 are of another course. */
 export const readDataStructuresPath: ReadPath = (path) => {
   const [, year, month, day, folder = "", content = ""] = DATA_STRUCTURES_PATH.exec(path) ?? [];
   if (!year || /dit961/i.test(path)) return [];
   const hasSolution = /solution/i.test(folder + content);
-  return DATA_STRUCTURES.map((code) => ({ code, date: knownDate(year, month, day), kind: "exam", hasPaper: !hasSolution, hasSolution }));
+  const campus = /johanneberg|lindholmen/i.exec(path)?.[0];
+  return DATA_STRUCTURES.map((code) => ({
+    code,
+    date: knownDate(year, month, day),
+    kind: "exam",
+    ...(campus && { variant: `${campus[0]!.toUpperCase()}${campus.slice(1)}` }),
+    hasPaper: !hasSolution,
+    hasSolution,
+  }));
 };
 
 const PYTHON_PATH = /^unsolved\/([^/]+\.pdf)$/;
@@ -134,9 +141,17 @@ export const readPltPath: ReadPath = (path) => {
 
 const VECTOR_FIELDS_PATH = /^doc\/(?:static\/\d{4}\/)?pub\/download\/tentamina\/([^/]+\.pdf)$/;
 
+/** "tent2208variant1_losn.pdf", from the years when the names had no code. */
+const VECTOR_FIELDS_MONTH = /^tent(\d\d)(\d\d)\D/;
+
 /** "doc/pub/download/tentamina/ffm234-201024_losn.pdf". The course was FFM232 before 2017. */
 export const readVectorFieldsPath: ReadPath = (path) => {
   const name = VECTOR_FIELDS_PATH.exec(path)?.[1] ?? "";
+  const [, year, month] = VECTOR_FIELDS_MONTH.exec(name) ?? [];
+  if (year) {
+    const hasSolution = name.includes("losn");
+    return [{ code: "FFM234", date: knownDate(`20${year}`, month), kind: "exam", hasPaper: !hasSolution, hasSolution }];
+  }
   const file = readFileName(name);
   return file ? courseCodesIn(name).map((code) => ({ ...file, code })) : [];
 };

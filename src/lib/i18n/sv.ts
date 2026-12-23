@@ -177,6 +177,7 @@ export const sv: Messages = {
     solution: "Facit",
     examWithSolution: "Tenta med facit",
     quiz: "Dugga",
+    quizWithSolution: "Dugga med facit",
     showAll: (count) => `Visa alla ${f.count(count)}`,
     otherCodes: "Samma kurs under andra koder:",
     countOf: (code, count) => `${code} (${f.count(count)})`,

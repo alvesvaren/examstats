@@ -80,20 +80,25 @@ function PaperList({ papers, parts }: Pick<ExamPapersProps, "papers" | "parts">)
 
 function PaperRow({ paper, parts }: { paper: ExamPaper; parts: readonly Part[] }) {
   const t = useMessages();
-  const day = paper.date ? t.format.partialDate(paper.date) : t.papers.unknownDate;
+  const date = paper.date ? t.format.partialDate(paper.date) : t.papers.unknownDate;
+  const day = paper.variant ? `${date}, ${paper.variant}` : date;
+  const isQuiz = paper.kind === "quiz";
   const grades = gradesOfPaper(paper, parts);
   return (
     <li className={cn(PAPER_GRID, "border-b py-2")}>
-      <span>
-        {day} {paper.kind === "quiz" && <span className="text-muted-foreground">{t.papers.quiz}</span>}
-      </span>
+      <span>{day}</span>
       <span>{grades && t.format.percent(passRateOf(grades))}</span>
       <span className="hidden sm:block">{grades && <GradeBar grades={grades} label={day} />}</span>
       {paper.paper && paper.paper === paper.solution ? (
-        <PaperLink href={paper.paper} label={t.papers.examWithSolution} day={day} className="col-span-2" />
+        <PaperLink
+          href={paper.paper}
+          label={isQuiz ? t.papers.quizWithSolution : t.papers.examWithSolution}
+          day={day}
+          className="col-span-2"
+        />
       ) : (
         <>
-          <span>{paper.paper && <PaperLink href={paper.paper} label={t.papers.exam} day={day} />}</span>
+          <span>{paper.paper && <PaperLink href={paper.paper} label={isQuiz ? t.papers.quiz : t.papers.exam} day={day} />}</span>
           {paper.solution && <PaperLink href={paper.solution} label={t.papers.solution} day={day} />}
         </>
       )}

@@ -13,6 +13,8 @@ export interface ExamFile {
   hasSolution: boolean;
   /** What is left of the name without its words for exams and solutions, which tells exams of the same year apart. */
   label?: string;
+  /** Tells exams of the same day apart, such as "fm" and "em" or "A" and "B". */
+  variant?: string;
 }
 
 /** The part of a date that can be true: "2025-02-30" is only "2025-02", and "2025-13-01" only "2025". */
@@ -22,9 +24,25 @@ export function knownDate(year: string, month = "", day = ""): string {
   return z.iso.date().safeParse(date).success ? date : `${year}-${month}`;
 }
 
-const MONTHS = ["jan", "feb", "mar", "apr", "ma[jy]", "jun", "jul", "aug", "sep", "o[ck]t", "nov", "dec"];
+/** Whole names and abbreviations only, since "marked" and "separate" also start like months. */
+const MONTHS = [
+  "jan(?:uari|uary)?",
+  "feb(?:ruari|ruary)?",
+  "mar(?:s|ch)?",
+  "apr(?:il)?",
+  "ma[jy]",
+  "jun[ie]?",
+  "jul[iy]?",
+  "aug(?:usti|ust)?",
+  "sept?(?:ember)?",
+  "o[ck]t(?:ober)?",
+  "nov(?:ember)?",
+  "dec(?:ember)?",
+];
 /** A month stands alone or right after a word for exam, as in "tentaokt21". */
-const NAMED_MONTH = `(?<![a-zåäö](?<!tenta|exam))(${MONTHS.join("|")})[a-z]*`;
+const NAMED_MONTH = `(?<![a-zåäö](?<!tenta|exam))(${MONTHS.join("|")})(?![a-zåäö])`;
+/** One digit right after a word numbers the exam, as in "tenta1 mars 2023". */
+const DAY_BEFORE_NAME = "(?<!\\d)(\\d\\d|(?<![a-zåäö])\\d)";
 const SWEDISH_MONTH = "(?<![a-zåäö])(januari|februari|mars|maj|juni|juli|augusti|oktober)";
 const ANY_MONTH = new RegExp(NAMED_MONTH, "g");
 const MONTH = "(0[1-9]|1[0-2])";
@@ -44,11 +62,11 @@ const DATES: readonly (readonly [RegExp, (...groups: string[]) => string])[] = [
   [pattern(`${MONTH}[-_]${DAY}[-_]${YEAR}`), (month, day, year) => knownDate(year, month, day)],
   [pattern(`${NAMED_MONTH}[-_ ]?(\\d\\d?),?[-_ ]${YEAR}`), (month, day, year) => knownDate(year, monthNumber(month), twoDigits(day))],
   [
-    new RegExp(`(?<!\\d)(\\d\\d?)[-_ ]?(${MONTHS.join("|")})[a-z]*,?[-_ ]?${YEAR}(?!\\d)`),
+    new RegExp(`${DAY_BEFORE_NAME}[-_ ]?(${MONTHS.join("|")}),?[-_ ]?${YEAR}(?!\\d)`),
     (day, month, year) => knownDate(year, monthNumber(month), twoDigits(day)),
   ],
   [
-    new RegExp(`(?<!\\d)${YEAR}[-_ ]?(${MONTHS.join("|")})[a-z]*[-_ ]?(\\d\\d?)?(?!\\d)`),
+    new RegExp(`(?<!\\d)${YEAR}[-_ ]?(${MONTHS.join("|")})(?![a-zåäö])[-_ ]?(\\d\\d?)?(?!\\d)`),
     (year, month, day = "") => knownDate(year, monthNumber(month), twoDigits(day)),
   ],
   [pattern(`${YEAR}[-_ ]${MONTH}`), (year, month) => knownDate(year, month)],
@@ -69,9 +87,9 @@ const COPY = /\s*(\(\d+\)|- kopia)$|^(copy|kopia) (of|av) /g;
 /** macOS adds a file like "._Exam.pdf" beside each real one. */
 const HIDDEN = /^\._/;
 const COURSE_CODE = /(?<![a-zåäö])[a-z]{3}[ -]?\d{3}(?!\d)/g;
-/** Practice material, and files with only a part of an exam. */
+/** Practice material, and files with only a part of an exam. Courses are about modelling, statistics and project management. */
 const NOT_AN_EXAM =
-  /exemp(?!el på l)|exercise|example|övn|ovn|demo|fiktiv|model|träning|practice|formel|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t|labb?(?![a-z])|workshop|examens|instudering|fig(?![a-z])|figur|topics|sample|samling|presentation|protokoll|typtent|resultat|results|statisti|granskning|genomgång|minnesanteck|kandidat|expectation|räkning|examinat|fel facit/;
+  /exemp(?!el på l)|exercise|example|övn|ovn|demo(?!gra|kra)|fiktiv|model(?!ing|ling|ler)|träning|practice|formel|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t(?![-_ ]?(led|manag|ekonom|plan|styr|org))|labb?(?![a-z])|workshop|examens|instudering|fig(?![a-z])|figur|topics|sample|samling|presentation|protokoll|typtent|resultat|results|(?<!mat\w*[-_ ])statisti|granskning|genomgång|minnesanteck|kandidat|expectation|räkning|examinat|fel facit/;
 /** The solutions or formulas that a file says it lacks or comes with, which are no reason to take it for something else. */
 const ASIDE = /(without|utan|no)[-_ ]*(lös|los|l_s|svar|facit|sol|ans)[a-zåäö]*|(med|with|and|och|inkl)[-_ ]*formel[-_ ]?[a-zåäö]*/g;
 const SOLUTION =
@@ -79,9 +97,17 @@ const SOLUTION =
 const EXAM = /tenta|(?<![a-z])tnta?|(?<![a-z])tes(?![a-z])|these|exam|problem|uppgifter|frågor|(?<![a-z])test(?![a-z])|dugga|quiz/;
 const EXAM_WORDS = new RegExp(`(${EXAM.source})(men)?`, "g");
 const QUIZ = /dugga|quiz/;
+/** "Lösningar och svar", which are both solutions. */
+const SOLUTIONS_AND_ANSWERS =
+  /((?:lös|solution|svar|answer|facit)[a-zåäö]*)[-_ ]*(?:och|and|&|\+)[-_ ]*(?=lös|solution|svar|answer|facit)/g;
 /** Says that the solutions come along with the exam: "tes+lös", "med svar", "w solutions". */
 const TOGETHER =
-  /[+&]|(?<![a-z])(med|with|w|inkl|and|och)[-_ ]*(short |kortfattade |exempel på )?(lös|los|l_s|svar|facit|sol|ans)|tes[_ ]facit/;
+  /[+&]|(?<![a-z])(med|with|w|inkl|inklusive|incl|including|and|och)[-_. ]*((short|full|kortfattade|fullständiga|exempel på)[-_ ])?(lös|los|l_s|svar|facit|sol|ans)|tes[_ ]facit/;
+/** Half a day, or a letter or number that follows a word for exam. */
+const HALF_DAY = /(?<![a-zåäö])(fm|em)(?![a-zåäö])/;
+const NUMBERED = new RegExp(
+  `(?:tenta(?:men)?|exam|tes|dugga|quiz|del|part|version|variant)[-_ ]*([a-d]|[1-9](?![-_./ ]*(?:${MONTHS.join("|")}|\\d{1,2}[-_./ ])))(?![a-zåäö\\d])`,
+);
 /** A folder of notes or exercises, where a file named by its date is no exam. */
 const NOTES = /anteckning|föreläsning|övning|sammanfattning|lecture|exercise|labb/i;
 
@@ -135,7 +161,8 @@ export function readFileName(fileName: string): ExamFile | null {
     .replace(EXTENSION, "")
     .replaceAll(COPY, "")
     .replaceAll(COURSE_CODE, " ")
-    .replaceAll(ASIDE, " ");
+    .replaceAll(ASIDE, " ")
+    .replaceAll(SOLUTIONS_AND_ANSWERS, "$1 ");
   // "june_solns_2022" has a word inside its date.
   const joined = name.replaceAll(SOLUTION, "").replaceAll(/[-_ ]+/g, " ");
   const found = dateOf(name);
@@ -149,7 +176,15 @@ export function readFileName(fileName: string): ExamFile | null {
     .replaceAll(SOLUTION, "")
     .replaceAll(EXAM_WORDS, "")
     .replaceAll(/[^a-zåäö\d]/g, "");
-  return { date, label, kind: QUIZ.test(name) ? "quiz" : "exam", hasPaper: !hasSolution || TOGETHER.test(name), hasSolution };
+  const variant = (HALF_DAY.exec(name) ?? NUMBERED.exec(name))?.[1]?.toUpperCase();
+  return {
+    date,
+    label,
+    ...(variant && { variant }),
+    kind: QUIZ.test(name) ? "quiz" : "exam",
+    hasPaper: !hasSolution || TOGETHER.test(name),
+    hasSolution,
+  };
 }
 
 /** Every course code in `text`, such as "BOM325" and "BOM370" in "BOM325_BOM370 Hydrogeologi". */
@@ -169,13 +204,24 @@ export interface LinkedFile extends ExamFile {
  * other file has, and solutions without their exam are kept, since they often repeat the problems.
  */
 export const pairFiles = (files: readonly LinkedFile[]): Omit<SourcedPaper, "source">[] =>
-  [
-    ...Map.groupBy(files, ({ code, date, kind, label }) => `${code} ${date} ${kind} ${date.length === YEAR_LENGTH ? label : ""}`).values(),
-  ].map((same) => {
-    const { code, date, kind } = same[0]!;
-    const urlOf = (hasPaper: boolean, hasSolution: boolean) =>
-      same.find((file) => file.hasPaper === hasPaper && file.hasSolution === hasSolution)?.url;
-    const both = urlOf(true, true);
-    const solution = urlOf(false, true);
-    return { code, date, kind, paper: urlOf(true, false) ?? both ?? null, solution: solution ?? both ?? null };
+  [...Map.groupBy(files, ({ code, date, kind }) => `${code} ${date} ${kind}`).values()].flatMap((sameDate) => {
+    const isYear = sameDate[0]!.date.length === YEAR_LENGTH;
+    // Archives number exams in different ways, so the variant only counts when there are several to tell apart.
+    const hasVariants = new Set(sameDate.flatMap(({ variant }) => variant ?? [])).size > 1;
+    const exams = [...Map.groupBy(sameDate, ({ label, variant }) => (isYear ? label : hasVariants && variant)).values()];
+    return exams.map((same) => {
+      const { code, date, kind, variant } = same[0]!;
+      const urlOf = (hasPaper: boolean, hasSolution: boolean) =>
+        same.find((file) => file.hasPaper === hasPaper && file.hasSolution === hasSolution)?.url;
+      const both = urlOf(true, true);
+      const solution = urlOf(false, true);
+      return {
+        code,
+        date,
+        kind,
+        ...(hasVariants && variant && { variant }),
+        paper: urlOf(true, false) ?? both ?? null,
+        solution: solution ?? both ?? null,
+      };
+    });
   });

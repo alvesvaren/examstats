@@ -189,6 +189,7 @@ export const en = {
     solution: "Solutions",
     examWithSolution: "Exam with solutions",
     quiz: "Quiz",
+    quizWithSolution: "Quiz with solutions",
     showAll: (count: number) => `Show all ${f.count(count)}`,
     otherCodes: "The same course under other codes:",
     countOf: (code: string, count: number) => `${code} (${f.count(count)})`,

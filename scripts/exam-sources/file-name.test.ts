@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { courseCodesIn, examFilesIn, knownDate, pairFiles, readFileName, type LinkedFile } from "./file-name.ts";
 
 const paper = { hasPaper: true, hasSolution: false };
@@ -7,6 +7,12 @@ const both = { hasPaper: true, hasSolution: true };
 
 const file = (url: string, content: typeof paper): LinkedFile => ({ code: "ABC123", date: "2023-03-15", kind: "exam", url, ...content });
 const pair = (...files: LinkedFile[]) => pairFiles(files).map((p) => [p.paper, p.solution]);
+
+const read = (name: string): LinkedFile => ({ ...readFileName(name)!, code: "ABC123", url: name });
+
+// "291024" can only be 2024-10-29 until 2029.
+beforeAll(() => vi.useFakeTimers({ now: new Date("2026-12-01") }));
+afterAll(() => vi.useRealTimers());
 
 describe("readFileName", () => {
   // Names from the archives of K-sektionen and V-sektionen.
@@ -31,6 +37,16 @@ describe("readFileName", () => {
     ["2026-april_TMV137_Tentamen.pdf", "2026-04", paper],
     ["mve535 tentamen 2022 Aug 23 em.pdf", "2022-08-23", paper],
     ["MVE155MSG200March2026WithSolutions.pdf", "2026-03", both],
+    ["Tentamen Matematisk statistik 2022-08-20.pdf", "2022-08-20", paper],
+    ["Projektledning tenta 2022-03-15.pdf", "2022-03-15", paper],
+    ["Matematisk modellering tentamen 20230315.pdf", "2023-03-15", paper],
+    ["Demografi tenta 230315.pdf", "2023-03-15", paper],
+    ["tenta1 mars 2023.pdf", "2023-03", paper],
+    ["Tenta 1 mars 2023.pdf", "2023-03-01", paper],
+    ["Exam_marked_2022.pdf", "2022", paper],
+    ["Lösningar och svar 230315.pdf", "2023-03-15", solution],
+    ["Exam-2023-01-12-with-full-solutions.pdf", "2023-01-12", both],
+    ["Tenta 2023-01-12 inkl. lösningar.pdf", "2023-01-12", both],
     ["TMA970tentaokt23.pdf", "2023-10", paper],
     ["MVE595 - 25 augusti, 2023.pdf", "2023-08-25", paper],
     ["june_solns_2022.pdf", "2022-06", solution],
@@ -77,6 +93,9 @@ describe("readFileName", () => {
     "ten_ovn_losn_2022.pdf",
     "2023-08-22 mve535 tentamen 3 em - resultat.pdf",
     "tenta221016_figurL1.pdf",
+    "Tentastatistik 2022-08-20.pdf",
+    "Projektrapport 2022-03-15 exam.pdf",
+    "Modelltenta 2022-03-15.pdf",
     "BOM205-formelsamling.pdf",
     "Teorifrågor SAT.apkg",
   ])("does not take %s for an exam", (name) => {
@@ -133,10 +152,34 @@ describe("pairFiles", () => {
     ]);
   });
 
+  it("tells exams of the same day or month apart by their time, letter or number", () => {
+    const [morning, afternoon, solved] = [
+      "2024-03-14 mve535 tentamen 1 fm.pdf",
+      "2024-03-14 mve535 tentamen 2 em.pdf",
+      "2024-03-14 mve535 em lösning.pdf",
+    ];
+    expect(pairFiles([morning, afternoon, solved].map(read))).toMatchObject([
+      { variant: "FM", paper: morning, solution: null },
+      { variant: "EM", paper: afternoon, solution: solved },
+    ]);
+    const letters = ["Tenta A mars 2023.pdf", "Tenta B mars 2023.pdf", "Tenta B mars 2023 lösning.pdf"];
+    expect(pair(...letters.map(read))).toEqual([
+      [letters[0], null],
+      [letters[1], letters[2]],
+    ]);
+  });
+
+  it("pairs a numbered exam with solutions that leave the number out", () => {
+    const names = ["Tentamen 1 2023-03-14.pdf", "Lösning 2023-03-14.pdf"];
+    expect(pair(...names.map(read))).toEqual([names]);
+    const days = ["Tenta 2 juni 2023.pdf", "Lösning 2 juni 2023.pdf"];
+    expect(pair(...days.map(read))).toEqual([days]);
+  });
+
   it("tells exams of the same year apart by the rest of their names", () => {
     const names = ["tenta1-VT21.pdf", "tenta1-VT21-sol.pdf", "sol-tenta2-VT21.pdf"];
-    const read = names.map((name) => ({ ...readFileName(name.replace("VT21", "2021"))!, code: "TMA373", url: name }));
-    expect(pair(...read)).toEqual([
+    const files = names.map((name) => ({ ...readFileName(name.replace("VT21", "2021"))!, code: "TMA373", url: name }));
+    expect(pair(...files)).toEqual([
       ["tenta1-VT21.pdf", "tenta1-VT21-sol.pdf"],
       [null, "sol-tenta2-VT21.pdf"],
     ]);

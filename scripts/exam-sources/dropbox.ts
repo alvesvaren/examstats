@@ -3,9 +3,9 @@
  * robots.txt keeps scripts off the page of a shared folder, so this asks the Dropbox API, as an app and not as a user.
  */
 import { z } from "zod";
-import { mapConcurrent } from "../map-concurrent.ts";
 import { fetchText } from "./fetch-text.ts";
 import { examFilesIn, pairFiles, readFileName, type LinkedFile } from "./file-name.ts";
+import { readMost } from "./read-most.ts";
 import type { ExamSource } from "./source.ts";
 
 const API_URL = "https://api.dropboxapi.com/2";
@@ -41,7 +41,7 @@ async function readFolder(path: readonly string[]): Promise<LinkedFile[]> {
   const entries = await entriesOf(pathTo());
   const exams = entries.filter((entry) => entry[".tag"] === "file" && readFileName(entry.name));
   // A listing has no addresses, so each exam takes a request of its own.
-  const files = await mapConcurrent(exams, CONCURRENCY, async ({ name }) => ({
+  const files = await readMost(exams, CONCURRENCY, async ({ name }) => ({
     name,
     ...linkSchema.parse(await ask("sharing/get_shared_link_metadata", { url: FOLDER_URL, path: pathTo(name) })),
   }));

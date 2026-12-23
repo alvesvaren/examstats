@@ -3,8 +3,9 @@
  * each course page is a table of dates with a link to the paper and one to the solutions.
  */
 import type { SourcedPaper } from "../../src/domain/exam-papers.ts";
-import { mapConcurrent } from "../map-concurrent.ts";
 import { fetchText } from "./fetch-text.ts";
+import { knownDate } from "./file-name.ts";
+import { readMost } from "./read-most.ts";
 import type { ExamSource } from "./source.ts";
 
 /** The site has moved between domains before, so this is the only place that names it. */
@@ -19,13 +20,10 @@ const MISSING = "[Saknas]";
 const ROW = /<tr>([\s\S]*?)<\/tr>/g;
 const CELL = /<td[^>]*>([\s\S]*?)<\/td>/g;
 const LINK = /<a href="([^"]+)"/;
-const DATE = /^[\d?]{4}-[\d?]{2}-[\d?]{2}$/;
+const DATE = /^([\d?]{4})-([\d?]{2})-([\d?]{2})$/;
 
 export const courseCodesOf = (sitemap: string) =>
   [...sitemap.matchAll(/<loc>[^<]*\/kurs\/([^<]+)<\/loc>/g)].map(([, code]) => decodeURIComponent(code!));
-
-/** The part of a date before its first question mark: "2012-03-??" gives "2012-03", and "????-10-22" gives null. */
-const knownDate = (date: string) => /^\d{4}(-\d{2}(-\d{2})?)?/.exec(date)?.[0] ?? null;
 
 const resolve = (href: string) => new URL(href, BASE_URL).href;
 
@@ -37,10 +35,18 @@ export function papersOfPage(html: string, code: string): Omit<SourcedPaper, "so
     const kind = KINDS[type];
     const paper = LINK.exec(paperCell)?.[1];
     const solution = LINK.exec(solutionCell)?.[1] ?? { [INCLUDED]: paper, [MISSING]: null }[solutionCell];
-    if (!DATE.test(date) || !kind || !paper || solution === undefined) {
+    const [, year, month, day] = DATE.exec(date) ?? [];
+    if (!year || !kind || !paper || solution === undefined) {
       throw new Error(`${code}: cannot read the row ${JSON.stringify([date, type, paperCell, solutionCell])}`);
     }
-    return { code, date: knownDate(date), kind, paper: resolve(paper), solution: solution && resolve(solution) };
+    // "2012-03-??" is known to the month, and "????-10-22" not at all.
+    return {
+      code,
+      date: year.includes("?") ? null : knownDate(year, month, day),
+      kind,
+      paper: resolve(paper),
+      solution: solution && resolve(solution),
+    };
   });
 }
 
@@ -48,7 +54,7 @@ export const chalmerstenta: ExamSource = {
   name: "chalmerstenta",
   async fetchPapers() {
     const codes = courseCodesOf(await fetchText(`${BASE_URL}/sitemap.xml`));
-    const pages = await mapConcurrent(codes, CONCURRENCY, async (code) =>
+    const pages = await readMost(codes, CONCURRENCY, async (code) =>
       papersOfPage(await fetchText(`${BASE_URL}/kurs/${encodeURIComponent(code)}`), code),
     );
     return pages.flat();

@@ -12,6 +12,8 @@ export const examPaperSchema = z.object({
   date: paperDate.nullable(),
   /** A quiz is a "dugga", a smaller test during the course. */
   kind: z.enum(["exam", "quiz"]),
+  /** Tells exams of the same day apart, such as "FM" and "EM" for a morning and an afternoon. */
+  variant: z.string().optional(),
   /** Null when the source has only the solutions. They often repeat the problems. */
   paper: webUrl.nullable(),
   /** The same address as `paper` when the solutions are in the same file, and null when the source has none. */
@@ -36,16 +38,29 @@ const FULL_DATE_LENGTH = 10;
 /** The length of a date without its day, such as "2026-01". */
 const MONTH_LENGTH = 7;
 
-/** Papers of the same day and kind are the same exam. A month or a year can have several exams, so there only the address tells. */
-const examKey = (paper: ExamPaper) => (paper.date?.length === FULL_DATE_LENGTH ? `${paper.date} ${paper.kind}` : linkOf(paper));
+/** Papers of the same day, kind and variant are the same exam. A month or a year can have several exams, so there only the address tells. */
+const examKey = (paper: ExamPaper) =>
+  paper.date?.length === FULL_DATE_LENGTH ? `${paper.date} ${paper.kind} ${paper.variant ?? ""}` : linkOf(paper);
 
 const has = ({ paper, solution }: ExamPaper) => Number(paper !== null) + Number(solution !== null);
 
 const examSittings = (parts: readonly Part[]) => parts.filter(isExam).flatMap((part) => part.sittings);
 
-/** The date of a paper, with the day of the results' only exam that month when the source knows no more than the month. */
-function dateWithDay({ date, kind }: ExamPaper, parts: readonly Part[]) {
-  if (kind !== "exam" || date?.length !== MONTH_LENGTH) return date;
+/** "270325" can be both 2027-03-25 and 2025-03-27. */
+const readBackwards = (date: string) => date.replace(/^20(\d\d)-(\d\d)-(\d\d)$/, "20$3-$2-$1");
+
+/**
+ * The date of a paper, corrected by the results. A month becomes the day of its only exam. A day without an exam becomes
+ * the one that the same six digits give backwards, when that day had an exam.
+ */
+function dateByResults({ date, kind }: ExamPaper, parts: readonly Part[]) {
+  if (kind !== "exam" || !date) return date;
+  if (date.length === FULL_DATE_LENGTH) {
+    const days = new Set(examSittings(parts).map((sitting) => sitting.date));
+    const backwards = readBackwards(date);
+    return !days.has(date) && days.has(backwards) ? backwards : date;
+  }
+  if (date.length !== MONTH_LENGTH) return date;
   const [day, ...others] = new Set(examSittings(parts).flatMap((sitting) => (sitting.date.startsWith(date) ? [sitting.date] : [])));
   return day && others.length === 0 ? day : date;
 }
@@ -57,7 +72,7 @@ function dateWithDay({ date, kind }: ExamPaper, parts: readonly Part[]) {
 export const papersOf = (papers: readonly ExamPaper[], parts: readonly Part[]): ExamPaper[] =>
   [
     ...Map.groupBy(
-      papers.map((paper) => ({ ...paper, date: dateWithDay(paper, parts) })),
+      papers.map((paper) => ({ ...paper, date: dateByResults(paper, parts) })),
       examKey,
     ).values(),
   ]

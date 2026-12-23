@@ -3,9 +3,11 @@
  * course index links to a page per course, and each page lists files in folders such as "Tentor" and "Duggor". A file is
  * named by its date and what it holds: "mek2_2010-05-25_TL.pdf" is an exam (T) with solutions (L).
  */
+import { setTimeout as sleep } from "node:timers/promises";
 import type { SourcedPaper } from "../../src/domain/exam-papers.ts";
-import { fetchSlowly, fetchText } from "./fetch-text.ts";
+import { fetchText } from "./fetch-text.ts";
 import { knownDate } from "./file-name.ts";
+import { readMost } from "./read-most.ts";
 import type { ExamSource } from "./source.ts";
 
 const BASE_URL = "https://ftek.se";
@@ -73,7 +75,10 @@ export const ftek: ExamSource = {
   name: "ftek",
   async fetchPapers() {
     const pages = coursePagesOf(await fetchText(`${BASE_URL}/kurser/`));
-    const urls = pages.map((page) => `${BASE_URL}/kurs/${page}/`);
-    return (await fetchSlowly(urls, PAUSE_MS)).flatMap(papersOfPage);
+    const papers = await readMost(pages, 1, async (page) => {
+      await sleep(PAUSE_MS);
+      return papersOfPage(await fetchText(`${BASE_URL}/kurs/${page}/`));
+    });
+    return papers.flat();
   },
 };

@@ -18,6 +18,7 @@ import {
   YEAR_LENGTH,
   type LinkedFile,
 } from "./file-name.ts";
+import { readMost } from "./read-most.ts";
 import type { ExamSource } from "./source.ts";
 
 const CHALMERS_URL = "https://canvas.chalmers.se";
@@ -160,7 +161,7 @@ export const examFilesOf = (links: readonly FileLink[], course: Pick<Course, "co
     return codes.map((code) => ({ ...file, code, url }));
   });
 
-/** The text at `path`, or null when Canvas keeps it from visitors or no longer has it. */
+/** The text at `url`, or null when Canvas keeps it from visitors or no longer has it. */
 async function openText(url: string): Promise<string | null> {
   try {
     return await fetchText(url);
@@ -229,7 +230,7 @@ export async function openPapersOf(files: readonly LinkedFile[], check: (url: st
 async function papersOfCourses(courses: readonly Course[], siteUrl: string) {
   // Teachers copy their files to each new course, and the newest copy stays the longest.
   const newestFirst = courses.toSorted((a, b) => b.id - a.id);
-  const files = await mapConcurrent(newestFirst, CONCURRENCY, async (course) => examFilesOf(await linksOfCourse(course, siteUrl), course));
+  const files = await readMost(newestFirst, CONCURRENCY, async (course) => examFilesOf(await linksOfCourse(course, siteUrl), course));
   return openPapersOf(files.flat(), async (url) => {
     const opens = await isOpen(url);
     await sleep(PAUSE_MS);

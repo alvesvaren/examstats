@@ -124,7 +124,7 @@ export function CoursePage() {
         {part && <GradeBreakdown part={part} />}
         <OtherParts parts={detail.parts} selected={selected} />
       </div>
-      <ExamPapers papers={detail.papers} parts={detail.parts} otherInstances={otherInstances} />
+      <ExamPapers key={code} papers={detail.papers} parts={detail.parts} otherInstances={otherInstances} />
       <CourseSurvey rounds={detail.evaluations} selected={survey} onSelect={setSurvey} fetchedAt={snapshot.evaluationsFetchedAt} />
       <OtherInstances courses={otherInstances} programmes={snapshot.programmes} />
     </div>

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SourcedPaper } from "../src/domain/exam-papers.ts";
 import { courseCodesOf, papersOfPage } from "./exam-sources/chalmerstenta.ts";
 import * as ftek from "./exam-sources/ftek.ts";
@@ -15,7 +15,8 @@ import {
   readSkipPath,
   readVectorFieldsPath,
 } from "./exam-sources/github.ts";
-import { examFilesOf, itemsOfPage } from "./exam-sources/google-drive.ts";
+import { readMost } from "./exam-sources/read-most.ts";
+import { examFilesOf } from "./exam-sources/google-drive.ts";
 import type { ExamSource } from "./exam-sources/source.ts";
 import { refreshPapers } from "./exams.ts";
 
@@ -65,7 +66,11 @@ describe("chalmerstenta.se", () => {
 
   it("keeps what is known of a date with question marks", () => {
     expect(papers.find((p) => p.paper === file("201904xx-tenta"))).toMatchObject({ date: "2019-04" });
-    expect(["2005-??-?2", "????-10-22"].map((date) => papersOfPage(pageWithDate(date), "A")[0]!.date)).toEqual(["2005", null]);
+    expect(["2005-??-?2", "????-10-22", "2023-02-30"].map((date) => papersOfPage(pageWithDate(date), "A")[0]!.date)).toEqual([
+      "2005",
+      null,
+      "2023-02",
+    ]);
   });
 
   it("throws on a page or a row that no longer reads as expected", () => {
@@ -135,18 +140,6 @@ describe("ftek.se", () => {
 describe("Google Drive folders", () => {
   const PDF = "application/pdf";
 
-  it("reads the items from the script of a folder's page", () => {
-    const listing = String.raw`\x5b\x5b\x5b\x221abc\x22,\x5b\x22parent\x22\x5d,\x22230315_L\u00f6sning \\\x22B\\\x22.pdf\x22,\x22application\/pdf\x22,0\x5d\x5d,null\x5d`;
-    expect(itemsOfPage(`<script>window['_DRIVE_ivd'] = '${listing}';</script>`)).toEqual([
-      { id: "1abc", name: '230315_Lösning "B".pdf', type: PDF },
-    ]);
-  });
-
-  it("reads an empty folder, and throws on a page without a list, such as one that asks for a login", () => {
-    expect(itemsOfPage(String.raw`window['_DRIVE_ivd'] = '\x5bnull,null\x5d'`)).toEqual([]);
-    expect(() => itemsOfPage("<title>Sign in</title>")).toThrow("no list of files");
-  });
-
   it("takes the course from the nearest folder that names one, and adds the ones in the file's name", () => {
     const items = [
       { id: "1", name: "BOM356_ACE235_Tes_med_lösningsförslag_231026.pdf", type: PDF },
@@ -183,6 +176,8 @@ describe("GitHub archives", () => {
       { code: "DAT038", date: "2026-10-28", kind: "exam", hasPaper: true, hasSolution: false },
       { code: "DAT038", date: "2022-06-04", kind: "exam", hasPaper: false, hasSolution: true },
     ]);
+    const campuses = ["2022-03-15/exam-johanneberg.pdf", "2022-03-15/exam-lindholmen.pdf"].flatMap((path) => readDataStructuresPath(path));
+    expect(new Set(campuses.map(({ variant }) => variant))).toEqual(new Set(["Johanneberg", "Lindholmen"]));
     const others = ["2022-01-13/DIT961/exam.pdf", "2023-01-12/cover-page.pdf", "old exams/DAT036/2001-12/exam.pdf"];
     expect(others.flatMap(readDataStructuresPath)).toEqual([]);
   });
@@ -244,6 +239,7 @@ describe("archives of one course", () => {
     expect(readAll(readVectorFieldsPath, "doc/static/2019/pub/download/tentamina/ffm232-150817_losn.pdf")).toEqual([
       ["FFM232", "2015-08-17", true],
     ]);
+    expect(readAll(readVectorFieldsPath, "doc/pub/download/tentamina/tent2208variant1_losn.pdf")).toEqual([["FFM234", "2022-08", true]]);
   });
 });
 
@@ -258,7 +254,26 @@ describe("courses.g3dflow.com", () => {
   });
 });
 
+const failOn = (failing: readonly number[]) => async (page: number) => {
+  if (failing.includes(page)) throw new Error(`page ${page}`);
+  return page;
+};
+
+describe("readMost", () => {
+  it("leaves out a page that fails, and throws when many do", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await readMost([1, 2, 3], 2, failOn([2]))).toEqual([1, 3]);
+    await expect(readMost([1, 2, 3], 2, failOn([2, 3]))).rejects.toThrow("page 3");
+  });
+});
+
 describe("refreshPapers", () => {
+  it("does not read a source without the keys it needs, and keeps its papers", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const locked = { ...source("a", async () => [paper("a", "NEW")]), needs: ["A_KEY_THAT_IS_NOT_SET"] };
+    expect(await refreshPapers([locked], [paper("a", "OLD")])).toEqual({ papers: [paper("a", "OLD")], failures: [] });
+  });
+
   it("replaces the papers of the sources it reads, by course code and date", async () => {
     const sources = [
       source("a", async () => [paper("a", "B1"), paper("a", "A1")]),
