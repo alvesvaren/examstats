@@ -20,8 +20,13 @@ const MISFILED: Readonly<Record<string, string>> = {
 /** The course on the exam itself, by the course and the day that the archives have. */
 const COURSES_ON_COVERS: Readonly<Record<string, string>> = { "IMS145 2020-10-30": "SEE095" };
 
-/** The ends of the addresses of exams in the folder of another course. Their own course has them too. */
+/**
+ * Exams that a site lists under a course or a day that they are not of, by the end of their address, after the course
+ * when another course has the same link rightly. The right course and day have them too.
+ */
 const IN_WRONG_FOLDER = [
+  "/courses/19854/files/2257804",
+  "MVE610 https://canvas.chalmers.se/courses/33150/files/3812391",
   "/d/1FL-CWDZLoKXdasnPG9vhRCKKMfJfIjUm/view",
   "/d/1HuGUKXTlq3gqyzf2d2Ftk32lPnfz4Hm6/view",
   "/d/13-QP6VIvYGaXhDbO7HSFhztkikaTfqbq/view",
@@ -48,7 +53,7 @@ export const underTheirCourse = (papers: readonly Paper[]): Paper[] =>
     .filter(({ code, date }) => MISFILED[code] !== date)
     .map((paper) => ({ ...paper, code: COURSES_ON_COVERS[`${paper.code} ${paper.date}`] ?? paper.code }));
 
-export const isInItsFolder = (paper: Paper) => !IN_WRONG_FOLDER.some((end) => addressOf(paper).endsWith(end));
+export const isInItsFolder = (paper: Paper) => !IN_WRONG_FOLDER.some((end) => `${paper.code} ${addressOf(paper)}`.endsWith(end));
 
 /** `paper` on the day that its first page says. */
 export function onDayOfCover(paper: SourcedPaper): SourcedPaper {
