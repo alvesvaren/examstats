@@ -50,11 +50,14 @@ const examSittings = (parts: readonly Part[]) => parts.filter(isExam).flatMap((p
  */
 function withDays(papers: readonly ExamPaper[], parts: readonly Part[]): ExamPaper[] {
   const sittings = new Set(examSittings(parts).map((sitting) => sitting.date));
+  const certain = papers.flatMap(({ date, otherDate }) => (date && !otherDate ? [date] : []));
   const firstSitting = [...sittings].toSorted()[0] ?? "";
+  const firstCertain = certain.toSorted()[0] ?? firstSitting;
   const read = papers.map(({ otherDate, ...paper }) => {
-    const isKnown = sittings.has(paper.date ?? "") || papers.some((other) => other.date === paper.date && !other.otherDate);
-    // The results do not go back to every exam, so they say nothing of a day before the first.
-    const isMoved = paper.kind === "exam" && otherDate && !isKnown && (paper.date ?? "") > firstSitting && sittings.has(otherDate);
+    const isKnown = sittings.has(paper.date ?? "") || certain.includes(paper.date ?? "");
+    // The results do not go back to every exam, so they say nothing of a day before the first when the papers go back that far.
+    const isOlder = (paper.date ?? "") < firstSitting && (paper.date ?? "") >= firstCertain;
+    const isMoved = paper.kind === "exam" && otherDate && !isKnown && !isOlder && sittings.has(otherDate);
     return isMoved ? { ...paper, date: otherDate } : paper;
   });
   const days = new Set([

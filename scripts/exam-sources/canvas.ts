@@ -10,7 +10,7 @@ import { paragraphsOf } from "../plain-text.ts";
 import { fetchText, FINAL_STATUSES, isOpen, StatusError } from "./fetch-text.ts";
 import {
   courseCodesIn,
-  onlyDateIn,
+  digitOrderOf,
   mentionsExams,
   isDocument,
   pairFiles,
@@ -35,6 +35,7 @@ const courseSchema = z.object({
   id: z.number(),
   name: z.string().nullish(),
   course_code: z.string().nullish(),
+  created_at: z.iso.datetime().nullish(),
   syllabus_body: z.string().nullish(),
 });
 type Course = z.infer<typeof courseSchema>;
@@ -48,7 +49,7 @@ export interface FileLink {
   names: readonly string[];
   /** The words around the link, which say whether a file named only by a date is an exam. */
   context: string;
-  /** What stands before the link on its own line or table row, which can hold the date of an exam. */
+  /** What stands before the link on its own line or table row, or the name of its module, which can hold the date of an exam. */
   line: string;
 }
 
@@ -135,7 +136,7 @@ export function itemsOfModules(html: string, courseUrl: string): ModuleItems {
     const title = attribute(tag, "title");
     const context = modules.findLast(({ start }) => start < match.index)?.name ?? "";
     const file = /\bAttachment_(\d+)/.exec(item)?.[1];
-    if (file) items.files.push({ url: `${courseUrl}/files/${file}`, names: [title], context, line: "" });
+    if (file) items.files.push({ url: `${courseUrl}/files/${file}`, names: [title], context, line: context });
     const page = /\bWikiPage_(\d+)/.exec(item)?.[1];
     if (page && canHaveExams(`${title} ${context}`)) items.pages.push(`page_id:${page}`);
   }
@@ -149,9 +150,15 @@ export function itemsOfModules(html: string, courseUrl: string): ModuleItems {
 const SAYS_NOTHING =
   /^(länk|link|pdf|pdf-file?|file?|bilaga|här|here|förhandsgranska dokumentet|preview the document|(skanna|scan)[ _-].*)?[.:]?$/i;
 
-/** The exam files among `links`, for every course code that the course goes by or that a file's name mentions. */
-export const examFilesOf = (links: readonly FileLink[], course: Pick<Course, "course_code" | "name">): LinkedFile[] =>
-  links.flatMap(({ url, names: given, context, line }) => {
+/** The last month that can have an exam of a course created on `date`. Its last re-exam is in the autumn of the year after. */
+const lastMonthOf = (date: string) => `${Number(date.slice(0, YEAR_LENGTH)) + 1}-10`;
+
+/**
+ * The exam files among `links`, for every course code that the course goes by or that a file's name mentions. When most
+ * files of a folder are named with the day first, a name that can mean two days most likely has the day first too.
+ */
+export function examFilesOf(links: readonly FileLink[], course: Pick<Course, "course_code" | "name" | "created_at">): LinkedFile[] {
+  const files = links.flatMap(({ url, names: given, context, line }) => {
     const telling = given.filter((name) => !SAYS_NOTHING.test(name));
     // Canvas cuts long link texts short, so one that only starts the file's name says nothing more.
     const names = [...new Set(telling.length > 0 ? telling : [line])].filter(
@@ -159,13 +166,24 @@ export const examFilesOf = (links: readonly FileLink[], course: Pick<Course, "co
     );
     if (!isDocument(names[0] ?? "")) return [];
     // "Lösning" on a link and "MVE013_231023.pdf" on its file say more together than apart.
-    const file = readFileName(names, onlyDateIn(line));
+    const file = readFileName(names, line);
     // A link such as "Series solutions" on a line with a year is seldom of an exam.
     const isVague = file?.date.length === YEAR_LENGTH && !mentionsExams([...names, line].join(" "));
     if (!file || isVague || !mentionsExams([...names, context].join(" "))) return [];
     const codes = courseCodesIn([course.course_code, course.name, ...names].join(" "));
-    return codes.map((code) => ({ ...file, code, url }));
+    return { name: names.join(" "), file, codes, url };
   });
+  const latest = course.created_at ? lastMonthOf(course.created_at) : "";
+  // A course can link to files of other courses and sites, which can have another order.
+  return [...Map.groupBy(files, ({ url }) => url.slice(0, url.lastIndexOf("/"))).values()].flatMap((folder) => {
+    const isDayFirst = digitOrderOf(folder, latest) === "day";
+    return folder.flatMap(({ file, codes, url }) => {
+      const { date, otherDate } = file;
+      const settled = isDayFirst && otherDate ? { ...file, date: otherDate, otherDate: date } : file;
+      return codes.map((code) => ({ ...settled, code, url }));
+    });
+  });
+}
 
 /** The text at `url`, or null when Canvas keeps it from visitors or no longer has it. */
 async function openText(url: string): Promise<string | null> {

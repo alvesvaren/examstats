@@ -114,6 +114,9 @@ describe("readFileName", () => {
     expect(readFileName(["Tenta 2023-01-12.pdf"], "2022-08-20")!.date).toBe("2023-01-12");
     expect(readFileName(["tes"], "2023-04-26")!.date).toBe("2023-04-26");
     expect(readFileName(["repetition.pdf"], "2026-10-29")).toBeNull();
+    // "16-01-04" settles what six digits mean, and the same six digits do not.
+    expect(readFileName(["tenta_160104_lsg.pdf"], "16-01-04 tenta_160104.pdf")!.otherDate).toBeUndefined();
+    expect(readFileName(["tenta_160104_lsg.pdf"], "tenta_160104.pdf")!.otherDate).toBe("2004-01-16");
     expect(readFileName(["tes"])).toBeNull();
   });
 

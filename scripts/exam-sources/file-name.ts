@@ -131,13 +131,26 @@ const variantName = (text: string) => (text.length <= 2 ? text.toUpperCase() : `
 /** A folder of notes or exercises, where a file named by its date is no exam. */
 const NOTES = /anteckning|föreläsning|övning|sammanfattning|lecture|exercise|labb/i;
 
-/** Whether most of the names in `folder` that can only mean one day have their six digits with the year first. */
-function isYearFirst(folder: readonly { name: string; file: ExamFile | null }[]): boolean {
+interface NamedFile {
+  name: string;
+  file: Pick<ExamFile, "date" | "otherDate"> | null;
+}
+
+/**
+ * Whether the names in `folder` have the year or the day first in their six digits, when at least three in four of those
+ * that can only mean one day agree. A name also only means one day when the other is after `latest`.
+ */
+export function digitOrderOf(folder: readonly NamedFile[], latest = ""): "year" | "day" | null {
   const orders = folder.flatMap(({ name, file }) => {
     const [, first, month, last] = SIX_DIGITS.exec(name) ?? [];
-    return file && !file.otherDate && first !== last ? [file.date === `20${first}-${month}-${last}`] : [];
+    if (!file || first === last) return [];
+    const possible = file.otherDate ? [file.date, file.otherDate].filter((day) => day <= latest) : [file.date];
+    if (possible.length !== 1) return [];
+    if (possible[0] === `20${first}-${month}-${last}`) return ["year" as const];
+    return possible[0] === `20${last}-${month}-${first}` ? ["day" as const] : [];
   });
-  return orders.filter(Boolean).length * 2 > orders.length;
+  const [order] = (["year", "day"] as const).filter((one) => orders.filter((other) => other === one).length >= orders.length * 0.75);
+  return orders.length > 0 ? (order ?? null) : null;
 }
 
 /**
@@ -148,7 +161,7 @@ export function examFilesIn(files: readonly { name: string; url: string }[], pat
   const kindOfFolder = path.findLast((folder) => NOTES.test(folder) || mentionsExams(folder)) ?? "";
   const folderCodes = path.map(courseCodesIn).findLast((codes) => codes.length > 0) ?? [];
   const read = files.map(({ name, url }) => ({ name, url, file: readFileName([name]) }));
-  const hasYearFirst = isYearFirst(read);
+  const hasYearFirst = digitOrderOf(read) === "year";
   return read.flatMap(({ name, url, file }) => {
     if (!file || (NOTES.test(kindOfFolder) && !mentionsExams(name))) return [];
     return [...new Set([...folderCodes, ...courseCodesIn(name)])].map((code) => ({
@@ -206,15 +219,22 @@ function dateOf(names: readonly string[]): Pick<ExamFile, "otherDate"> & { date?
 
 type ReadDate = ReturnType<typeof dateOf>;
 
-/** "Tenta 2018 - November.pdf" can stand beside its day, and "tenta_201011.pdf" beside its month. */
+/**
+ * `own` with what `beside` says of the date. "Tenta 2018 - November.pdf" can stand beside its day, and "tenta_201011.pdf"
+ * beside its month.
+ */
 function withDateBeside(own: ReadDate, beside: string): ReadDate {
-  if (beside.startsWith(own.date ?? "")) return { date: beside || undefined };
-  return beside.length > YEAR_LENGTH && own.otherDate?.startsWith(beside) ? { date: own.otherDate } : own;
+  const sure = onlyDateIn(beside.replaceAll(/(?<!\d)\d{6}(?!\d)/g, " "));
+  const date = sure ?? onlyDateIn(beside);
+  // Six digits beside a file, often of the exam beside its solutions, can mean two days just as its own can.
+  if (!date || (!sure && date === own.date)) return own;
+  if (date.startsWith(own.date ?? "")) return { date };
+  return date.length > YEAR_LENGTH && own.otherDate?.startsWith(date) ? { date: own.otherDate } : own;
 }
 
 /** The date in `text`, unless it has several and so does not say which one counts. */
 export function onlyDateIn(text: string): string | undefined {
-  const years = text.match(/(?<!\d)(20\d\d|\d{6}|\d{8})(?!\d)/g) ?? [];
+  const years = text.match(/(?<!\d)(20\d\d|\d{6}|\d{8}|\d\d-\d\d-\d\d)(?!\d)/g) ?? [];
   return years.length === 1 ? datesIn(text.toLowerCase())[0] : undefined;
 }
 
@@ -244,17 +264,17 @@ const plainName = (fileName: string) =>
 
 /**
  * What the names of a file say of an exam, such as its own name and the text of a link to it. Null when they have no
- * date, or name something other than an exam. A date beside the names, as in "2023-04-26: exam, solutions", fills in
+ * date, or name something other than an exam. A date in the text beside the names, as in "2023-04-26: exam, solutions", fills in
  * what they lack, but does not make a file an exam.
  */
-export function readFileName(fileNames: readonly string[], dateBeside = ""): ExamFile | null {
+export function readFileName(fileNames: readonly string[], beside = ""): ExamFile | null {
   const names = fileNames.map(plainName);
   const name = names.join(" ");
   // "june_solns_2022" has a word inside its date.
   const withoutWords = names.map((part) => part.replaceAll(SOLUTION, "").replaceAll(/[-_ ]+/g, " "));
   const read = dateOf(names);
   const own = read.date && read.date.length > YEAR_LENGTH ? read : dateOf(withoutWords);
-  const { date, otherDate } = withDateBeside(own, dateBeside);
+  const { date, otherDate } = withDateBeside(own, beside);
   const isOther = fileNames.some((part) => HIDDEN.test(part)) || names.some((part) => OTHER_EXTENSION.test(part));
   // A span of several years is a collection.
   if (!date || isOther || NOT_AN_EXAM.test(name) || name.search(YEARS) >= 0) return null;

@@ -51,6 +51,13 @@ describe("examPagesOfText", () => {
   });
 });
 
+/** The dates of files with `names` in a course created at `created_at`. */
+const datesOf = (names: string[], created_at?: string) =>
+  examFilesOf(
+    names.map((name, i) => ({ url: fileUrl(i), names: [name], context: "", line: "" })),
+    { course_code: "TMV211", name: "", created_at },
+  ).map((f) => f.date);
+
 describe("examFilesOf", () => {
   const course = { course_code: "TDA357 / DIT622", name: "Databaser" };
   const read = (names: string[], context = "", line = "") =>
@@ -92,6 +99,19 @@ describe("examFilesOf", () => {
     expect(read(["TMA285_MMA711_230117.pdf"], "Itô's integral")).toEqual([]);
     expect(read(["tda357_240405_tes.pdf"], "Filer")).toHaveLength(2);
     expect(read(["Lösningar 240405.pdf"], "Räkneövningar")).toEqual([]);
+  });
+
+  it("reads the date of a file from the name of its module", () => {
+    const link = '<li id="context_module_item_1" class="Attachment_9"><a title="MVE610TMV186_210823.pdf">';
+    const html = `<div class="item-group-condensed context_module" aria-label="Tentamen 21-08-23">${link}</a></li></div>`;
+    const [file] = examFilesOf(itemsOfModules(html, `${SITE}/courses/1`).files, { course_code: "MVE610", name: "" });
+    expect([file!.date, file!.otherDate]).toEqual(["2021-08-23", undefined]);
+  });
+
+  it("reads six digits in the order that the other files of the folder have, or that the year of the course allows", () => {
+    expect(datesOf(["tenta171220.pdf"])).toEqual(["2017-12-20"]);
+    expect(datesOf(["tenta201217.pdf", "tenta310818.pdf"])).toEqual(["2017-12-20", "2018-08-31"]);
+    expect(datesOf(["tenta201217.pdf", "tenta241015.pdf"], "2020-05-20T19:51:01Z")).toEqual(["2017-12-20", "2015-10-24"]);
   });
 });
 
