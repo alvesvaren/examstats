@@ -190,7 +190,9 @@ export function examFilesOf(links: readonly FileLink[], course: Pick<Course, "co
     const isVague = file?.date.length === YEAR_LENGTH && !mentionsExams([...names, line].join(" "));
     if (!file || isVague || !mentionsExams([...names, context].join(" "))) return [];
     const codes = courseCodesIn([course.course_code, course.name, ...names].join(" "));
-    const isWithSolutions = SAYS_NOTHING.test(given.at(-1) ?? "") && WITH_SOLUTIONS.test(line.trim());
+    const said = given.at(-1);
+    // A link without words of its own can come after the line of another file.
+    const isWithSolutions = said && SAYS_NOTHING.test(said) && WITH_SOLUTIONS.test(line.trim());
     return { name: names.join(" "), file: isWithSolutions ? { ...file, hasSolution: true } : file, codes, url };
   });
   const latest = course.created_at ? monthAfterExamsOf(course.created_at) : "";
