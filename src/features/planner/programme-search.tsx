@@ -4,6 +4,7 @@ import { SearchField } from "@/components/search-field";
 import type { InLanguage } from "@/domain/names";
 import { otherNameOf } from "@/domain/names";
 import { searchProgrammes } from "@/domain/planner";
+import { useIsPhone } from "@/hooks/use-media-query";
 import { useMessages } from "@/hooks/use-messages";
 import type { ProgrammePlan } from "@/domain/programme-plans";
 
@@ -20,6 +21,7 @@ interface ProgrammeSearchProps {
 /** The planner before a programme is picked: a search over every programme, by code or by name in either language. */
 export function ProgrammeSearch({ programmes, names, onOpen, onRemember }: ProgrammeSearchProps) {
   const t = useMessages();
+  const isPhone = useIsPhone();
   const [query, setQuery] = useState("");
   const matches = searchProgrammes(programmes, names, query);
   const [best] = matches;
@@ -40,8 +42,9 @@ export function ProgrammeSearch({ programmes, names, onOpen, onRemember }: Progr
         <SearchField
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder={t.planner.searchPlaceholder}
+          placeholder={isPhone ? t.planner.shortSearchPlaceholder : t.planner.searchPlaceholder}
           aria-label={t.planner.searchProgrammes}
+          enterKeyHint="go"
         />
       </form>
       {matches.length === 0 && <p className="py-6 text-center text-muted-foreground">{t.planner.noProgrammeMatches}</p>}

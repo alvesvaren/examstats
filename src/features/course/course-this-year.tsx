@@ -42,24 +42,26 @@ export function CourseThisYear({ placements, plans, programmes: names }: CourseT
   const t = useMessages();
   const { rounds, requirements } = courseYearSummary(placements, t.ruleNames(plans.ruleNames));
   return (
-    <section className="flex flex-col gap-1.5 text-sm">
-      <h2 className="text-muted-foreground">
-        {rounds.some((r) => r.examiners.length > 0) ? t.course.examiners(plans.academicYear) : plans.academicYear}
-      </h2>
-      <ul className="flex flex-col gap-0.5">
-        {rounds.map(({ periods, examiners }) => (
-          <li key={periods.join("-")}>
-            <span className="font-medium">{t.periods(periods)}</span>
-            {examiners.length > 0 && (
-              <span className="text-muted-foreground">
-                {" · "}
-                <ExaminerLinks names={examiners} />
-              </span>
-            )}
-          </li>
-        ))}
-      </ul>
-      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+    <section className="grid gap-x-10 gap-y-3.5 text-sm lg:grid-cols-2">
+      <div className="flex flex-col gap-1.5">
+        <h2 className="text-muted-foreground">
+          {rounds.some((r) => r.examiners.length > 0) ? t.course.examiners(plans.academicYear) : plans.academicYear}
+        </h2>
+        <ul className="flex flex-col gap-0.5">
+          {rounds.map(({ periods, examiners }) => (
+            <li key={periods.join("-")}>
+              <span className="font-medium">{t.periods(periods)}</span>
+              {examiners.length > 0 && (
+                <span className="text-muted-foreground">
+                  {" · "}
+                  <ExaminerLinks names={examiners} />
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <dl className="grid grid-cols-[auto_1fr] content-start gap-x-3 gap-y-1">
         {requirements.map(({ requirement, programmes }) => (
           <div key={requirement.label} className="contents">
             <dt className="text-muted-foreground">{t.requirement(requirement)}</dt>

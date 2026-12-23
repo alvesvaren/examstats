@@ -12,7 +12,9 @@ import {
   summarizeEvaluations,
   type EvaluationRound,
 } from "@/domain/evaluation";
+import { useCanHover } from "@/hooks/use-media-query";
 import { useMessages } from "@/hooks/use-messages";
+import { useRowLink } from "@/hooks/use-row-link";
 import { SectionTitle } from "./course-sections";
 
 /** The questions the breakdown lists. Workload follows on its own, since its middle is best. */
@@ -25,7 +27,11 @@ const sumOf = (rounds: readonly EvaluationRound[], key: "answers" | "respondents
 
 /** Names a round within a course, such as "2025-LP3". Picked rounds go by it in the URL. */
 const roundKey = ({ academicYear, periods }: EvaluationRound) => (periods ? `${academicYear}-${periods}` : String(academicYear));
-const ALL_ROUNDS = "all";
+/** The key of all of them together. */
+export const ALL_ROUNDS = "all";
+
+/** Where the course page's header links to. */
+export const SURVEY_ID = "survey";
 
 interface CourseSurveyProps {
   /** Newest first. */
@@ -43,7 +49,7 @@ export function CourseSurvey({ rounds, selected, onSelect, fetchedAt }: CourseSu
   const shown = picked.length ? picked : rounds.slice(0, 1);
 
   return (
-    <section>
+    <section id={SURVEY_ID} className="scroll-mt-6">
       <SectionTitle>
         <MetricLabel metric="rating">{t.survey.title}</MetricLabel>
       </SectionTitle>
@@ -233,8 +239,11 @@ interface RoundRowProps {
  */
 function RoundRow({ label, detail, mean, counts, answers, respondents, minutes, selected, onSelect }: RoundRowProps) {
   const t = useMessages();
+  const canHover = useCanHover();
+  const { linkRef, onClick } = useRowLink<HTMLButtonElement>();
   return (
     <li
+      onClick={onClick}
       className={cn(
         ROUND_GRID,
         "relative border-b px-2 py-2",
@@ -245,6 +254,7 @@ function RoundRow({ label, detail, mean, counts, answers, respondents, minutes, 
         <ChevronRightIcon className="absolute top-1/2 -right-7 hidden size-4 -translate-y-1/2 text-muted-foreground md:block" aria-hidden />
       )}
       <button
+        ref={linkRef}
         type="button"
         onClick={onSelect}
         aria-pressed={selected}
@@ -261,6 +271,7 @@ function RoundRow({ label, detail, mean, counts, answers, respondents, minutes, 
           frequencies={answerFrequencies(counts)}
           scale={ANSWER_SCALE}
           label={t.survey.questions.overall.label}
+          interactive={canHover}
         />
       ) : (
         <span className="text-right">{t.format.score(mean)}</span>

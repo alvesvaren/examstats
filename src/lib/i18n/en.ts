@@ -2,6 +2,7 @@
  * Every word the site shows in English. The Swedish messages have the same shape. The build imports this file for page
  * titles and link previews, so imports use relative paths.
  */
+import { LARGE_COURSE_ATTEMPTS, TREND_BASELINE_YEARS } from "../../domain/catalog.ts";
 import { RECENT_YEARS } from "../../domain/course-stats.ts";
 import { ANSWER_SCALE, BALANCED_WORKLOAD, EVALUATION_YEARS, RATING_YEARS, type Question } from "../../domain/evaluation.ts";
 import type { Requirement, StudyPeriod, Theme, TrackKind } from "../../domain/programme-plans.ts";
@@ -74,6 +75,8 @@ export const en = {
   part: partLabel,
   allCourses: "All courses",
   allProgrammes: "All programmes",
+  /** The order of a sorted column, for screen readers. */
+  sorted: { asc: "sorted ascending", desc: "sorted descending" },
   noResultsYet: "No results yet",
   newCourse: "New course",
   /** A course without results, which links to chalmers.se instead of a page here. */
@@ -111,12 +114,13 @@ export const en = {
       passRate: `Share of attempts that passed ${RECENT}. A retake counts as a new attempt.`,
       averageGrade: `Mean of grades 3, 4 and 5 on ${RECENT}. Fails are left out.`,
       attemptsPerYear: `Attempts per year on ${RECENT}.`,
-      trend: `Students' overall impression of the course per academic year in Chalmers course surveys, from ${ANSWER_SCALE.min} to ${ANSWER_SCALE.max}, over the last ${EVALUATION_YEARS} academic years. Sorting compares the last year with the years before it.`,
+      trend: `Students' overall impression of the course per academic year in Chalmers course surveys, from ${ANSWER_SCALE.min} to ${ANSWER_SCALE.max}, over the last ${EVALUATION_YEARS} academic years. The number compares the last year with the mean of up to ${TREND_BASELINE_YEARS} years before it.`,
       rating: `Students' overall impression of the course ${SURVEY_SOURCE}, counting every answer. ${SPREAD_HELP}`,
     },
     recent: `Main exam, last ${RECENT_YEARS} years`,
     trend: ([firstYear, firstRating]: TrendPoint, [lastYear, lastRating]: TrendPoint) =>
       `Rating ${f.score(firstRating)} in ${f.academicYear(firstYear)}, ${f.score(lastRating)} in ${f.academicYear(lastYear)}`,
+    change: (delta: number) => `${f.change(delta)} against the mean of the years before`,
   },
 
   survey: {
@@ -142,11 +146,18 @@ export const en = {
 
   list: {
     searchPlaceholder: "Course, programme or examiner, use ; for several",
+    /** Fits a phone. */
+    shortSearchPlaceholder: "Course, programme or examiner",
     search: "Search",
     examinerOf: (courseCount: number) => `Examiner of ${courses(courseCount)}`,
     examinerOfIn: (courseCount: number, academicYear: string) => `Examiner of ${courses(courseCount)} in ${academicYear}`,
     runsIn: (academicYear: string) => `Runs in the study period in ${academicYear}`,
+    large: `${LARGE_COURSE_ATTEMPTS}+ attempts`,
+    largeHint: `At least ${LARGE_COURSE_ATTEMPTS} attempts a year`,
     noMatch: "No courses match.",
+    searchAll: "Search all courses",
+    clearFilters: "Clear filters",
+    clearSearch: "Clear search",
     ended: "Ended courses",
     columns: {
       name: "Course",
@@ -163,6 +174,8 @@ export const en = {
     back: "Back",
     ended: "Ended",
     syllabus: "Course syllabus",
+    /** Links to the course surveys. */
+    rating: (value: number) => `Rating ${f.score(value)}/${ANSWER_SCALE.max}`,
     noResults: "No results.",
     passRate: "Pass rate",
     averageGrade: "Average grade",
@@ -179,6 +192,7 @@ export const en = {
       `${name}, ${years.length > 1 ? "years" : "year"} ${f.list(years.map(String))}`,
     sittings: (count: number, from: string, to: string) => `${f.count(count)} sittings from ${f.day(from)} to ${f.day(to)}`,
     passed: (rate: number | null) => `${f.percent(rate)} passed`,
+    columnWidth: "The wider the column, the more attempts.",
     previousSitting: "Previous exam",
     nextSitting: "Next exam",
     closeSitting: "Close",
@@ -212,6 +226,8 @@ export const en = {
   planner: {
     findProgramme: "Find your programme to plan a year of courses.",
     searchPlaceholder: "Programme, such as Software Engineering or TKITE",
+    /** Fits a phone. */
+    shortSearchPlaceholder: "Programme, such as TKITE",
     searchProgrammes: "Search programmes",
     noProgrammeMatches: "No programme matches.",
     noCourses: "The course planner has no courses for this programme yet.",
@@ -240,6 +256,8 @@ export const en = {
       `${counted(count, "master's programme", "master's programmes")} complete ${programme} as years 4 and 5.`,
     trackCount: (kind: TrackKind, count: number) => counted(count, TRACKS[kind].one, TRACKS[kind].many),
     compulsoryCredits: (value: number) => `${credits(value)} compulsory`,
+    /** Counts them when their credits are not known yet. */
+    compulsoryCourses: (count: number) => counted(count, "compulsory course", "compulsory courses"),
     nothingCompulsory: "Nothing compulsory for all",
     electives: (count: number) => counted(count, "elective", "electives"),
     compulsory: (names: readonly string[]) => `Compulsory: ${names.join(", ")}`,
@@ -257,6 +275,8 @@ export const en = {
     inYourYear: (value: number, pending: number) =>
       `${credits(value)} in your year${pending > 0 ? `, and ${courses(pending)} with credits not known yet` : ""}`,
     clearPicks: "Clear my picks",
+    picksCleared: "Picks cleared.",
+    undoClear: "Undo",
     toChooseFrom: (count: number) => `${f.count(count)} to choose from`,
     allInYear: "Every course in this study period is already in your year.",
     noCoursesInPeriod: "The plan has no courses in this study period.",
@@ -270,6 +290,7 @@ export const en = {
     shareLectures: "Two of these share lecture times",
     roomFor: (value: number) => `Room for ${credits(value)}`,
     remove: (name: string) => `Remove ${name}`,
+    /** `amount` is a number of courses or of credits. */
     pickAtLeast: (amount: string) => `Pick at least ${amount} of the marked courses.`,
     pickSome: "Compulsory electives. Chalmers has not said how many yet.",
     themes: THEMES,

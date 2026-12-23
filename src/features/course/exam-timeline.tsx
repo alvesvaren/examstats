@@ -5,8 +5,10 @@ import { GRADE_STYLE } from "@/components/grade-style";
 import { attemptsOf, passRateOf, type GradeCounts } from "@/domain/grades";
 import type { Part } from "@/domain/course-stats";
 import type { ExamPaper } from "@/domain/exam-papers";
-import { layoutColumns, stackSegments } from "@/domain/timeline";
+import { layoutColumns, stackSegments, yearMarks } from "@/domain/timeline";
+import { useBringIntoView } from "@/hooks/use-bring-into-view";
 import { useElementSize } from "@/hooks/use-element-size";
+import { useCanHover } from "@/hooks/use-media-query";
 import { useMessages } from "@/hooks/use-messages";
 import { useScrollToX } from "@/hooks/use-scroll-to-x";
 import { SittingDetails } from "./sitting-details";
@@ -25,10 +27,16 @@ const EXAM_GAP = 2;
 const MARK_GAP = 4;
 const MARK_HEIGHT = 3;
 const MIN_COLUMN_WIDTH = 3;
+/** On a touch screen every column is wide enough to hit, and the chart keeps room to widen the larger exams. */
+const MIN_TOUCH_COLUMN_WIDTH = 10;
+const TOUCH_SPARE_WIDTH = 300;
 /** Below this width the chart scrolls sideways instead of squeezing columns. Courses with many exams scroll too. */
 const MIN_CHART_WIDTH = 600;
-const MIN_YEAR_LABEL_GAP = 44;
-const YEAR_LABEL_WIDTH = 28;
+/** A tick marks where a year starts, with the label to its right. */
+const YEAR_TICK_HEIGHT = 16;
+const YEAR_TICK_GAP = 4;
+/** The label, the gap to its tick and some space before the next one. */
+const YEAR_LABEL_WIDTH = 38;
 /** Near an edge the tooltip anchors to that edge instead of centring on the column. */
 const TOOLTIP_EDGE_SHARE = 0.2;
 
@@ -51,23 +59,20 @@ export function ExamTimeline({ part, papers, selected, onSelect }: ExamTimelineP
   // The tooltip lives outside the scrolling box, so it records the scroll offset it was opened at.
   const t = useMessages();
   const [hovered, setHovered] = useState<{ index: number; scrollLeft: number } | null>(null);
+  const canHover = useCanHover();
   const { ref, width: viewportWidth } = useElementSize<HTMLDivElement>();
 
   const items = part.sittings.map((sitting) => ({ ...sitting, attempts: attemptsOf(sitting.grades) }));
-  const width = Math.max(viewportWidth, MIN_CHART_WIDTH, items.length * (MIN_COLUMN_WIDTH + EXAM_GAP));
+  const minWidth = canHover ? MIN_COLUMN_WIDTH : MIN_TOUCH_COLUMN_WIDTH;
+  const spareWidth = canHover ? 0 : TOUCH_SPARE_WIDTH;
+  const width = Math.max(viewportWidth, MIN_CHART_WIDTH, items.length * (minWidth + EXAM_GAP) + spareWidth);
   // Edges are rounded to whole pixels so every gap renders sharp and equally wide.
-  const columns = layoutColumns(items, { width, gap: EXAM_GAP, minWidth: MIN_COLUMN_WIDTH }).map((column) => {
+  const columns = layoutColumns(items, { width, gap: EXAM_GAP, minWidth }).map((column) => {
     const x = Math.round(column.x);
     return { ...column, x, width: Math.round(column.x + column.width) - x };
   });
   const centerOf = (index: number) => columns[index]!.x + columns[index]!.width / 2;
-  const yearLabels = columns.reduce<{ year: string; x: number }[]>((labels, column) => {
-    const year = column.item.date.slice(0, 4);
-    const x = Math.min(column.x, width - YEAR_LABEL_WIDTH);
-    const previous = labels.at(-1);
-    if (!previous || (year !== previous.year && x - previous.x >= MIN_YEAR_LABEL_GAP)) labels.push({ year, x });
-    return labels;
-  }, []);
+  const years = yearMarks(columns, { width, labelWidth: YEAR_LABEL_WIDTH });
   const daysWithPaper = new Set(papers.map((paper) => paper.date));
   const [first] = part.sittings;
   const last = part.sittings.at(-1);
@@ -76,8 +81,11 @@ export function ExamTimeline({ part, papers, selected, onSelect }: ExamTimelineP
   const picked = items[selectedIndex];
   // The newest exams are at the right edge, which a phone does not have room for.
   const scrollToX = useScrollToX(ref, picked ? centerOf(selectedIndex) : width);
+  const { ref: detailsRef, bringIntoView } = useBringIntoView<HTMLDivElement>(picked?.date);
   const select = (index: number) => {
-    onSelect(items[index]?.date);
+    const { date } = items[index]!;
+    bringIntoView(date);
+    onSelect(date);
     scrollToX(centerOf(index));
   };
   const lastIndex = items.length - 1;
@@ -162,22 +170,31 @@ export function ExamTimeline({ part, papers, selected, onSelect }: ExamTimelineP
                 <rect width={column.width + EXAM_GAP} height={HEIGHT} fill="transparent" />
               </g>
             ))}
-            {yearLabels.map((label) => (
-              <text key={label.year} x={label.x} y={HEIGHT - 6} className="pointer-events-none fill-muted-foreground text-xs">
-                {label.year}
-              </text>
+            {years.map(({ year, x, labelX }) => (
+              <g key={year} className="pointer-events-none">
+                <line x1={x + 0.5} x2={x + 0.5} y1={HEIGHT - 2 - YEAR_TICK_HEIGHT} y2={HEIGHT - 2} className="stroke-muted-foreground/50" />
+                {labelX !== null && (
+                  <text x={labelX + YEAR_TICK_GAP} y={HEIGHT - 6} className="fill-muted-foreground text-xs">
+                    {year}
+                  </text>
+                )}
+              </g>
             ))}
           </svg>
         </div>
       </div>
-      {items.some((item) => daysWithPaper.has(item.date)) && (
-        <p className="flex items-center gap-2 text-xs text-muted-foreground" style={{ paddingLeft: AXIS_WIDTH }}>
-          <span className="w-4 shrink-0 bg-foreground" style={{ height: MARK_HEIGHT }} aria-hidden />
-          {t.papers.mark}
-        </p>
-      )}
+      <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground" style={{ paddingLeft: AXIS_WIDTH }}>
+        <p>{t.course.columnWidth}</p>
+        {items.some((item) => daysWithPaper.has(item.date)) && (
+          <p className="flex items-center gap-2">
+            <span className="w-4 shrink-0 bg-foreground" style={{ height: MARK_HEIGHT }} aria-hidden />
+            {t.papers.mark}
+          </p>
+        )}
+      </div>
       {picked && (
         <SittingDetails
+          ref={detailsRef}
           sitting={picked}
           papers={papers.filter((paper) => paper.date === picked.date)}
           expectsPaper={papers.length > 0}

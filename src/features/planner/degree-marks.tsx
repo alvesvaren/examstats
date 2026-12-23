@@ -47,7 +47,7 @@ export function RuleMarker({ marker, done = false, label }: RuleMarkerProps) {
 /** Chalmers' own words when they say more than a label, else a sentence from the numbers, if there are any. */
 function pickText({ text, minCourses, minCredits }: PlanChoice, t: Messages) {
   if (text && !/^compulsory elective$/i.test(text)) return text;
-  if (minCourses) return t.planner.pickAtLeast(t.courses(minCourses));
+  if (minCourses) return t.planner.pickAtLeast(t.format.count(minCourses));
   if (minCredits) return t.planner.pickAtLeast(t.credits(minCredits));
   return t.planner.pickSome;
 }
@@ -72,7 +72,7 @@ export function PickRule({ pick, marker, progress }: PickRuleProps) {
       <span>
         {pickText(pick, t)}{" "}
         {need !== null && (
-          <span className={cn("whitespace-nowrap", done ? "font-medium text-grade-4" : "text-muted-foreground")}>
+          <span className={cn("whitespace-nowrap", done ? "font-medium text-met" : "text-muted-foreground")}>
             {done && <CheckIcon className="mr-0.5 inline size-4 align-[-0.2em]" aria-hidden />}
             {progressText({ have, need, unit }, t)}
           </span>
@@ -105,7 +105,7 @@ export function DegreeRule({ rule, offered }: { rule: MarkedDegreeRule; offered:
       )}
       <span>
         {requirementText(requirement, offered, t)}{" "}
-        <span className={cn("whitespace-nowrap", done ? "font-medium text-grade-4" : "text-muted-foreground")}>
+        <span className={cn("whitespace-nowrap", done ? "font-medium text-met" : "text-muted-foreground")}>
           {done && <CheckIcon className="mr-0.5 inline size-4 align-[-0.2em]" aria-hidden />}
           {progressText({ have, need, unit }, t)}
         </span>
@@ -126,24 +126,30 @@ interface RoundMarksProps extends Pick<ListedRound, "picks" | "marks" | "admissi
  */
 export function RoundMarks({ picks, marks, admission, master }: RoundMarksProps) {
   const t = useMessages();
+  const admissionMarks = master ? admission : [];
+  if (picks.length + marks.length + admissionMarks.length === 0) return null;
   return (
+    // The space before keeps the marks on the line of the name's last word.
     <>
-      {picks.map(({ marker, done }) => (
-        <RuleMarker key={marker} marker={marker} done={done} label={t.planner.oneOfPick} />
-      ))}
-      {marks.map(({ requirement, marker, done, amount }) =>
-        requirement.kind === "theme" ? (
-          <Badge key={marker} variant="outline" title={t.planner.themes[requirement.theme].name} className={cn(done && "opacity-50")}>
-            {t.planner.themes[requirement.theme].short} {t.credits(amount)}
-          </Badge>
-        ) : (
-          <RuleMarker key={marker} marker={marker} done={done} label={t.planner.oneOfDegree} />
-        ),
-      )}
-      {master &&
-        admission.map(({ marker, done }) => (
-          <RuleMarker key={marker} marker={marker} done={done} label={t.planner.admission.mark(master)} />
+      {"\u00A0"}
+      <span className="inline-flex items-center gap-1.5 align-middle">
+        {picks.map(({ marker, done }) => (
+          <RuleMarker key={marker} marker={marker} done={done} label={t.planner.oneOfPick} />
         ))}
+        {marks.map(({ requirement, marker, done, amount }) =>
+          requirement.kind === "theme" ? (
+            <Badge key={marker} variant="outline" title={t.planner.themes[requirement.theme].name} className={cn(done && "opacity-50")}>
+              {t.planner.themes[requirement.theme].short} {t.credits(amount)}
+            </Badge>
+          ) : (
+            <RuleMarker key={marker} marker={marker} done={done} label={t.planner.oneOfDegree} />
+          ),
+        )}
+        {master &&
+          admissionMarks.map(({ marker, done }) => (
+            <RuleMarker key={marker} marker={marker} done={done} label={t.planner.admission.mark(master)} />
+          ))}
+      </span>
     </>
   );
 }

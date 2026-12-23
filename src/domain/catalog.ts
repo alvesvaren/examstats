@@ -44,7 +44,11 @@ export function surveyColumn(sort: SortKey, picked: OtherQuestion | undefined): 
   return sort === "rating" ? "overall" : (picked ?? "overall");
 }
 
-const TREND_BASELINE_YEARS = 3;
+/** Attempts per year from which a course is large, for lists that would otherwise start with courses only a few take. */
+export const LARGE_COURSE_ATTEMPTS = 50;
+
+/** How many years before the last one its rating is compared with. */
+export const TREND_BASELINE_YEARS = 3;
 const MIN_PROGRAMME_QUERY = 2;
 /** Queries shorter than this match too many names to suggest examiners. */
 const MIN_EXAMINER_QUERY = 3;
@@ -166,12 +170,15 @@ export function compareSortValues(x: number | string | null, y: number | string 
   return sign * (typeof x === "string" ? x.localeCompare(String(y), "sv") : x - Number(y));
 }
 
+/** Orders by a sort key. Courses with the same value come by size, the largest first, since more attempts say more. */
 function compareBy(key: SortKey, dir: SortDir) {
-  return (a: CatalogCourse, b: CatalogCourse) => compareSortValues(sortValueOf(a, key), sortValueOf(b, key), dir);
+  return (a: CatalogCourse, b: CatalogCourse) =>
+    compareSortValues(sortValueOf(a, key), sortValueOf(b, key), dir) || b.attemptsPerYear - a.attemptsPerYear;
 }
 
-/** What the list filters a course on, with or without results. */
-type Filterable = Pick<CatalogCourse, "programme" | "examiners" | "periods" | "searchText">;
+/** What the list filters a course on, with or without results. A course without results has no attempts. */
+type Filterable = Pick<CatalogCourse, "programme" | "examiners" | "periods" | "searchText"> &
+  Partial<Pick<CatalogCourse, "attemptsPerYear">>;
 
 /** Whether the course is in the list's scope: its programme, or an examiner's courses. */
 export const inScope = (
@@ -186,18 +193,22 @@ export interface CourseQuery {
   examiner?: string;
   /** Study periods this year. A course matches if it runs in any of them. */
   periods?: readonly StudyPeriod[];
+  /** Only courses with at least {@link LARGE_COURSE_ATTEMPTS} attempts a year. */
+  large?: boolean;
   sort?: SortKey;
   dir?: SortDir;
 }
 
 /**
- * Whether a course is in the scope, runs in one of the study periods, and matches the search. Each `;`-separated
- * part of `q` is its own search, and a course matches if any part matches all of its words.
+ * Whether a course is in the scope, runs in one of the study periods, is large when asked for, and matches the search.
+ * Each `;`-separated part of `q` is its own search, and a course matches if any part matches all of its words.
  */
-function matcherOf({ q = "", programme, examiner, periods = [] }: CourseQuery) {
+function matcherOf({ q = "", programme, examiner, periods = [], large = false }: CourseQuery) {
+  const minAttempts = large ? LARGE_COURSE_ATTEMPTS : 0;
   const searches = searchParts(q).map(words);
   return (c: Filterable) =>
     inScope(c, { programme, examiner }) &&
+    (c.attemptsPerYear ?? 0) >= minAttempts &&
     (!periods.length || c.periods.some((p) => periods.includes(p))) &&
     (!searches.length || searches.some((terms) => terms.every((t) => c.searchText.includes(t))));
 }
@@ -225,6 +236,19 @@ export const queryNewCourses = (courses: readonly CatalogNewCourse[], query: Cou
     courses.filter(matcherOf(query)).toSorted((a, b) => a.name.localeCompare(b.name, "sv")),
     query.q,
   );
+
+/**
+ * The one course or programme whose code is the whole of `query`, which Enter in the search opens. A course without
+ * results has no page to open.
+ */
+export function exactMatch(
+  { byCode, listedProgrammes }: Pick<Catalog, "byCode" | "listedProgrammes">,
+  query: string,
+): { course: string } | { programme: string } | undefined {
+  const code = query.trim().toUpperCase();
+  if (byCode.has(code)) return { course: code };
+  return code in listedProgrammes ? { programme: code } : undefined;
+}
 
 /** Programmes whose code starts with a `;`-separated part of the query, or whose name in either language contains one. */
 export function matchProgrammes(programmes: Readonly<Record<string, InLanguage>>, query: string, limit = 4) {

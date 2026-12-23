@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   defaultSortDir,
   examinerNamed,
+  exactMatch,
   matchExaminers,
   matchProgrammes,
   periodsThisYear,
@@ -134,7 +135,27 @@ describe("queryCourses", () => {
 
 const codes = (query: Parameters<typeof queryCourses>[1]) => queryCourses(courses, query).active.map((c) => c.code);
 
+describe("queryCourses ties", () => {
+  it("lists courses with the same value by size, the largest first, in both directions", () => {
+    const passedAll = { ...emptyCounts(), "5": 10 };
+    const tied = [
+      row("AAA001", "Small", { recentGrades: passedAll, attemptsPerYear: 3 }),
+      row("AAA002", "Large", { recentGrades: passedAll, attemptsPerYear: 300 }),
+      row("AAA003", "Medium", { recentGrades: passedAll, attemptsPerYear: 30 }),
+    ];
+    const names = (dir: "asc" | "desc") => queryCourses(tied, { sort: "passRate", dir }).active.map((c) => c.name);
+    expect(names("desc")).toEqual(["Large", "Medium", "Small"]);
+    expect(names("asc")).toEqual(["Large", "Medium", "Small"]);
+  });
+});
+
 describe("queryCourses filters", () => {
+  it("keeps the large courses, those with at least 50 attempts a year", () => {
+    const sizes = [49, 50, 51].map((attemptsPerYear) => row(`AAA0${attemptsPerYear}`, "Course", { attemptsPerYear }));
+    expect(queryCourses(sizes, { large: true }).active.map((c) => c.attemptsPerYear)).toEqual([51, 50]);
+    expect(queryCourses(sizes, {}).active).toHaveLength(3);
+  });
+
   it("matches a course by its examiner's name", () => {
     expect(codes({ q: "lovelace" })).toEqual(["TDA357"]);
     expect(codes({ q: "asa lindqvist", sort: "name", dir: "asc" })).toEqual(["TDA357", "TMV165"]);
@@ -210,12 +231,22 @@ describe("toCatalog", () => {
       generatedAt: "",
       evaluationsFetchedAt: "",
       plans: { academicYear: "", ruleNames: {}, starts: {}, upcomingMasters: UPCOMING },
-      programmes: {},
+      programmes: { TKITE: { name: "Software Engineering", swedishName: "Informationsteknik" } },
       courses,
       newCourses,
     },
     "en",
   );
+
+  it("finds the one course or programme whose code is the whole search, in any case, ended courses too", () => {
+    expect(exactMatch(catalog, " tda357 ")).toEqual({ course: "TDA357" });
+    expect(exactMatch(catalog, "TDA545")).toEqual({ course: "TDA545" });
+    expect(exactMatch(catalog, "tkite")).toEqual({ programme: "TKITE" });
+  });
+
+  it("finds no one match for part of a code, several searches, or a course without a page", () => {
+    expect(["TDA", "tda357; tmv165", "databases", "DAT700", ""].map((q) => exactMatch(catalog, q))).toEqual(Array(5).fill(undefined));
+  });
 
   it("counts each examiner's courses, with or without results", () => {
     expect(catalog.examiners).toEqual([

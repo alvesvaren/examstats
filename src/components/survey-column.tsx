@@ -24,7 +24,7 @@ export function SurveyColumnPicker({ question, onPick }: SurveyColumnPickerProps
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={t.survey.choose}
-        className="-mx-0.5 grid size-5 place-items-center rounded-md hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground"
+        className="relative -mx-0.5 grid size-5 place-items-center rounded-md after:absolute after:-inset-y-2 after:-right-2 after:left-0 hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground"
       >
         <ChevronDownIcon className="size-3.5" aria-hidden />
       </DropdownMenuTrigger>

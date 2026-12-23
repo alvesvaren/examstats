@@ -89,7 +89,7 @@ const isOutside = (clause: Clause) => clause.reach === "outside";
  * does not check it.
  */
 const statusClass = (check: AdmissionCheck) =>
-  passes(check) ? "font-medium text-grade-4" : missingOf(check).some((c) => !isOutside(c)) ? "text-grade-u" : "text-muted-foreground";
+  passes(check) ? "font-medium text-met" : missingOf(check).some((c) => !isOutside(c)) ? "text-grade-u" : "text-muted-foreground";
 
 function Met() {
   return <CheckIcon className="mr-0.5 inline size-[1em] align-[-0.15em]" aria-hidden />;
@@ -250,7 +250,7 @@ export function AdmissionRule({ rule, master, names }: AdmissionRuleProps) {
       <RuleMarker marker={marker} done={met} />
       <span>
         {text}{" "}
-        <span className={cn("whitespace-nowrap", met ? "font-medium text-grade-4" : "text-muted-foreground")}>
+        <span className={cn("whitespace-nowrap", met ? "font-medium text-met" : "text-muted-foreground")}>
           {met && <Met />}
           {t.of(t.format.number(have), t.format.count(need))}
         </span>

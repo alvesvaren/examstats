@@ -1,6 +1,7 @@
+import { useState } from "react";
 import { flip, surveySortKey, type Catalog } from "@/domain/catalog";
 import type { Question } from "@/domain/evaluation";
-import { togglePick, UNSCHEDULED, yearView, type Lane, type PlannerRound, type PlannerSortKey } from "@/domain/planner";
+import { togglePick, UNSCHEDULED, yearView, type PlannerRound, type PlannerSortKey } from "@/domain/planner";
 import type { PlannerAction, PlannerSearch } from "@/domain/planner-state";
 import type { Clause, PublishedEligibility } from "@/domain/eligibility";
 import type { StudyPick, StudyYear } from "@/domain/programme-plans";
@@ -61,8 +62,8 @@ export function YearPlanner(props: YearPlannerProps) {
       type: "view",
       changes: { sort: surveySortKey(question), dir: undefined, survey: question === "overall" ? undefined : question },
     });
-  const setPicks = (keys: string[], keepLane?: Lane) => dispatch({ type: "setPicks", keys, period: keepLane });
   // Picking keeps the list on its lane, even once that study period is full.
+  const setPicks = (keys: readonly string[]) => dispatch({ type: "setPicks", keys, period: lane });
   const toggle = (round: PlannerRound) =>
     setPicks(
       togglePick(
@@ -70,7 +71,6 @@ export function YearPlanner(props: YearPlannerProps) {
         round,
         candidates,
       ),
-      lane,
     );
 
   return (
@@ -93,27 +93,31 @@ export function YearPlanner(props: YearPlannerProps) {
           ))}
         </div>
         <div className="flex flex-col gap-1 text-sm">
-          {pickRules.map(({ pick, marker, progress }) => (
-            <PickRule key={pick.id} pick={pick} marker={marker} progress={progress} />
-          ))}
-          {degreeRules.map((rule) => (
-            <DegreeRule key={rule.marker} rule={rule} offered={offered} />
-          ))}
-          {admission &&
-            admissionRules.map((rule) => <AdmissionRule key={rule.marker} rule={rule} master={admission.master} names={admission.names} />)}
-          <p className="flex items-center gap-3 text-muted-foreground">
-            {t.planner.inYourYear(planned, pendingCourses)}
-            {picked.length > 0 && (
-              <button type="button" onClick={() => setPicks([])} className="underline underline-offset-2 hover:text-foreground">
-                {t.planner.clearPicks}
-              </button>
-            )}
-          </p>
+          {/* Two rules a line where there is room, since what sticks here covers the list below. */}
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(26rem,100%),1fr))] gap-x-8 gap-y-1">
+            {pickRules.map(({ pick, marker, progress }) => (
+              <PickRule key={pick.id} pick={pick} marker={marker} progress={progress} />
+            ))}
+            {degreeRules.map((rule) => (
+              <DegreeRule key={rule.marker} rule={rule} offered={offered} />
+            ))}
+            {admission &&
+              admissionRules.map((rule) => (
+                <AdmissionRule key={rule.marker} rule={rule} master={admission.master} names={admission.names} />
+              ))}
+          </div>
+          <YearTotal
+            key={`${current.plan.code}.${current.year}`}
+            total={t.planner.inYourYear(planned, pendingCourses)}
+            pickedKeys={pickedKeys}
+            onSetPicks={setPicks}
+          />
         </div>
       </section>
 
       <CandidateTable
         lane={lane}
+        fill={laneCards.find((card) => card.lane === lane)}
         master={admission?.master}
         listed={listed}
         courseList={courseList}
@@ -125,5 +129,40 @@ export function YearPlanner(props: YearPlannerProps) {
         onToggle={toggle}
       />
     </>
+  );
+}
+
+interface YearTotalProps {
+  /** The credits in the year, in words. */
+  total: string;
+  pickedKeys: readonly string[];
+  onSetPicks: (keys: readonly string[]) => void;
+}
+
+/** The credits of the year, with a button that clears its picks, and then one in its place that takes them back. */
+function YearTotal({ total, pickedKeys, onSetPicks }: YearTotalProps) {
+  const t = useMessages();
+  const [cleared, setCleared] = useState<readonly string[]>([]);
+  const canUndo = pickedKeys.length === 0 && cleared.length > 0;
+  const clear = () => {
+    setCleared(pickedKeys);
+    onSetPicks([]);
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 text-muted-foreground">
+      <p role="status">
+        {total}
+        {canUndo && `. ${t.planner.picksCleared}`}
+      </p>
+      {(canUndo || pickedKeys.length > 0) && (
+        <button
+          type="button"
+          onClick={canUndo ? () => onSetPicks(cleared) : clear}
+          className="-my-2 py-2 underline underline-offset-2 hover:text-foreground"
+        >
+          {canUndo ? t.planner.undoClear : t.planner.clearPicks}
+        </button>
+      )}
+    </div>
   );
 }

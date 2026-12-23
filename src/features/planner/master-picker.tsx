@@ -67,9 +67,15 @@ interface MasterOptionProps {
 function MasterOption({ master, summary, otherName, accreditation, admission, names, onChoose }: MasterOptionProps) {
   const t = useMessages();
   const { tracks, compulsory, compulsoryCredits, electives } = summary;
+  const compulsoryText =
+    compulsoryCredits > 0
+      ? t.planner.compulsoryCredits(compulsoryCredits)
+      : compulsory.length > 0
+        ? t.planner.compulsoryCourses(compulsory.length)
+        : t.planner.nothingCompulsory;
   const facts = [
     tracks.length > 0 && t.planner.trackCount(trackKind(master.code), tracks.length),
-    compulsoryCredits > 0 ? t.planner.compulsoryCredits(compulsoryCredits) : t.planner.nothingCompulsory,
+    compulsoryText,
     t.planner.electives(electives),
   ]
     .filter(Boolean)

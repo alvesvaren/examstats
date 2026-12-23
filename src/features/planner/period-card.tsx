@@ -2,15 +2,10 @@ import { LockIcon, XIcon } from "lucide-react";
 import { cn } from "cn";
 import { PERIOD_CREDITS, type Lane, type PlannerRound } from "@/domain/planner";
 import { useMessages } from "@/hooks/use-messages";
-import { laneLabel } from "./lane-label";
+import { laneFill, laneLabel, type LaneFill } from "./lane-words";
 
-interface PeriodCardProps {
+interface PeriodCardProps extends LaneFill {
   lane: Lane;
-  /** Rounds in this lane that every student takes. */
-  fixed: PlannerRound[];
-  picked: PlannerRound[];
-  /** Credits of the study period's plan. Null for the courses without a study period, whose credits are not known yet. */
-  credits: number | null;
   /** Whether two of the period's courses have lectures at the same times. */
   clashing: boolean;
   active: boolean;
@@ -28,9 +23,7 @@ export function PeriodCard({ lane, fixed, picked, credits, clashing, active, onF
   const t = useMessages();
   const label = laneLabel(lane, t);
   const free = credits === null ? 0 : PERIOD_CREDITS - credits;
-  const pace = credits !== null && credits > PERIOD_CREDITS ? ` (${t.format.percent(credits / PERIOD_CREDITS)})` : "";
-  const fill =
-    credits === null ? t.courses(fixed.length + picked.length) : `${t.of(t.format.number(credits), t.credits(PERIOD_CREDITS))}${pace}`;
+  const fill = laneFill({ fixed, picked, credits }, t);
   return (
     <div
       className={cn(
@@ -43,13 +36,13 @@ export function PeriodCard({ lane, fixed, picked, credits, clashing, active, onF
         type="button"
         onClick={onFocus}
         aria-pressed={active}
-        aria-label={`${label}, ${fill}`}
+        aria-label={`${label}, ${fill.text}`}
         className="flex flex-col gap-1 text-left outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
       >
         <span className="flex items-baseline justify-between gap-2">
           <span className="text-lg leading-none font-semibold">{label}</span>
-          <span className={cn("text-right text-xs tabular-nums", free < 0 ? "font-semibold text-grade-u" : "text-muted-foreground")}>
-            {fill}
+          <span className={cn("text-right text-xs tabular-nums", fill.overfull ? "font-semibold text-grade-u" : "text-muted-foreground")}>
+            {fill.text}
           </span>
         </span>
         {credits === null ? (
@@ -57,7 +50,7 @@ export function PeriodCard({ lane, fixed, picked, credits, clashing, active, onF
         ) : (
           <span className="h-1.5 overflow-hidden rounded-full bg-border">
             <span
-              className={cn("block h-full rounded-full", free < 0 ? "bg-grade-u" : "bg-primary")}
+              className={cn("block h-full rounded-full", fill.overfull ? "bg-grade-u" : "bg-primary")}
               style={{ width: `${Math.min(1, credits / PERIOD_CREDITS) * 100}%` }}
             />
           </span>
@@ -84,7 +77,7 @@ export function PeriodCard({ lane, fixed, picked, credits, clashing, active, onF
               onRemove(round);
             }}
             aria-label={t.planner.remove(round.name)}
-            className="pointer-events-auto relative z-10 -mr-0.5 shrink-0 opacity-70 hover:opacity-100"
+            className="pointer-events-auto relative z-10 -mr-0.5 shrink-0 opacity-70 after:absolute after:-inset-x-2.5 after:-inset-y-2 hover:opacity-100"
           >
             <XIcon className="size-3.5" />
           </button>

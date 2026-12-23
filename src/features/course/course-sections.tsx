@@ -7,7 +7,9 @@ import type { CatalogCourse } from "@/domain/catalog";
 import { GRADES, attemptsOf, passRateOf, sumCounts } from "@/domain/grades";
 import type { InLanguage } from "@/domain/names";
 import type { Part } from "@/domain/course-stats";
+import { useCanHover } from "@/hooks/use-media-query";
 import { useMessages } from "@/hooks/use-messages";
+import { useRowLink } from "@/hooks/use-row-link";
 
 const MAX_LISTED = 8;
 
@@ -55,7 +57,7 @@ export function OtherParts({ parts, selected }: { parts: Part[]; selected: numbe
             <li key={index} className="border-t first:border-t-0">
               <Link
                 from="/course/$code"
-                search={(prev) => ({ ...prev, part: index })}
+                search={(prev) => ({ ...prev, part: index, sitting: undefined })}
                 className="flex items-center gap-3 py-2 hover:underline"
               >
                 <span className="min-w-0 flex-1 truncate">{t.part(part.type)}</span>
@@ -86,26 +88,43 @@ export function OtherInstances({ courses, programmes }: { courses: CatalogCourse
       </div>
       <ul className="flex flex-col text-sm">
         {courses.slice(0, MAX_LISTED).map((course) => (
-          <li
+          <OtherInstance
             key={course.code}
-            className={cn(INSTANCE_GRID, "relative border-b py-2 hover:bg-muted/50", course.ended && "text-muted-foreground")}
-          >
-            <span className="min-w-0">
-              <Link to="/course/$code" params={{ code: course.code }} className="font-medium tabular-nums after:absolute after:inset-0">
-                {course.code}
-              </Link>
-              <span className="block truncate text-xs text-muted-foreground">
-                {course.programme ? programmes[course.programme]?.name : ""}
-              </span>
-            </span>
-            <PassRateCell grades={course.recentGrades} muted={course.ended} />
-            <span className="hidden sm:block">
-              <AverageGradeCell grades={course.recentGrades} />
-            </span>
-            <span className="hidden text-right tabular-nums sm:block">{t.format.month(course.lastResult)}</span>
-          </li>
+            course={course}
+            programmeName={course.programme ? programmes[course.programme]?.name : undefined}
+          />
         ))}
       </ul>
     </section>
+  );
+}
+
+/** The whole row links to the course. */
+function OtherInstance({ course, programmeName }: { course: CatalogCourse; programmeName: string | undefined }) {
+  const t = useMessages();
+  const canHover = useCanHover();
+  const { linkRef, onClick } = useRowLink<HTMLAnchorElement>();
+  return (
+    <li
+      onClick={onClick}
+      className={cn(INSTANCE_GRID, "relative cursor-pointer border-b py-2 hover:bg-muted/50", course.ended && "text-muted-foreground")}
+    >
+      <span className="min-w-0">
+        <Link
+          ref={linkRef}
+          to="/course/$code"
+          params={{ code: course.code }}
+          className="font-medium tabular-nums after:absolute after:inset-0"
+        >
+          {course.code}
+        </Link>
+        <span className="block truncate text-xs text-muted-foreground">{programmeName}</span>
+      </span>
+      <PassRateCell grades={course.recentGrades} muted={course.ended} interactive={canHover} />
+      <span className="hidden justify-end sm:flex">
+        <AverageGradeCell grades={course.recentGrades} interactive={canHover} />
+      </span>
+      <span className="hidden text-right tabular-nums sm:block">{t.format.month(course.lastResult)}</span>
+    </li>
   );
 }

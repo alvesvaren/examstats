@@ -1,4 +1,4 @@
-import { createRootRouteWithContext, createRoute, createRouter, notFound } from "@tanstack/react-router";
+import { createRootRouteWithContext, createRoute, createRouter, notFound, redirect } from "@tanstack/react-router";
 import type { QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { AppLayout, CourseNotFound, ErrorState, PageNotFound, PageSkeleton } from "@/components/app-layout";
@@ -27,6 +27,8 @@ const listSearchSchema = z.object({
   examiner: z.string().optional().catch(undefined),
   /** Study periods this year that listed courses run in. */
   periods: z.array(z.enum(STUDY_PERIODS)).optional().catch(undefined),
+  /** Only courses with many attempts a year. */
+  large: z.boolean().optional().catch(undefined),
   sort: z.enum(SORT_KEYS).optional().catch(undefined),
   dir: z.enum(["asc", "desc"]).optional().catch(undefined),
   /** The course survey question the survey column shows, when not the overall impression. */
@@ -54,6 +56,11 @@ const courseRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/course/$code",
   validateSearch: courseSearchSchema,
+  // Codes are in capitals, but people type links without.
+  beforeLoad: ({ params, search }) => {
+    const code = params.code.toUpperCase();
+    if (code !== params.code) throw redirect({ to: "/course/$code", params: { code }, search, replace: true });
+  },
   loader: async ({ context, params }) => {
     const snapshot = await context.queryClient.ensureQueryData(snapshotQuery);
     const course = snapshot.courses.find((c) => c.code === params.code);

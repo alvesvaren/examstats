@@ -3,8 +3,9 @@ import { LockIcon } from "lucide-react";
 import { useState } from "react";
 import { cn } from "cn";
 import { GradeBar } from "@/components/grade";
+import { ToggleDetail, ToggleItem } from "@/components/toggle-item";
 import { Button } from "@/components/ui/button";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { ToggleGroup } from "@/components/ui/toggle-group";
 import type { CatalogCourse } from "@/domain/catalog";
 import type { Part } from "@/domain/course-stats";
 import { gradesOfPaper, hostsOf, linkOf, PAPER_KINDS, type ExamPaper, type PaperKind } from "@/domain/exam-papers";
@@ -80,10 +81,10 @@ function PaperList({ papers, parts, selected }: PaperListProps) {
           className="mb-3"
         >
           {kinds.map((k) => (
-            <ToggleGroupItem key={k} value={k}>
+            <ToggleItem key={k} value={k}>
               {t.papers.kinds[k]}
-              <span className="text-muted-foreground tabular-nums">{t.format.count(byKind.get(k)?.length ?? 0)}</span>
-            </ToggleGroupItem>
+              <ToggleDetail>{t.format.count(byKind.get(k)?.length ?? 0)}</ToggleDetail>
+            </ToggleItem>
           ))}
         </ToggleGroup>
       )}
@@ -102,7 +103,9 @@ function PaperList({ papers, parts, selected }: PaperListProps) {
 function PaperTable({ papers, parts, selected }: PaperListProps) {
   const t = useMessages();
   const [expanded, setExpanded] = useState(false);
-  const shown = expanded ? papers : papers.slice(0, MAX_COLLAPSED);
+  const isSelected = (paper: ExamPaper) => paper.kind === "exam" && paper.date !== null && paper.date === selected;
+  // An older exam picked in the timeline shows too, after the newest ones.
+  const shown = papers.filter((paper, index) => expanded || index < MAX_COLLAPSED || isSelected(paper));
   return (
     <>
       <div className={cn(PAPER_GRID, "border-b pb-2 text-xs text-muted-foreground")}>
@@ -116,7 +119,7 @@ function PaperTable({ papers, parts, selected }: PaperListProps) {
             key={`${paper.date} ${paper.variant} ${linkOf(paper)}`}
             paper={paper}
             grades={gradesOfPaper(paper, parts)}
-            selected={paper.kind === "exam" && paper.date !== null && paper.date === selected}
+            selected={isSelected(paper)}
           />
         ))}
       </ul>

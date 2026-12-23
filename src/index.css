@@ -17,6 +17,7 @@
   --color-grade-g: var(--grade-g);
   --color-grade-vg: var(--grade-vg);
   --color-grade-tg: var(--grade-tg);
+  --color-met: var(--met);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -71,6 +72,8 @@
   --grade-g: #94a3b8;
   --grade-vg: #334155;
   --grade-tg: #cbd5e1;
+  /* Text about a rule that is met. The green of grade 4 is too light for text on a light background. */
+  --met: var(--grade-5);
 }
 
 .dark {
@@ -99,6 +102,7 @@
   --grade-g: #64748b;
   --grade-vg: #cbd5e1;
   --grade-tg: #334155;
+  --met: var(--grade-4);
 }
 
 /* A divider every `--row-height`, behind a virtual list, so rows it has not rendered yet still show where they go. */

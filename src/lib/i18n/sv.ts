@@ -1,4 +1,5 @@
 /** Every word the site shows in Swedish, in the shape of the English messages. */
+import { LARGE_COURSE_ATTEMPTS, TREND_BASELINE_YEARS } from "@/domain/catalog";
 import { RECENT_YEARS } from "@/domain/course-stats";
 import { ANSWER_SCALE, BALANCED_WORKLOAD, EVALUATION_YEARS, RATING_YEARS, type Question } from "@/domain/evaluation";
 import type { Requirement, Theme, TrackKind } from "@/domain/programme-plans";
@@ -67,6 +68,7 @@ export const sv: Messages = {
   part: (type) => type,
   allCourses: "Alla kurser",
   allProgrammes: "Alla program",
+  sorted: { asc: "stigande ordning", desc: "fallande ordning" },
   noResultsYet: "Inga resultat än",
   newCourse: "Ny kurs",
   onChalmers: (course) => `${course} på chalmers.se`,
@@ -103,12 +105,13 @@ export const sv: Messages = {
       passRate: `Andel av försöken som blev godkända på ${RECENT}. En omtenta räknas som ett nytt försök.`,
       averageGrade: `Medelvärdet av betygen 3, 4 och 5 på ${RECENT}. Underkända räknas inte.`,
       attemptsPerYear: `Försök per år på ${RECENT}.`,
-      trend: `Studenternas helhetsintryck av kursen per läsår i Chalmers kursenkäter, från ${ANSWER_SCALE.min} till ${ANSWER_SCALE.max}, under de senaste ${EVALUATION_YEARS} läsåren. Sorteringen jämför det senaste läsåret med åren före.`,
+      trend: `Studenternas helhetsintryck av kursen per läsår i Chalmers kursenkäter, från ${ANSWER_SCALE.min} till ${ANSWER_SCALE.max}, under de senaste ${EVALUATION_YEARS} läsåren. Siffran jämför det senaste läsåret med medelvärdet av upp till ${TREND_BASELINE_YEARS} läsår före.`,
       rating: `Studenternas helhetsintryck av kursen ${SURVEY_SOURCE}, räknat över alla svar. ${SPREAD_HELP}`,
     },
     recent: `Ordinarie tenta, senaste ${RECENT_YEARS} åren`,
     trend: ([firstYear, firstRating], [lastYear, lastRating]) =>
       `Helhetsintryck ${f.score(firstRating)} läsåret ${f.academicYear(firstYear)}, ${f.score(lastRating)} läsåret ${f.academicYear(lastYear)}`,
+    change: (delta) => `${f.change(delta)} mot medelvärdet av åren före`,
   },
 
   survey: {
@@ -133,11 +136,17 @@ export const sv: Messages = {
 
   list: {
     searchPlaceholder: "Kurs, program eller examinator, ; för flera",
+    shortSearchPlaceholder: "Kurs, program eller examinator",
     search: "Sök",
     examinerOf: (courseCount) => `Examinator för ${courses(courseCount)}`,
     examinerOfIn: (courseCount, academicYear) => `Examinator för ${courses(courseCount)} ${academicYear}`,
     runsIn: (academicYear) => `Går i läsperioden ${academicYear}`,
+    large: `${LARGE_COURSE_ATTEMPTS}+ försök`,
+    largeHint: `Minst ${LARGE_COURSE_ATTEMPTS} försök per år`,
     noMatch: "Inga kurser matchar.",
+    searchAll: "Sök bland alla kurser",
+    clearFilters: "Rensa filter",
+    clearSearch: "Rensa sökningen",
     ended: "Nedlagda kurser",
     columns: {
       name: "Kurs",
@@ -154,6 +163,7 @@ export const sv: Messages = {
     back: "Tillbaka",
     ended: "Nedlagd",
     syllabus: "Kursplan",
+    rating: (value) => `Omdöme ${f.score(value)}/${ANSWER_SCALE.max}`,
     noResults: "Inga resultat.",
     passRate: "Andel godkända",
     averageGrade: "Medelbetyg",
@@ -167,6 +177,7 @@ export const sv: Messages = {
     programmeYears: (name, years) => `${name}, år ${f.list(years.map(String))}`,
     sittings: (count, from, to) => `${f.count(count)} tentatillfällen från ${f.day(from)} till ${f.day(to)}`,
     passed: (rate) => `${f.percent(rate)} godkända`,
+    columnWidth: "Ju bredare stapel, desto fler försök.",
     previousSitting: "Föregående tenta",
     nextSitting: "Nästa tenta",
     closeSitting: "Stäng",
@@ -197,6 +208,7 @@ export const sv: Messages = {
   planner: {
     findProgramme: "Hitta ditt program för att planera ett år med kurser.",
     searchPlaceholder: "Program, till exempel Informationsteknik eller TKITE",
+    shortSearchPlaceholder: "Program, till exempel TKITE",
     searchProgrammes: "Sök program",
     noProgrammeMatches: "Inget program matchar.",
     noCourses: "Kursplaneraren har inga kurser för det här programmet än.",
@@ -222,6 +234,7 @@ export const sv: Messages = {
     mastersIntro: (count, programme) => `${counted(count, "masterprogram", "masterprogram")} kan bli år 4 och 5 i ${programme}.`,
     trackCount: (kind, count) => counted(count, TRACKS[kind].one, TRACKS[kind].many),
     compulsoryCredits: (value) => `${credits(value)} obligatoriskt`,
+    compulsoryCourses: (count) => counted(count, "obligatorisk kurs", "obligatoriska kurser"),
     nothingCompulsory: "Inget obligatoriskt för alla",
     electives: (count) => counted(count, "valbar kurs", "valbara kurser"),
     compulsory: (names) => `Obligatoriskt: ${names.join(", ")}`,
@@ -239,6 +252,8 @@ export const sv: Messages = {
     inYourYear: (value, pending) =>
       `${credits(value)} i ditt år${pending > 0 ? `, och ${courses(pending)} vars poäng inte är kända än` : ""}`,
     clearPicks: "Rensa mina val",
+    picksCleared: "Valen är rensade.",
+    undoClear: "Ångra",
     toChooseFrom: (count) => `${f.count(count)} att välja bland`,
     allInYear: "Alla kurser i den här läsperioden finns redan i ditt år.",
     noCoursesInPeriod: "Planen har inga kurser i den här läsperioden.",

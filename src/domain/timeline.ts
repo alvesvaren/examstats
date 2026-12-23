@@ -19,6 +19,31 @@ export function layoutColumns<T extends { attempts: number }>(items: readonly T[
   });
 }
 
+interface YearMarkOptions {
+  width: number;
+  /** The width of a label with the space around it. */
+  labelWidth: number;
+}
+
+/**
+ * Where each year starts, at its first column, and where its label goes. A label never moves to a later exam, which
+ * would make the exams before it read as the year before. A year without room for its label goes without, and the
+ * newest year always has one, moved in from the right edge when the chart ends too soon.
+ */
+export function yearMarks(columns: readonly { item: { date: string }; x: number }[], { width, labelWidth }: YearMarkOptions) {
+  const starts = [...Map.groupBy(columns, ({ item }) => item.date.slice(0, 4))].map(([year, [first]]) => ({ year, x: first!.x }));
+  let nextLabel = width;
+  return starts
+    .toReversed()
+    .map(({ year, x }, index) => {
+      const fits = x + labelWidth <= nextLabel;
+      const labelX = fits ? x : index === 0 ? Math.max(0, width - labelWidth) : null;
+      nextLabel = labelX ?? nextLabel;
+      return { year, x, labelX };
+    })
+    .toReversed();
+}
+
 /** Grade segments as shares from 0 at the bottom to 1 at the top, U at the bottom and the highest grade on top. */
 export function stackSegments(counts: GradeCounts) {
   const attempts = attemptsOf(counts);

@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRightIcon, CheckIcon, LockIcon, PlusIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { cn } from "cn";
 import { PassRateCell, SurveyCell } from "@/components/course-cells";
 import { MetricInfo } from "@/components/metric-label";
@@ -11,19 +11,29 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { surveySortKey, type SortDir } from "@/domain/catalog";
 import type { Question } from "@/domain/evaluation";
 import { UNSCHEDULED, type Lane, type ListedRound, type PlannerRound, type PlannerSortKey, type RoundWarning } from "@/domain/planner";
+import { useElementSize } from "@/hooks/use-element-size";
+import { useCanHover } from "@/hooks/use-media-query";
 import { useMessages } from "@/hooks/use-messages";
 import type { Messages } from "@/lib/i18n/en";
 import { RoundMarks } from "./degree-marks";
-import { laneLabel } from "./lane-label";
+import { laneFill, laneLabel, type LaneFill } from "./lane-words";
 
 /** Sort headers sit right-aligned over their numbers. */
 const HEADER = "justify-end text-xs text-muted-foreground";
-/** The add button, the course, its pass rate and a course survey question. Phones get narrower numbers, so the name keeps its room. */
-const ROW = "grid grid-cols-[2rem_minmax(0,1fr)_4rem_6rem] items-center gap-x-2 sm:grid-cols-[2rem_minmax(0,1fr)_5.5rem_6.5rem] sm:gap-x-3";
+/**
+ * The add button, the course, its pass rate and a course survey question. Phones get narrower numbers, so the name keeps
+ * its room. The survey column is at least as wide as its header, which `--survey-column` holds the width of.
+ */
+const ROW =
+  "grid grid-cols-[2rem_minmax(0,1fr)_4.25rem_var(--survey-column)] items-center gap-x-2 sm:grid-cols-[2rem_minmax(0,1fr)_5.5rem_minmax(6.5rem,var(--survey-column))] sm:gap-x-3";
+/** Beside both lines of a course. On phones the details below the name take the whole width instead. */
+const BESIDE_COURSE = "row-start-1 sm:row-end-3";
 
 interface CandidateTableProps {
   /** The lane the list shows. */
   lane: Lane;
+  /** What the lane holds of the year. */
+  fill: LaneFill | undefined;
   /** The code of the master's programme whose admission the courses' markers count towards. */
   master: string | undefined;
   listed: ListedRound[];
@@ -44,6 +54,7 @@ interface CandidateTableProps {
  */
 export function CandidateTable({
   lane,
+  fill,
   master,
   listed,
   courseList,
@@ -56,11 +67,27 @@ export function CandidateTable({
 }: CandidateTableProps) {
   const t = useMessages();
   const toChoose = listed.filter((l) => !l.fixed).length;
+  const filled = fill && laneFill(fill, t);
+  const { ref: surveyHeaderRef, width: surveyHeaderWidth } = useElementSize<HTMLDivElement>();
+  // The values of the survey column take 3rem.
+  const surveyColumn: CSSProperties & Record<"--survey-column", string> = { "--survey-column": `max(3rem, ${surveyHeaderWidth}px)` };
   return (
-    <section>
-      <div className={cn(ROW, "items-end border-b pb-2")}>
+    <section style={surveyColumn}>
+      {/* On phones the study periods scroll away, so this heading sticks and says how full the study period is. */}
+      <div className={cn(ROW, "sticky top-0 z-20 items-end border-b bg-background py-2 sm:static sm:pt-0")}>
         <h2 className="col-span-2 text-xl font-semibold">
-          {laneLabel(lane, t)} <span className="text-base font-normal text-muted-foreground">{t.planner.toChooseFrom(toChoose)}</span>
+          {laneLabel(lane, t)}{" "}
+          <span className="hidden text-base font-normal text-muted-foreground sm:inline">{t.planner.toChooseFrom(toChoose)}</span>
+          {filled && (
+            <span
+              className={cn(
+                "text-sm whitespace-nowrap tabular-nums sm:hidden",
+                filled.overfull ? "font-semibold text-grade-u" : "font-normal text-muted-foreground",
+              )}
+            >
+              {filled.text}
+            </span>
+          )}
         </h2>
         <SortHeader sortKey="passRate" label={t.list.columns.passRate} sort={sort} dir={dir} onSort={onSort} className={HEADER}>
           <span className="hidden sm:inline-flex">
@@ -68,12 +95,14 @@ export function CandidateTable({
           </span>
         </SortHeader>
         <SortHeader
+          ref={surveyHeaderRef}
           sortKey={surveySortKey(survey)}
           label={t.survey.questions[survey].short}
           sort={sort}
           dir={dir}
           onSort={onSort}
-          className={HEADER}
+          // Sized by its content, which sets the column's width.
+          className={cn(HEADER, "w-max justify-self-end")}
         >
           <SurveyColumnPicker question={survey} onPick={onPickSurvey} />
         </SortHeader>
@@ -161,6 +190,7 @@ interface CandidateProps extends ListedRound {
 function Candidate(props: CandidateProps) {
   const { round, survey, lane, master, courseList, fixed, picked, elsewhere, warnings, picks, marks, admission, onToggle } = props;
   const t = useMessages();
+  const canHover = useCanHover();
   const { requirement, stats } = round;
   const inOtherYear = Boolean(elsewhere?.year);
   // A round over several study periods gives only part of its credits in the one listed.
@@ -181,39 +211,48 @@ function Candidate(props: CandidateProps) {
     .filter(Boolean)
     .join(" · ");
   return (
-    <li className={cn(ROW, "border-b py-2.5", (picked || fixed) && "bg-row-hover", elsewhere && "text-muted-foreground")}>
-      {fixed ? (
-        <Locked name={round.name} />
-      ) : (
-        <button
-          type="button"
-          onClick={onToggle}
-          disabled={inOtherYear}
-          aria-pressed={picked}
-          aria-label={
-            elsewhere?.year
-              ? t.planner.inOtherYear(round.name, elsewhere.year)
-              : picked
-                ? t.planner.removeFromYear(round.name)
-                : t.planner.addToYear(round.name)
-          }
-          className={cn(
-            "grid size-8 place-items-center rounded-full border-2",
-            picked ? "border-primary bg-primary text-primary-foreground" : "border-border hover:border-primary",
-            inOtherYear && "cursor-not-allowed opacity-40 hover:border-border",
-          )}
-        >
-          {picked ? <CheckIcon className="size-4" /> : <PlusIcon className="size-4" />}
-        </button>
-      )}
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span className={cn("line-clamp-2", !elsewhere && "font-medium")}>
-            <CourseLink round={round} courseList={courseList} />
-          </span>
-          <RoundMarks picks={picks} marks={marks} admission={admission} master={master} />
-          {round.periods.length > 1 && <Badge variant="outline">{t.planner.runs(t.periods(round.periods))}</Badge>}
+    <li className={cn(ROW, "gap-y-0.5 border-b py-2.5", (picked || fixed) && "bg-row-hover", elsewhere && "text-muted-foreground")}>
+      <div className={cn(BESIDE_COURSE, "col-start-1")}>
+        {fixed ? (
+          <Locked name={round.name} />
+        ) : (
+          <button
+            type="button"
+            onClick={onToggle}
+            disabled={inOtherYear}
+            aria-pressed={picked}
+            aria-label={
+              elsewhere?.year
+                ? t.planner.inOtherYear(round.name, elsewhere.year)
+                : picked
+                  ? t.planner.removeFromYear(round.name)
+                  : t.planner.addToYear(round.name)
+            }
+            className={cn(
+              "relative grid size-8 place-items-center rounded-full border-2 after:absolute after:-inset-1.5",
+              picked ? "border-primary bg-primary text-primary-foreground" : "border-border hover:border-primary",
+              inOtherYear && "cursor-not-allowed opacity-40 hover:border-border",
+            )}
+          >
+            {picked ? <CheckIcon className="size-4" /> : <PlusIcon className="size-4" />}
+          </button>
+        )}
+      </div>
+      <div className="col-start-2 row-start-1 min-w-0 text-sm leading-snug wrap-break-word sm:self-end sm:text-base">
+        <span className={cn(!elsewhere && "font-medium")}>
+          <CourseLink round={round} courseList={courseList} />
         </span>
+        <RoundMarks picks={picks} marks={marks} admission={admission} master={master} />
+        {round.periods.length > 1 && (
+          <>
+            {" "}
+            <Badge variant="outline" className="align-middle">
+              {t.planner.runs(t.periods(round.periods))}
+            </Badge>
+          </>
+        )}
+      </div>
+      <div className="col-start-2 col-end-5 row-start-2 flex min-w-0 flex-col gap-0.5 self-start sm:col-end-3">
         <span className="text-xs text-muted-foreground">{details}</span>
         {warnings.map((warning) => {
           const text = warningText(warning, t);
@@ -233,11 +272,17 @@ function Candidate(props: CandidateProps) {
       </div>
       {stats ? (
         <>
-          <PassRateCell grades={stats.recentGrades} muted={Boolean(elsewhere)} />
-          <SurveyCell question={survey} answers={stats.surveyAnswers[survey]} muted={Boolean(elsewhere)} />
+          <div className={cn(BESIDE_COURSE, "col-start-3 flex justify-end")}>
+            <PassRateCell grades={stats.recentGrades} muted={Boolean(elsewhere)} interactive={canHover} />
+          </div>
+          <div className={cn(BESIDE_COURSE, "col-start-4 flex justify-end")}>
+            <SurveyCell question={survey} answers={stats.surveyAnswers[survey]} muted={Boolean(elsewhere)} interactive={canHover} />
+          </div>
         </>
       ) : (
-        <span className="col-span-2 text-right text-xs text-muted-foreground">{round.pending ? t.newCourse : t.noResultsYet}</span>
+        <span className={cn(BESIDE_COURSE, "col-start-3 col-end-5 text-right text-xs text-muted-foreground")}>
+          {round.pending ? t.newCourse : t.noResultsYet}
+        </span>
       )}
     </li>
   );
