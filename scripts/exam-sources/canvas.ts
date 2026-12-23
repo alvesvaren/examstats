@@ -150,8 +150,11 @@ export function itemsOfModules(html: string, courseUrl: string): ModuleItems {
 const SAYS_NOTHING =
   /^(länk|link|pdf|pdf-file?|file?|bilaga|här|here|förhandsgranska dokumentet|preview the document|(skanna|scan)[ _-].*)?[.:]?$/i;
 
-/** The last month that can have an exam of a course created on `date`. Its last re-exam is in the autumn of the year after. */
-const lastMonthOf = (date: string) => `${Number(date.slice(0, YEAR_LENGTH)) + 1}-10`;
+/**
+ * The month after the last exam of a course created on `date`. Teachers create a spring course in the autumn before, and
+ * its last re-exam can be in January, two years after it was created.
+ */
+const monthAfterExamsOf = (date: string) => `${Number(date.slice(0, YEAR_LENGTH)) + 2}-02`;
 
 /**
  * The exam files among `links`, for every course code that the course goes by or that a file's name mentions. When most
@@ -173,9 +176,12 @@ export function examFilesOf(links: readonly FileLink[], course: Pick<Course, "co
     const codes = courseCodesIn([course.course_code, course.name, ...names].join(" "));
     return { name: names.join(" "), file, codes, url };
   });
-  const latest = course.created_at ? lastMonthOf(course.created_at) : "";
+  const latest = course.created_at ? monthAfterExamsOf(course.created_at) : "";
+  // A page can link to a file twice, and only one of the links need say when its exam was.
+  const dated = new Set(files.flatMap(({ file, url }) => (!file.otherDate && file.date.length > YEAR_LENGTH ? [url] : [])));
+  const settledFiles = files.filter(({ file, url }) => !file.otherDate || !dated.has(url));
   // A course can link to files of other courses and sites, which can have another order.
-  return [...Map.groupBy(files, ({ url }) => url.slice(0, url.lastIndexOf("/"))).values()].flatMap((folder) => {
+  return [...Map.groupBy(settledFiles, ({ url }) => url.slice(0, url.lastIndexOf("/"))).values()].flatMap((folder) => {
     const isDayFirst = digitOrderOf(folder, latest) === "day";
     return folder.flatMap(({ file, codes, url }) => {
       const { date, otherDate } = file;

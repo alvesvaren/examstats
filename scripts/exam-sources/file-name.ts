@@ -60,7 +60,7 @@ const DATES: readonly (readonly [RegExp, (...groups: string[]) => string])[] = [
   [pattern(`${YEAR}[-_. ]?${MONTH}[-_. ]?${DAY}`), (year, month, day) => knownDate(year, month, day)],
   [pattern(`${YEAR}\\.${DAY}\\.${MONTH}`), (year, day, month) => knownDate(year, month, day)],
   [pattern(`${YEAR}[-_](0?[1-9]|1[0-2])[-_](\\d\\d?)`), (year, month, day) => knownDate(year, twoDigits(month), twoDigits(day))],
-  [pattern(`(\\d\\d?)/(\\d\\d?)[- ]${YEAR}`), (day, month, year) => knownDate(year, twoDigits(month), twoDigits(day))],
+  [pattern(`(\\d\\d?)/(\\d\\d?)[-/ ]${YEAR}`), (day, month, year) => knownDate(year, twoDigits(month), twoDigits(day))],
   [pattern(`${DAY}[-_. ]?${MONTH}[-_. ]?${YEAR}`), (day, month, year) => knownDate(year, month, day)],
   [pattern(`${MONTH}[-_]${DAY}[-_]${YEAR}`), (month, day, year) => knownDate(year, month, day)],
   [pattern(`${NAMED_MONTH}[-_ ]?(\\d\\d?),?[-_ ]${YEAR}`), (month, day, year) => knownDate(year, monthNumber(month), twoDigits(day))],
@@ -175,6 +175,8 @@ export function examFilesIn(files: readonly { name: string; url: string }[], pat
 
 /** The length of a date that is only a year. */
 export const YEAR_LENGTH = 4;
+/** The length of a date with its month but no day. */
+const MONTH_LENGTH = 7;
 /** The length of a date with its day. */
 const DAY_LENGTH = 10;
 
@@ -194,6 +196,18 @@ function datesIn(text: string): string[] {
   }).toSorted((a, b) => b.length - a.length);
 }
 
+/**
+ * `day` in the year of `month`, when they are the same month of different years. One of them is then wrong, as in
+ * "Tentamen_2025_january.pdf" beside "Exam 17/1/2026", and the results tell which.
+ */
+const inYearOf = (month: string | undefined, day: string): string | undefined =>
+  month?.length === MONTH_LENGTH &&
+  day.length === DAY_LENGTH &&
+  !day.startsWith(month) &&
+  day.slice(YEAR_LENGTH).startsWith(month.slice(YEAR_LENGTH))
+    ? knownDate(month.slice(0, YEAR_LENGTH), month.slice(-2), day.slice(-2)) || undefined
+    : undefined;
+
 /** Six digits in a row, which can start with the year or the day. */
 const SIX_DIGITS = /(?<!\d)(\d\d)(\d\d)(\d\d)(?!\d)/;
 
@@ -210,11 +224,17 @@ function dateOf(names: readonly string[]): Pick<ExamFile, "otherDate"> & { date?
   const confirmed = hint && days.find((date) => date.startsWith(hint));
   const date = confirmed ?? days[0] ?? dates.toSorted((a, b) => b.length - a.length)[0];
   const digits = names.map((name) => SIX_DIGITS.exec(name)).find(Boolean);
+  const otherDate = date && inYearOf(hint, date);
+  if (otherDate) return { date, otherDate };
   if (confirmed || !digits) return { date };
   const [, first = "", month, last = ""] = digits;
   const readings = [knownDate(`20${first}`, month, last), knownDate(`20${last}`, month, first)];
-  const otherDate = readings.find((reading) => reading !== date && days.includes(reading));
-  return { date, ...(date && readings.includes(date) && otherDate && { otherDate }) };
+  // "ht13" and "vt13" say which study year the exam is of. Its re-exams go on into the next year.
+  const term = /(?<![a-z])[hv]t[- _]?(\d\d)(?!\d)/.exec(names.join(" "))?.[1];
+  const ofTerm = readings.filter((reading) => reading && term && [0, 1].includes(Number(reading.slice(2, YEAR_LENGTH)) - Number(term)));
+  if (ofTerm.length === 1) return { date: ofTerm[0] };
+  const otherReading = readings.find((reading) => reading !== date && days.includes(reading));
+  return { date, ...(date && readings.includes(date) && otherReading && { otherDate: otherReading }) };
 }
 
 type ReadDate = ReturnType<typeof dateOf>;
@@ -229,7 +249,9 @@ function withDateBeside(own: ReadDate, beside: string): ReadDate {
   // Six digits beside a file, often of the exam beside its solutions, can mean two days just as its own can.
   if (!date || (!sure && date === own.date)) return own;
   if (date.startsWith(own.date ?? "")) return { date };
-  return date.length > YEAR_LENGTH && own.otherDate?.startsWith(date) ? { date: own.otherDate } : own;
+  if (date.length > YEAR_LENGTH && own.otherDate?.startsWith(date)) return { date: own.otherDate };
+  const otherDate = inYearOf(own.date, date);
+  return otherDate ? { date, otherDate } : own;
 }
 
 /** The date in `text`, unless it has several and so does not say which one counts. */

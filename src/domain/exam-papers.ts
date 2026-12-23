@@ -10,7 +10,7 @@ const paperDate = z.union([z.iso.date(), z.string().regex(/^\d{4}(-(0[1-9]|1[0-2
 export const examPaperSchema = z.object({
   /** Null when the source does not say when the exam was. */
   date: paperDate.nullable(),
-  /** The other day that a name such as "180820" can mean, which counts when only that day had an exam. */
+  /** The other day that a name such as "180820" can mean, or one with two years. It counts when only that day had an exam. */
   otherDate: z.iso.date().optional(),
   /** A quiz is a "dugga", a smaller test during the course. */
   kind: z.enum(["exam", "quiz"]),
@@ -44,6 +44,8 @@ const has = ({ paper, solution }: ExamPaper) => Number(paper !== null) + Number(
 
 const examSittings = (parts: readonly Part[]) => parts.filter(isExam).flatMap((part) => part.sittings);
 
+const yearAfter = (date: string) => `${Number(date.slice(0, 4)) + 1}${date.slice(4)}`;
+
 /**
  * `papers` with their dates settled by the course's results and by each other. A name that can mean two days means the
  * one with an exam, and a month with a single exam gives its day.
@@ -51,14 +53,18 @@ const examSittings = (parts: readonly Part[]) => parts.filter(isExam).flatMap((p
 function withDays(papers: readonly ExamPaper[], parts: readonly Part[]): ExamPaper[] {
   const sittings = new Set(examSittings(parts).map((sitting) => sitting.date));
   const certain = papers.flatMap(({ date, otherDate }) => (date && !otherDate ? [date] : []));
-  const firstSitting = [...sittings].toSorted()[0] ?? "";
+  const ordered = [...sittings].toSorted();
+  const firstSitting = ordered[0] ?? "";
+  const lastSitting = ordered.at(-1) ?? "";
   const firstCertain = certain.toSorted()[0] ?? firstSitting;
   const read = papers.map(({ otherDate, ...paper }) => {
     const isKnown = sittings.has(paper.date ?? "") || certain.includes(paper.date ?? "");
     // The results do not go back to every exam, so they say nothing of a day before the first when the papers go back that far.
     // Solutions without their exam are likelier to be of a day that had one.
     const isOlder = paper.paper !== null && (paper.date ?? "") < firstSitting && (paper.date ?? "") >= firstCertain;
-    const isMoved = paper.kind === "exam" && otherDate && !isKnown && !isOlder && sittings.has(otherDate);
+    // The results of a new exam can come weeks after its paper.
+    const isNewer = (paper.date ?? "") > lastSitting && (paper.date ?? "") <= yearAfter(lastSitting);
+    const isMoved = paper.kind === "exam" && otherDate && !isKnown && !isOlder && !isNewer && sittings.has(otherDate);
     return isMoved ? { ...paper, date: otherDate } : paper;
   });
   const days = new Set([

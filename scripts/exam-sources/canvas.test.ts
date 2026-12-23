@@ -108,8 +108,19 @@ describe("examFilesOf", () => {
     expect([file!.date, file!.otherDate]).toEqual(["2021-08-23", undefined]);
   });
 
+  it("trusts the link that says when the exam was, when a page links to the file twice", () => {
+    const links = ["", "Januari 2016"].map((text) => ({ url: fileUrl(1), names: ["tenta050116.pdf", text], context: "", line: "" }));
+    expect(new Set(examFilesOf(links, course).map((f) => f.date))).toEqual(new Set(["2016-01-05"]));
+  });
+
   it("reads six digits in the order that the other files of the folder have, or that the year of the course allows", () => {
     expect(datesOf(["tenta171220.pdf"])).toEqual(["2017-12-20"]);
+    expect(
+      datesOf(
+        ["fints_260105.pdf", "fints_250607.pdf"].map((name) => `tenta_${name}`),
+        "2024-09-24T00:00:00Z",
+      ),
+    ).toEqual(["2026-01-05", "2025-06-07"]);
     expect(datesOf(["tenta201217.pdf", "tenta310818.pdf"])).toEqual(["2017-12-20", "2018-08-31"]);
     expect(datesOf(["tenta201217.pdf", "tenta241015.pdf"], "2020-05-20T19:51:01Z")).toEqual(["2017-12-20", "2015-10-24"]);
   });

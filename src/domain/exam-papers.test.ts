@@ -49,6 +49,12 @@ describe("papersOf", () => {
     expect(papersOf([paper("2019-01"), paper("2019-01-15")], parts)).toHaveLength(1);
   });
 
+  it("does not move the day of an exam that the results do not have yet", () => {
+    const parts = ["2024-08-26", "2026-06-03"].map((day) => part("Tentamen", day, 7));
+    expect(papersOf([paper("2026-08-24", { otherDate: "2024-08-26" })], parts)[0]!.date).toBe("2026-08-24");
+    expect(papersOf([paper("2028-08-24", { otherDate: "2024-08-26" })], parts)[0]!.date).toBe("2024-08-26");
+  });
+
   it("does not move a day from before the results when other papers are as old, or that another paper has", () => {
     const early = paper("2009-01-12", { otherDate: "2012-01-09" });
     const parts2012 = [part("Tentamen", "2012-01-09", 7)];
