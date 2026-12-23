@@ -76,7 +76,9 @@ const COMMENT = /<!--.*?-->/gs;
 export const withoutComments = (html: string) => html.replaceAll(COMMENT, "");
 const LINE_START = /<(?:p|li|div|br|h\d|tr)\b/gi;
 const LINE_END = /<a\s|<\/?(?:p|li|div|h\d|tr|td)\b|<br/i;
-const CELL_START = /<t[dh]\b/gi;
+const CELL_START = /<t[dh]\b/i;
+/** More columns or rows than any table of exams has. */
+const MAX_SPAN = 100;
 const SOLUTIONS_LINK = /^(<\/a>)?(\s|&nbsp;|,|och|and|<\/?span[^>]*>)*<a\s[^>]*>[^<]*(lös|sol|svar|facit)[^<]*<\/a>/i;
 const HEADING = /<(h\d|strong|summary)\b[^>]*>(.*?)<\/\1>/gis;
 /** What can say which year the files below it are of. */
@@ -126,13 +128,35 @@ function textAfter(rest: string): string {
   return textOf(solutions ? (rest.slice(solutions.length).split(LINE_END, 1)[0] ?? "") : text);
 }
 
+/** How many columns or rows a table cell takes up. */
+const spanOf = (cell: string, name: "colspan" | "rowspan") => {
+  const span = Number(attribute(/^<td[^>]*>/i.exec(cell)?.[0] ?? "", name)) || 1;
+  return Math.min(Math.max(span, 1), MAX_SPAN);
+};
+
 /** The first cell of the table column that a link right after `before` is in. */
 function columnOf(before: string): string {
   const table = before.slice(before.toLowerCase().lastIndexOf("<table"));
   if (!/^<table/i.test(table) || /<\/table/i.test(table)) return "";
+  /** The cell of each column in the row so far, and how many more rows it goes on for. */
+  let columns: { cell: string; rowsLeft: number }[] = [];
+  let headings: string[] = [];
+  let column = -1;
   const rows = table.split(/<tr\b/i).slice(1);
-  const column = [...(rows.at(-1) ?? "").matchAll(CELL_START)].length;
-  return rows.length > 1 && column > 0 ? textOf(`<td${rows[0]!.split(CELL_START)[column] ?? ""}`) : "";
+  for (const [index, row] of rows.entries()) {
+    const above = columns;
+    columns = [];
+    for (const [i, { cell, rowsLeft }] of above.entries()) if (rowsLeft > 0) columns[i] = { cell, rowsLeft: rowsLeft - 1 };
+    column = -1;
+    for (const part of row.split(CELL_START).slice(1)) {
+      const cell = `<td${part}`;
+      do column++;
+      while (columns[column]);
+      for (let i = 0; i < spanOf(cell, "colspan"); i++) columns[column + i] = { cell, rowsLeft: spanOf(cell, "rowspan") - 1 };
+    }
+    if (index === 0) headings = Array.from(columns, (heading) => heading?.cell ?? "");
+  }
+  return rows.length > 1 && column >= 0 ? textOf(headings[column] ?? "") : "";
 }
 
 /** The headings in `html` and where each ends, with the year of those that name one. */
@@ -227,24 +251,44 @@ const WITH_SOLUTIONS = /(?<![a-zåäö])(med|with) (lösning|solution)[a-zåäö
 /** Says when the exam that a link names was, as in "Here is the exam from 29 October 2026". */
 const FROM_DAY = /^\s*(från|from|given|den|for|för)(?![a-zåäö])|^\s*[,:]\s*\d\d[.-]?\d\d[.-]?\d\d(?!\d)/i;
 
-/** Which of its year's exams one is, as in "Ordinarie tenta", "Andra omtentan" and "Tenta 3", each in a group of its own. */
-const SITTING =
-  /(ordinarie|(?<![a-z])examens?(?![a-z]))|((?:första|first) (?:om|re-?ex)|(?<!(?:andra|second) )re-?exam|omtenta(?:men)?[-_ ]*1(?!\d))|((?:andra|second) (?:om|re-?ex)|omtenta(?:men)?[-_ ]*2(?!\d))|(?<!om|del)(?:tenta(?:men)?|exam)[-_ ]*([1-3])(?!\d)/gi;
+/** A day before a link, which is that of its exam. */
+const DAY = /(?<!\d)(?:20)?\d\d[.-]?\d\d[.-]?\d\d(?!\d)/;
 
-/** "2022:23" in a name. */
-const STUDY_YEAR = /20(\d\d)[-_:/ ]?(\d\d)(?!\d)/;
+/**
+ * Which of its year's exams one is, as in "Ordinarie tenta", "Andra omtentan" and "Tenta 3", each in a group of its own.
+ * A plain "re-exam" stands beside a "second re-exam", but a plain "omtenta" can be either and matches without a group.
+ */
+const SITTING = new RegExp(
+  [
+    /(ordinarie|(?<![a-z])examens?(?![a-z]))/,
+    /((?:första|first) (?:om|re-?ex)|omtenta(?:men)?[-_ ]*1(?!\d)|re-?exam(?!(?:ination)?[-_ ]*2(?!\d)))/,
+    /((?:andra|second) (?:om|re-?ex)|(?:omtenta(?:men)?|re-?exam(?:ination)?)[-_ ]*2(?!\d))/,
+    /(?<!om|del|re-?)(?:tenta(?:men)?|exam)[-_ ]*([1-3])(?!\d)/,
+    /omtenta/,
+  ]
+    .map(({ source }) => source)
+    .join("|"),
+  "gi",
+);
 
-const isStudyYearIn = (text: string) => {
-  const [, from, to] = STUDY_YEAR.exec(text) ?? [];
-  return Boolean(from) && Number(to) === Number(from) + 1;
-};
+/** A part of an exam, as in "Tenta 1 2023 del A". */
+const PART = /(?<![a-zåäö])(?:del|part)[-_ ]*([1-9a-d])(?![a-zåäö\d])/i;
+
+/** Whether `text` has the study year that starts in `year`, as in "2022:23" and "2022-2023". */
+const isStudyYearIn = (text: string, year: string) =>
+  new RegExp(`${year}\\s*[-–_:/ ]?\\s*(?:20)?${String(Number(year) + 1).slice(2)}(?!\\d)`).test(text);
+
+/** The number that a match of `SITTING` says, or 0 for a plain "omtenta". */
+const numberOf = ([, ...groups]: RegExpExecArray) => Number(groups.at(-1) ?? groups.findIndex(Boolean) + 1);
 
 /** The number in the year of the exam that a link is to, when its line or name says it. */
 function sittingOf(line: string, names: readonly string[]): number | undefined {
   // The link's own words end its line, as in "Andra [omtentan]", and a line can go on from one exam to the next.
-  const [, ...groups] = [...`${names.join(" ")} ${line} ${names.at(-1)}`.matchAll(SITTING)].at(-1) ?? [];
-  const number = Number(groups.at(-1) ?? groups.findIndex(Boolean) + 1);
-  return number > 0 ? number : undefined;
+  const own = names.join(" ");
+  const last = [...`${own} ${line} ${names.at(-1)}`.matchAll(SITTING)].map(numberOf).at(-1);
+  // "Omtenta" on a link to "Omtenta1_2019.pdf" says less than the name.
+  const number = last === 0 ? Math.max(...[...own.matchAll(SITTING)].map(numberOf), 0) : last;
+  return number || undefined;
 }
 
 /**
@@ -262,9 +306,11 @@ function examOfYear(link: FileLink, names: readonly string[], named: ExamFile | 
   const isHeadingStudyYear = yearAfter ? Boolean(endAfter) : Boolean(link.isStudyYear);
   // "TMA976_2023_Exam2.pdf" stands under "2022/2023".
   const isInHeading = isHeadingStudyYear && year && [0, 1].includes(Number(file.date) - Number(year));
-  const isStudyYear = isInHeading || isStudyYearIn(names.join(" ")) || /(?<![a-zåäö])ht[- _]?\d\d(?!\d)/i.test(names.join(" "));
-  const variant = String(number);
-  return { ...file, ...(isInHeading && { date: year }), variant, label: `${variant} `, sitting: { number, isStudyYear } };
+  const isStudyYear =
+    isInHeading || isStudyYearIn(`${names.join(" ")} ${line}`, file.date) || /(?<![a-zåäö])ht[- _]?\d\d(?!\d)/i.test(names.join(" "));
+  const part = PART.exec(names.join(" "))?.[1]?.toUpperCase();
+  const variant = part ? `${number} ${part}` : String(number);
+  return { ...file, ...(isInHeading && { date: year }), variant, label: variant, sitting: { number, isStudyYear } };
 }
 
 const yearsAfter = (date: string, years: number) => String(Number(date.slice(0, YEAR_LENGTH)) + years);
@@ -315,7 +361,9 @@ export function examFilesOf(links: readonly FileLink[], course: Pick<Course, "co
     // "Lösning" on a link and "MVE013_231023.pdf" on its file say more together than apart.
     const read = readFileName(names, line);
     const hasDay = read && read.date.length > YEAR_LENGTH;
-    const file = hasDay ? read : examOfYear(link, names, (FROM_DAY.test(after) ? readFileName(names, after) : null) ?? read);
+    const file = hasDay
+      ? read
+      : examOfYear(link, names, (FROM_DAY.test(after) && !DAY.test(line) ? readFileName(names, after) : null) ?? read);
     // A link such as "Series solutions" on a line with a year is seldom of an exam.
     const isVague = file?.date.length === YEAR_LENGTH && !mentionsExams([...names, line].join(" "));
     if (!file || isVague || !mentionsExams([...names, context].join(" "))) return [];

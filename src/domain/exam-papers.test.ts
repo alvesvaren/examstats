@@ -77,6 +77,20 @@ describe("papersOf", () => {
       expect(nth("2025", 2, false, autumn)).toEqual(["2026"]);
     });
 
+    it("gives only the year when the results seem to lack the first re-exam", () => {
+      const lacking = [...autumn, ...course(["2021-10-29", 71], ["2022-01-05", 20], ["2024-11-01", 75], ["2025-08-21", 12])];
+      expect(nth("2024", 1, false, lacking)).toEqual(["2024-11-01"]);
+      expect(nth("2024", 2, false, lacking)).toEqual(["2025"]);
+    });
+
+    it("keeps the parts of an exam apart on its day", () => {
+      const parts = ["1 A", "1 B"].map((variant) => paper("2023", { variant, sitting: { number: 1, isStudyYear: false } }));
+      expect(papersOf(parts, autumn).map((p) => [p.date, p.variant])).toEqual([
+        ["2023-10-27", "A"],
+        ["2023-10-27", "B"],
+      ]);
+    });
+
     it("leaves out an exam whose year would be a guess", () => {
       expect(nth("2022", 1, false, winter)).toEqual([]);
       expect(nth("2022", 2, true, course(["2022-06-03", 31], ["2023-06-02", 38]))).toEqual([]);

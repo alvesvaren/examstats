@@ -59,6 +59,8 @@ const MIN_REGULAR = 10;
 const MIN_REGULAR_SHARE = 0.5;
 /** Two exams of about the same size closer than this are not a regular exam and its re-exam. */
 const MIN_DAYS_APART = 60;
+/** A first re-exam later than usual by more than this is more likely the second. */
+const MAX_DAYS_LATE = 90;
 /** The regular exam and two re-exams. With more, some days are of other exams or of results that came late. */
 const MAX_SITTINGS = 3;
 
@@ -72,14 +74,24 @@ const monthOf = ({ date }: ExamDay) => Number(date.slice(5, 7));
 const middleOf = (numbers: readonly number[]) => numbers.toSorted((a, b) => a - b)[Math.floor(numbers.length / 2)] ?? 0;
 const largestOf = (days: readonly ExamDay[]) => days.toSorted((a, b) => b.students - a.students)[0];
 
-/** The days of a course's exams in order, with the usual month and number of students of its regular exam: the largest of each year. */
+/** The days of a course's exams in order, with the usual month and number of students of its regular exam, the largest of each year, and the usual wait for the next. */
 function examDays(parts: readonly Part[]) {
   const days = [...Map.groupBy(examSittings(parts), ({ date }) => date)]
     .map(([date, same]) => ({ date, students: same.reduce((sum, { grades }) => sum + attemptsOf(grades), 0) }))
     .toSorted((a, b) => a.date.localeCompare(b.date));
   const regulars = [...Map.groupBy(days, ({ date }) => date.slice(0, 4)).values()].flatMap((year) => largestOf(year) ?? []);
   const [month = []] = [...Map.groupBy(regulars, monthOf).values()].toSorted((a, b) => b.length - a.length);
-  return { days, usualMonth: month[0] && monthOf(month[0]), usualStudents: middleOf(regulars.map(({ students }) => students)) };
+  /** How long after each regular exam the next exam was. */
+  const waits = regulars.flatMap((regular) => {
+    const next = days.find(({ date }) => daysBetween(regular.date, date) >= MIN_DAYS_APART);
+    return next && daysBetween(regular.date, next.date) < RE_EXAM_DAYS ? [daysBetween(regular.date, next.date)] : [];
+  });
+  return {
+    days,
+    usualWait: middleOf(waits),
+    usualMonth: month[0] && monthOf(month[0]),
+    usualStudents: middleOf(regulars.map(({ students }) => students)),
+  };
 }
 
 /**
@@ -90,7 +102,7 @@ function examDays(parts: readonly Part[]) {
 function onDayOfSitting({ sitting, ...paper }: ExamPaper, parts: readonly Part[]): ExamPaper | null {
   if (!sitting || !paper.date) return paper;
   const { number, isStudyYear } = sitting;
-  const { days, usualMonth, usualStudents } = examDays(parts);
+  const { days, usualMonth, usualStudents, usualWait } = examDays(parts);
   const next = yearAfter(paper.date);
   if (!usualMonth) return number === 1 && !isStudyYear ? paper : null;
   const isAutumn = usualMonth > 7;
@@ -103,8 +115,11 @@ function onDayOfSitting({ sitting, ...paper }: ExamPaper, parts: readonly Part[]
     const near = days.filter(({ date }) => Math.abs(daysBetween(regular.date, date)) < MIN_DAYS_APART);
     const sameYear = days.filter(({ date }) => date >= regular.date && daysBetween(regular.date, date) < RE_EXAM_DAYS);
     const day = near.length === 1 && sameYear.length <= MAX_SITTINGS ? sameYear[number - 1] : undefined;
-    const { variant: _, ...single } = paper;
-    if (day) return { ...single, date: day.date };
+    // The results can lack the first re-exam, and then the second one comes next.
+    const isLate = day && number === 2 && sameYear.length < MAX_SITTINGS && daysBetween(regular.date, day.date) > usualWait + MAX_DAYS_LATE;
+    const { variant, ...single } = paper;
+    const part = variant?.split(" ")[1];
+    if (day && !isLate) return { ...single, ...(part && { variant: part }), date: day.date };
   }
   if (isAutumn && usualMonth < 12) return { ...paper, date: number === 1 ? paper.date : next };
   if (isStudyYear) return { ...paper, date: next };
