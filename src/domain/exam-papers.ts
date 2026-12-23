@@ -56,7 +56,8 @@ function withDays(papers: readonly ExamPaper[], parts: readonly Part[]): ExamPap
   const read = papers.map(({ otherDate, ...paper }) => {
     const isKnown = sittings.has(paper.date ?? "") || certain.includes(paper.date ?? "");
     // The results do not go back to every exam, so they say nothing of a day before the first when the papers go back that far.
-    const isOlder = (paper.date ?? "") < firstSitting && (paper.date ?? "") >= firstCertain;
+    // Solutions without their exam are likelier to be of a day that had one.
+    const isOlder = paper.paper !== null && (paper.date ?? "") < firstSitting && (paper.date ?? "") >= firstCertain;
     const isMoved = paper.kind === "exam" && otherDate && !isKnown && !isOlder && sittings.has(otherDate);
     return isMoved ? { ...paper, date: otherDate } : paper;
   });

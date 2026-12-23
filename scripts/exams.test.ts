@@ -239,7 +239,14 @@ describe("archives of one course", () => {
 
   it("takes the course from the file name", () => {
     const folder = "DAT341_Applied_machine_learning/Exam";
-    expect(readAll(readAppliedMlPath, `${folder}/DIT867_DAT341_2023_mar.pdf`, `${folder}/DAT341_Take-home exam.pdf`)).toEqual([
+    expect(
+      readAll(
+        readAppliedMlPath,
+        `${folder}/DIT867_DAT341_2023_mar.pdf`,
+        `${folder}/DAT341_Take-home exam.pdf`,
+        `${folder}/DIT866_DAT340_2019_mar.pdf`,
+      ),
+    ).toEqual([
       ["DIT867", "2023-03", false],
       ["DAT341", "2023-03", false],
     ]);

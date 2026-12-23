@@ -158,11 +158,14 @@ export const readVectorFieldsPath: ReadPath = (path) => {
 
 const APPLIED_ML_PATH = /^DAT341_Applied_machine_learning\/Exam\/((?:DIT\d+_)?DAT34\d_[^/]+\.pdf)$/;
 
-/** "DAT341_Applied_machine_learning/Exam/DIT867_DAT341_2023_mar.pdf". The files without a code or a date are something else. */
+/**
+ * "DAT341_Applied_machine_learning/Exam/DIT867_DAT341_2023_mar.pdf". The files without a code or a date are something
+ * else, and those from before 2022 are the same files as on chalmerstenta.se, which knows their days.
+ */
 export const readAppliedMlPath: ReadPath = (path) => {
   const name = APPLIED_ML_PATH.exec(path)?.[1] ?? "";
   const file = readFileName([name]);
-  return file ? courseCodesIn(name).map((code) => ({ ...file, code })) : [];
+  return file && file.date >= "2022" ? courseCodesIn(name).map((code) => ({ ...file, code })) : [];
 };
 
 /** SKIP, for students of the former IT faculty, whose courses GU and Chalmers share. */
