@@ -10,7 +10,7 @@ import { z } from "zod";
 import { snapshotSchema } from "../src/domain/snapshot.ts";
 import {
   COURSE_IMAGE_SIZE,
-  COURSE_DESCRIPTION,
+  courseDescription,
   courseHeading,
   HOME_DESCRIPTION,
   HOME_HEADING,
@@ -115,7 +115,7 @@ export function pageMeta(): Plugin {
         for (const course of snapshot.courses) {
           const tags = headTags({
             heading: courseHeading(course),
-            description: COURSE_DESCRIPTION,
+            description: courseDescription(course),
             path: `course/${encodeURIComponent(course.code)}`,
             image: courseImage(course.code, version),
           });

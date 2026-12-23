@@ -1,114 +1,191 @@
-import { useState } from "react";
+import { useState, type KeyboardEvent, type PointerEvent } from "react";
 import { cn } from "cn";
 import { GradeTally } from "@/components/grade";
 import { GRADE_STYLE } from "@/components/grade-style";
 import { attemptsOf, passRateOf, type GradeCounts } from "@/domain/grades";
 import type { Part } from "@/domain/course-stats";
+import type { ExamPaper } from "@/domain/exam-papers";
 import { layoutColumns, stackSegments } from "@/domain/timeline";
 import { useElementSize } from "@/hooks/use-element-size";
 import { useMessages } from "@/hooks/use-messages";
+import { useScrollToX } from "@/hooks/use-scroll-to-x";
+import { SittingDetails } from "./sitting-details";
 
 /** The chart draws in real pixels, so the gaps below are exact at every width. */
-const HEIGHT = 280;
-const AXIS_LEFT = 40;
+const HEIGHT = 284;
+/** The percentages stand outside the scrolling box, so they stay in view. */
+const AXIS_WIDTH = 44;
 const TOP = 8;
-const BOTTOM = 26;
+const BOTTOM = 30;
 const PLOT_HEIGHT = HEIGHT - TOP - BOTTOM;
 const GRID_SHARES = [0, 0.5, 1];
 const GRADE_GAP = 1;
 const EXAM_GAP = 2;
+/** The mark under a column whose paper is available. */
+const MARK_GAP = 4;
+const MARK_HEIGHT = 3;
 const MIN_COLUMN_WIDTH = 3;
 /** Below this width the chart scrolls sideways instead of squeezing columns. Courses with many exams scroll too. */
-const MIN_CHART_WIDTH = 640;
+const MIN_CHART_WIDTH = 600;
 const MIN_YEAR_LABEL_GAP = 44;
+const YEAR_LABEL_WIDTH = 28;
 /** Near an edge the tooltip anchors to that edge instead of centring on the column. */
 const TOOLTIP_EDGE_SHARE = 0.2;
 
 const y = (share: number) => Math.round(TOP + PLOT_HEIGHT * (1 - share));
 
-/** One column per sitting, oldest first. Width shows attempts, height splits them by grade. */
-export function ExamTimeline({ part }: { part: Part }) {
+interface ExamTimelineProps {
+  part: Part;
+  /** The papers of the part's exams. */
+  papers: readonly ExamPaper[];
+  /** The day of the picked sitting. A day without one picks none. */
+  selected: string | undefined;
+  onSelect: (date: string | undefined) => void;
+}
+
+/**
+ * One column per sitting, oldest first. Width shows attempts, height splits them by grade, and a mark under a column says
+ * that its paper is available. Picking a column shows its numbers and links below.
+ */
+export function ExamTimeline({ part, papers, selected, onSelect }: ExamTimelineProps) {
   // The tooltip lives outside the scrolling box, so it records the scroll offset it was opened at.
   const t = useMessages();
   const [hovered, setHovered] = useState<{ index: number; scrollLeft: number } | null>(null);
   const { ref, width: viewportWidth } = useElementSize<HTMLDivElement>();
 
   const items = part.sittings.map((sitting) => ({ ...sitting, attempts: attemptsOf(sitting.grades) }));
-  const width = Math.max(viewportWidth, MIN_CHART_WIDTH, AXIS_LEFT + items.length * (MIN_COLUMN_WIDTH + EXAM_GAP));
+  const width = Math.max(viewportWidth, MIN_CHART_WIDTH, items.length * (MIN_COLUMN_WIDTH + EXAM_GAP));
   // Edges are rounded to whole pixels so every gap renders sharp and equally wide.
-  const columns = layoutColumns(items, { width: width - AXIS_LEFT, gap: EXAM_GAP, minWidth: MIN_COLUMN_WIDTH }).map((column) => {
+  const columns = layoutColumns(items, { width, gap: EXAM_GAP, minWidth: MIN_COLUMN_WIDTH }).map((column) => {
     const x = Math.round(column.x);
     return { ...column, x, width: Math.round(column.x + column.width) - x };
   });
+  const centerOf = (index: number) => columns[index]!.x + columns[index]!.width / 2;
   const yearLabels = columns.reduce<{ year: string; x: number }[]>((labels, column) => {
     const year = column.item.date.slice(0, 4);
+    const x = Math.min(column.x, width - YEAR_LABEL_WIDTH);
     const previous = labels.at(-1);
-    if (!previous || (year !== previous.year && column.x - previous.x >= MIN_YEAR_LABEL_GAP)) labels.push({ year, x: column.x });
+    if (!previous || (year !== previous.year && x - previous.x >= MIN_YEAR_LABEL_GAP)) labels.push({ year, x });
     return labels;
   }, []);
-  const active = hovered && columns[hovered.index];
+  const daysWithPaper = new Set(papers.map((paper) => paper.date));
   const [first] = part.sittings;
   const last = part.sittings.at(-1);
-  const hover = (index: number) => setHovered({ index, scrollLeft: ref.current?.scrollLeft ?? 0 });
+
+  const selectedIndex = items.findIndex((item) => item.date === selected);
+  const picked = items[selectedIndex];
+  // The newest exams are at the right edge, which a phone does not have room for.
+  const scrollToX = useScrollToX(ref, picked ? centerOf(selectedIndex) : width);
+  const select = (index: number) => {
+    onSelect(items[index]?.date);
+    scrollToX(centerOf(index));
+  };
+  const lastIndex = items.length - 1;
+  const previousIndex = picked ? selectedIndex - 1 : lastIndex;
+  const nextIndex = picked ? selectedIndex + 1 : lastIndex;
+  const keyTargets: Record<string, number> = { ArrowLeft: previousIndex, ArrowRight: nextIndex, Home: 0, End: lastIndex };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape") onSelect(undefined);
+    const target = keyTargets[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    if (items[target]) select(target);
+  };
+
+  // The picked sitting already shows its numbers below.
+  const active = hovered && hovered.index !== selectedIndex && columns[hovered.index];
+  const isDimmed = (index: number) => (hovered || picked) && index !== hovered?.index && index !== selectedIndex;
+  // A finger cannot hover, and its tap picks the column.
+  const hover = (index: number, { pointerType }: PointerEvent) =>
+    pointerType === "mouse" && setHovered({ index, scrollLeft: ref.current?.scrollLeft ?? 0 });
 
   return (
-    <div className="relative">
-      {active && hovered && (
-        <SittingTooltip
-          date={active.item.date}
-          grades={active.item.grades}
-          center={AXIS_LEFT + active.x + active.width / 2 - hovered.scrollLeft}
-          viewportWidth={viewportWidth}
-        />
-      )}
-      <div ref={ref} className="overflow-x-auto" onScroll={() => setHovered(null)}>
-        <svg
-          width={width}
-          height={HEIGHT}
-          viewBox={`0 0 ${width} ${HEIGHT}`}
-          className="block"
-          role="img"
-          aria-label={first && last ? t.course.sittings(part.sittings.length, first.date, last.date) : undefined}
-          onPointerLeave={() => setHovered(null)}
-        >
+    <div className="flex flex-col gap-3">
+      <div className="relative flex">
+        {active && (
+          <SittingTooltip
+            date={active.item.date}
+            grades={active.item.grades}
+            center={AXIS_WIDTH + centerOf(hovered.index) - hovered.scrollLeft}
+            viewportWidth={AXIS_WIDTH + viewportWidth}
+          />
+        )}
+        <svg width={AXIS_WIDTH} height={HEIGHT} className="shrink-0" aria-hidden>
           {GRID_SHARES.map((share) => (
-            <g key={share}>
-              <line x1={AXIS_LEFT} x2={width} y1={y(share) + 0.5} y2={y(share) + 0.5} className="stroke-border" />
-              <text x={AXIS_LEFT - 8} y={y(share) + 4} textAnchor="end" className="fill-muted-foreground text-xs">
-                {t.format.percent(share)}
-              </text>
-            </g>
-          ))}
-          {columns.map((column, i) => (
-            <g
-              key={`${column.item.date}-${i}`}
-              transform={`translate(${AXIS_LEFT + column.x} 0)`}
-              onPointerEnter={() => hover(i)}
-              onPointerDown={() => hover(i)}
-              className={cn("transition-opacity", hovered && hovered.index !== i && "opacity-50")}
-            >
-              {stackSegments(column.item.grades).map((segment, index, segments) => {
-                const top = y(segment.end) + (index < segments.length - 1 ? GRADE_GAP : 0);
-                return (
-                  <rect
-                    key={segment.grade}
-                    y={top}
-                    width={column.width}
-                    height={Math.max(0, y(segment.start) - top)}
-                    className={GRADE_STYLE[segment.grade].fill}
-                  />
-                );
-              })}
-              <rect width={column.width + EXAM_GAP} height={HEIGHT} fill="transparent" />
-            </g>
-          ))}
-          {yearLabels.map((label) => (
-            <text key={label.year} x={AXIS_LEFT + label.x} y={HEIGHT - 6} className="fill-muted-foreground text-xs">
-              {label.year}
+            <text key={share} x={AXIS_WIDTH - 8} y={y(share) + 4} textAnchor="end" className="fill-muted-foreground text-xs">
+              {t.format.percent(share)}
             </text>
           ))}
         </svg>
+        <div ref={ref} className="min-w-0 flex-1 overflow-x-auto" onScroll={() => setHovered(null)}>
+          <svg
+            width={width}
+            height={HEIGHT}
+            viewBox={`0 0 ${width} ${HEIGHT}`}
+            className="block rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+            role="slider"
+            tabIndex={0}
+            aria-label={first && last ? t.course.sittings(part.sittings.length, first.date, last.date) : undefined}
+            aria-valuemin={1}
+            aria-valuemax={items.length}
+            aria-valuenow={(picked ? selectedIndex : lastIndex) + 1}
+            aria-valuetext={picked && `${t.format.day(picked.date)}, ${t.course.passed(passRateOf(picked.grades))}`}
+            onKeyDown={onKeyDown}
+            onPointerLeave={() => setHovered(null)}
+          >
+            {GRID_SHARES.map((share) => (
+              <line key={share} x1={0} x2={width} y1={y(share) + 0.5} y2={y(share) + 0.5} className="stroke-border" />
+            ))}
+            {columns.map((column, i) => (
+              <g
+                key={column.item.date}
+                transform={`translate(${column.x} 0)`}
+                onPointerEnter={(event) => hover(i, event)}
+                onClick={() => (i === selectedIndex ? onSelect(undefined) : select(i))}
+                className={cn("cursor-pointer transition-opacity", isDimmed(i) && "opacity-50")}
+              >
+                {stackSegments(column.item.grades).map((segment, index, segments) => {
+                  const top = y(segment.end) + (index < segments.length - 1 ? GRADE_GAP : 0);
+                  return (
+                    <rect
+                      key={segment.grade}
+                      y={top}
+                      width={column.width}
+                      height={Math.max(0, y(segment.start) - top)}
+                      className={GRADE_STYLE[segment.grade].fill}
+                    />
+                  );
+                })}
+                {daysWithPaper.has(column.item.date) && (
+                  <rect y={y(0) + MARK_GAP} width={column.width} height={MARK_HEIGHT} className="fill-foreground" />
+                )}
+                <rect width={column.width + EXAM_GAP} height={HEIGHT} fill="transparent" />
+              </g>
+            ))}
+            {yearLabels.map((label) => (
+              <text key={label.year} x={label.x} y={HEIGHT - 6} className="pointer-events-none fill-muted-foreground text-xs">
+                {label.year}
+              </text>
+            ))}
+          </svg>
+        </div>
       </div>
+      {items.some((item) => daysWithPaper.has(item.date)) && (
+        <p className="flex items-center gap-2 text-xs text-muted-foreground" style={{ paddingLeft: AXIS_WIDTH }}>
+          <span className="w-4 shrink-0 bg-foreground" style={{ height: MARK_HEIGHT }} aria-hidden />
+          {t.papers.mark}
+        </p>
+      )}
+      {picked && (
+        <SittingDetails
+          sitting={picked}
+          papers={papers.filter((paper) => paper.date === picked.date)}
+          expectsPaper={papers.length > 0}
+          onPrevious={items[previousIndex] && (() => select(previousIndex))}
+          onNext={items[nextIndex] && (() => select(nextIndex))}
+          onClose={() => onSelect(undefined)}
+        />
+      )}
     </div>
   );
 }

@@ -12,13 +12,16 @@ const paperDate = z.union([z.iso.date(), z.string().regex(/^\d{4}(-(0[1-9]|1[0-2
 export const PAPER_LINKS = ["paper", "solution"] as const;
 type PaperLink = (typeof PAPER_LINKS)[number];
 
+export const PAPER_KINDS = ["exam", "quiz"] as const;
+export type PaperKind = (typeof PAPER_KINDS)[number];
+
 export const examPaperSchema = z.object({
   /** Null when the source does not say when the exam was. */
   date: paperDate.nullable(),
   /** The other day that a name such as "180820" can mean, or one with two years. It counts when only that day had an exam. */
   otherDate: z.iso.date().optional(),
   /** A quiz is a "dugga", a smaller test during the course. */
-  kind: z.enum(["exam", "quiz"]),
+  kind: z.enum(PAPER_KINDS),
   /** Tells exams of the same day apart, such as "FM" and "EM" for a morning and an afternoon. */
   variant: z.string().optional(),
   /**
@@ -255,6 +258,10 @@ export function gradesOfPaper({ date, kind }: ExamPaper, parts: readonly Part[])
   if (kind !== "exam") return null;
   return examSittings(parts).find((sitting) => sitting.date === date)?.grades ?? null;
 }
+
+/** The papers of `part`'s exams. Labs and hand-ins have none, even when their results are from the day of an exam. */
+export const papersOfPart = (papers: readonly ExamPaper[], part: Part) =>
+  isExam(part) ? papers.filter(({ kind }) => kind === "exam") : [];
 
 /** The sites `papers` link to, such as "chalmerstenta.se", in the order they first appear. */
 export const hostsOf = (papers: readonly ExamPaper[]) => [

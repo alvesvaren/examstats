@@ -18,4 +18,7 @@ export const pageTitle = (heading: string) => `${heading} · ${SITE_NAME}`;
 export const courseHeading = ({ code, name }: Pick<CourseSummary, "code" | "name">) => `${code} ${name}`;
 
 /** The link preview image shows the course's numbers, so the text stays one short line. */
-export const COURSE_DESCRIPTION = "Exam results and course survey ratings for this Chalmers course.";
+export const courseDescription = ({ paperCount }: Pick<CourseSummary, "paperCount">) => {
+  const contents = ["Exam results", ...(paperCount > 0 ? [en.papers.count(paperCount)] : []), "course survey ratings"];
+  return `${en.format.list(contents)} for this Chalmers course.`;
+};

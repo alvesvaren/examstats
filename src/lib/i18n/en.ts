@@ -179,11 +179,18 @@ export const en = {
       `${name}, ${years.length > 1 ? "years" : "year"} ${f.list(years.map(String))}`,
     sittings: (count: number, from: string, to: string) => `${f.count(count)} sittings from ${f.day(from)} to ${f.day(to)}`,
     passed: (rate: number | null) => `${f.percent(rate)} passed`,
+    previousSitting: "Previous exam",
+    nextSitting: "Next exam",
+    closeSitting: "Close",
   },
 
   papers: {
     title: "Old exams",
+    count: (value: number) => counted(value, "old exam", "old exams"),
+    /** The switch between a course's exams and quizzes. */
+    kinds: { exam: "Exams", quiz: "Quizzes" },
     date: "Date",
+    attempts: "Attempts",
     unknownDate: "Unknown date",
     exam: "Exam",
     solution: "Solutions",
@@ -197,6 +204,9 @@ export const en = {
     source: (hosts: readonly string[]) => `Shared by students and teachers. The links lead to ${f.list(hosts)}.`,
     needsLogin: "needs a login",
     loginNote: "Links with a lock need a login, and some only open for those who took the course.",
+    /** Explains the mark under a column of the timeline. */
+    mark: "The exam or its solutions are available. Select the column for the link.",
+    none: "No link to this exam",
   },
 
   planner: {

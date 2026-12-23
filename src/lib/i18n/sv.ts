@@ -167,11 +167,17 @@ export const sv: Messages = {
     programmeYears: (name, years) => `${name}, år ${f.list(years.map(String))}`,
     sittings: (count, from, to) => `${f.count(count)} tentatillfällen från ${f.day(from)} till ${f.day(to)}`,
     passed: (rate) => `${f.percent(rate)} godkända`,
+    previousSitting: "Föregående tenta",
+    nextSitting: "Nästa tenta",
+    closeSitting: "Stäng",
   },
 
   papers: {
     title: "Gamla tentor",
+    count: (value) => counted(value, "gammal tenta", "gamla tentor"),
+    kinds: { exam: "Tentor", quiz: "Duggor" },
     date: "Datum",
+    attempts: "Försök",
     unknownDate: "Okänt datum",
     exam: "Tenta",
     solution: "Facit",
@@ -184,6 +190,8 @@ export const sv: Messages = {
     source: (hosts) => `Delade av studenter och lärare. Länkarna går till ${f.list(hosts)}.`,
     needsLogin: "kräver inloggning",
     loginNote: "Länkar med lås kräver inloggning, och en del öppnas bara för den som har läst kursen.",
+    mark: "Tentan eller facit finns. Välj stapeln för länken.",
+    none: "Ingen länk till tentan",
   },
 
   planner: {

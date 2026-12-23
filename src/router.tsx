@@ -46,6 +46,8 @@ const courseSearchSchema = z.object({
   part: z.number().int().nonnegative().optional().catch(undefined),
   /** A round key such as "2025-LP3". Coerced because the router reads a bare year as a number. */
   survey: z.coerce.string().optional().catch(undefined),
+  /** The day of the exam picked in the timeline. */
+  sitting: z.iso.date().optional().catch(undefined),
 });
 
 const courseRoute = createRoute({
