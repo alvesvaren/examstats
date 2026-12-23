@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { courseCodesIn, knownDate, pairFiles, readFileName, type LinkedFile } from "./file-name.ts";
+import { courseCodesIn, examFilesIn, knownDate, pairFiles, readFileName, type LinkedFile } from "./file-name.ts";
 
 const paper = { hasPaper: true, hasSolution: false };
 const solution = { hasPaper: false, hasSolution: true };
@@ -89,6 +89,7 @@ describe("knownDate", () => {
     expect(knownDate("2025", "02", "30")).toBe("2025-02");
     expect(knownDate("2022", "03", "99")).toBe("2022-03");
     expect(knownDate("2012", "xx", "xx")).toBe("2012");
+    expect(knownDate("2025", "13", "01")).toBe("2025");
     expect(knownDate("2024", "02", "29")).toBe("2024-02-29");
   });
 });
@@ -98,6 +99,17 @@ describe("courseCodesIn", () => {
     expect(courseCodesIn("BOM325_BOM370 Hydrogeologi")).toEqual(["BOM325", "BOM370"]);
     expect(courseCodesIn("LKt084- Industriell kemi, DAT 455")).toEqual(["LKT084", "DAT455"]);
     expect(courseCodesIn("Exam 2020-10-27")).toEqual([]);
+  });
+});
+
+const countIn = (name: string, ...folders: string[]) => examFilesIn([{ name, url: name }], ["Reglerteknik ESS017", ...folders]).length;
+
+describe("examFilesIn", () => {
+  it("takes a file named by its date for an exam, unless it is among notes", () => {
+    expect(countIn("150928-page1.pdf")).toBe(1);
+    expect(countIn("150928-page1.pdf", "Föreläsningsanteckningar", "2015")).toBe(0);
+    expect(countIn("Tenta 150928.pdf", "Föreläsningsanteckningar")).toBe(1);
+    expect(countIn("150928.pdf", "Övningar", "Gamla tentor")).toBe(1);
   });
 });
 

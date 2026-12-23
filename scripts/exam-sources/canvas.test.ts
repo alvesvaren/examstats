@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { examFilesOf, itemsOfModules, linksOfText } from "./canvas.ts";
+import { examFilesOf, itemsOfModules, linksOfText, openPapersOf } from "./canvas.ts";
 
 const fileUrl = (id: number, course = 41345) => `https://canvas.chalmers.se/courses/${course}/files/${id}`;
 
@@ -78,5 +78,22 @@ describe("examFilesOf", () => {
     expect(read(["240405.pdf"], "Gamla tentor")).toHaveLength(2);
     expect(read(["tda357_240405_svar.pdf"], "Filer")).toHaveLength(2);
     expect(read(["Lösningar 240405.pdf"], "Räkneövningar")).toEqual([]);
+  });
+});
+
+const file = (code: string, url: string) => ({
+  code,
+  url,
+  date: "2024-01-04",
+  kind: "exam" as const,
+  hasPaper: true,
+  hasSolution: false,
+});
+
+describe("openPapersOf", () => {
+  it("links the next copy of an exam when the newest is locked, and drops an exam without an open copy", async () => {
+    const files = [file("MVE575", "locked"), file("MVE575", "older"), file("MVE335", "locked")];
+    const papers = await openPapersOf(files, (url) => Promise.resolve(url !== "locked"));
+    expect(papers.map(({ code, paper }) => [code, paper])).toEqual([["MVE575", "older"]]);
   });
 });

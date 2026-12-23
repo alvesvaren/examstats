@@ -27,6 +27,9 @@ jobs:
       - id: exams
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          DROPBOX_APP_KEY: ${{ secrets.DROPBOX_APP_KEY }}
+          DROPBOX_APP_SECRET: ${{ secrets.DROPBOX_APP_SECRET }}
         run: pnpm exams
       # Links change a few times per study period. main only takes pull requests, so the commit goes through one that
       # merges at once. The merge deploys the site.

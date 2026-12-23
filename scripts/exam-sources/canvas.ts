@@ -8,7 +8,7 @@ import { z } from "zod";
 import type { SourcedPaper } from "../../src/domain/exam-papers.ts";
 import { mapConcurrent } from "../map-concurrent.ts";
 import { paragraphsOf } from "../plain-text.ts";
-import { fetchText, FINAL_STATUSES, StatusError } from "./fetch-text.ts";
+import { fetchText, FINAL_STATUSES, isOpen, StatusError } from "./fetch-text.ts";
 import {
   courseCodesIn,
   onlyDateIn,
@@ -188,12 +188,31 @@ async function linksOfCourse({ id, syllabus_body: syllabus }: Course): Promise<F
   return links;
 }
 
+/**
+ * The papers in `files` that `check` can open. A teacher can lock a module that is still listed, and an older course can
+ * have the same exam open, so a locked file makes way for the next one.
+ */
+export async function openPapersOf(files: readonly LinkedFile[], check: (url: string) => Promise<boolean>) {
+  const open = new Map<string, boolean>();
+  for (;;) {
+    const papers = pairFiles(files.filter(({ url }) => open.get(url) !== false));
+    const links = new Set(papers.flatMap(({ paper, solution }) => [paper, solution]));
+    const unchecked = [...links].flatMap((url) => (url !== null && !open.has(url) ? [url] : []));
+    if (unchecked.length === 0) return papers;
+    await mapConcurrent(unchecked, CONCURRENCY, async (url) => open.set(url, await check(url)));
+  }
+}
+
 export const canvas: ExamSource = {
   name: "canvas",
   async fetchPapers(): Promise<Omit<SourcedPaper, "source">[]> {
     // Teachers copy their files to each new course, and the newest copy stays the longest.
     const courses = (await openCourses()).toSorted((a, b) => b.id - a.id);
     const files = await mapConcurrent(courses, CONCURRENCY, async (course) => examFilesOf(await linksOfCourse(course), course));
-    return pairFiles(files.flat());
+    return openPapersOf(files.flat(), async (url) => {
+      const opens = await isOpen(url);
+      await sleep(PAUSE_MS);
+      return opens;
+    });
   },
 };

@@ -15,9 +15,9 @@ export interface ExamFile {
   label?: string;
 }
 
-/** The part of a date that can be true: "2025-02-30" is only "2025-02". */
+/** The part of a date that can be true: "2025-02-30" is only "2025-02", and "2025-13-01" only "2025". */
 export function knownDate(year: string, month = "", day = ""): string {
-  if (!/^\d\d$/.test(month)) return year;
+  if (!/^(0[1-9]|1[0-2])$/.test(month)) return year;
   const date = `${year}-${month}-${day}`;
   return z.iso.date().safeParse(date).success ? date : `${year}-${month}`;
 }
@@ -38,9 +38,10 @@ const monthNumber = (name: string) => twoDigits(String(MONTHS.findIndex((month) 
 /** The ways to write a date, the least ambiguous first, each with how to read its groups. */
 const DATES: readonly (readonly [RegExp, (...groups: string[]) => string])[] = [
   [pattern(`${YEAR}[-_. ]?${MONTH}[-_. ]?${DAY}`), (year, month, day) => knownDate(year, month, day)],
-  [pattern(`${YEAR}[-_](\\d\\d?)[-_](\\d\\d?)`), (year, month, day) => knownDate(year, twoDigits(month), twoDigits(day))],
+  [pattern(`${YEAR}[-_](0?[1-9]|1[0-2])[-_](\\d\\d?)`), (year, month, day) => knownDate(year, twoDigits(month), twoDigits(day))],
   [pattern(`(\\d\\d?)/(\\d\\d?)[- ]${YEAR}`), (day, month, year) => knownDate(year, twoDigits(month), twoDigits(day))],
   [pattern(`${DAY}[-_. ]?${MONTH}[-_. ]?${YEAR}`), (day, month, year) => knownDate(year, month, day)],
+  [pattern(`${MONTH}[-_]${DAY}[-_]${YEAR}`), (month, day, year) => knownDate(year, month, day)],
   [pattern(`${NAMED_MONTH}[-_ ]?(\\d\\d?),?[-_ ]${YEAR}`), (month, day, year) => knownDate(year, monthNumber(month), twoDigits(day))],
   [
     new RegExp(`(?<!\\d)(\\d\\d?)[-_ ]?(${MONTHS.join("|")})[a-z]*,?[-_ ]?${YEAR}(?!\\d)`),
@@ -70,7 +71,7 @@ const HIDDEN = /^\._/;
 const COURSE_CODE = /(?<![a-zåäö])[a-z]{3}[ -]?\d{3}(?!\d)/g;
 /** Practice material, and files with only a part of an exam. */
 const NOT_AN_EXAM =
-  /exemp(?!el på l)|exercise|example|övn|ovn|demo|fiktiv|model|träning|practice|formel|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t|labb?(?![a-z])|workshop|examens|fig(?![a-z])|figur|topics|sample|samling|presentation|protokoll|typtent|resultat|results|statisti|granskning|genomgång|minnesanteck|kandidat|expectation|räkning|examinat|fel facit/;
+  /exemp(?!el på l)|exercise|example|övn|ovn|demo|fiktiv|model|träning|practice|formel|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t|labb?(?![a-z])|workshop|examens|instudering|fig(?![a-z])|figur|topics|sample|samling|presentation|protokoll|typtent|resultat|results|statisti|granskning|genomgång|minnesanteck|kandidat|expectation|räkning|examinat|fel facit/;
 /** The solutions or formulas that a file says it lacks or comes with, which are no reason to take it for something else. */
 const ASIDE = /(without|utan|no)[-_ ]*(lös|los|l_s|svar|facit|sol|ans)[a-zåäö]*|(med|with|and|och|inkl)[-_ ]*formel[-_ ]?[a-zåäö]*/g;
 const SOLUTION =
@@ -81,6 +82,23 @@ const QUIZ = /dugga|quiz/;
 /** Says that the solutions come along with the exam: "tes+lös", "med svar", "w solutions". */
 const TOGETHER =
   /[+&]|(?<![a-z])(med|with|w|inkl|and|och)[-_ ]*(short |kortfattade |exempel på )?(lös|los|l_s|svar|facit|sol|ans)|tes[_ ]facit/;
+/** A folder of notes or exercises, where a file named by its date is no exam. */
+const NOTES = /anteckning|föreläsning|övning|sammanfattning|lecture|exercise|labb/i;
+
+/**
+ * The exams among `files` in the folder at `path` of an archive with a folder per course. A file counts for the courses
+ * in its own name and in the nearest folder that names one.
+ */
+export function examFilesIn(files: readonly { name: string; url: string }[], path: readonly string[]): LinkedFile[] {
+  const kindOfFolder = path.findLast((folder) => NOTES.test(folder) || mentionsExams(folder)) ?? "";
+  const folderCodes = path.map(courseCodesIn).findLast((codes) => codes.length > 0) ?? [];
+  return files.flatMap(({ name, url }) => {
+    const file = readFileName(name);
+    if (!file || (NOTES.test(kindOfFolder) && !mentionsExams(name))) return [];
+    return [...new Set([...folderCodes, ...courseCodesIn(name)])].map((code) => ({ ...file, code, url }));
+  });
+}
+
 /** The length of a date that is only a year. */
 export const YEAR_LENGTH = 4;
 

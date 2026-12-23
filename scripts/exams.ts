@@ -9,6 +9,7 @@ import { z } from "zod";
 import { examPapersFileSchema, type SourcedPaper } from "../src/domain/exam-papers.ts";
 import { canvas } from "./exam-sources/canvas.ts";
 import { chalmerstenta } from "./exam-sources/chalmerstenta.ts";
+import { eSection } from "./exam-sources/dropbox.ts";
 import { ftek } from "./exam-sources/ftek.ts";
 import { g3dflow } from "./exam-sources/g3dflow.ts";
 import { advancedPython, dataStructures, python, skip } from "./exam-sources/github.ts";
@@ -32,6 +33,7 @@ const SOURCES: readonly ExamSource[] = [
   vSection,
   kfkbSection,
   gsSection,
+  eSection,
 ];
 
 /** A source that suddenly has less than this share of its papers has more likely broken than removed them. */
@@ -49,8 +51,13 @@ export interface Refresh {
  */
 export async function refreshPapers(sources: readonly ExamSource[], previous: readonly SourcedPaper[]): Promise<Refresh> {
   const results = await Promise.all(
-    sources.map(async ({ name, fetchPapers }) => {
+    sources.map(async ({ name, needs = [], fetchPapers }) => {
       const kept = previous.filter((p) => p.source === name);
+      const missing = needs.filter((variable) => !process.env[variable]);
+      if (missing.length > 0) {
+        console.warn(`${name}: not read without ${missing.join(" and ")}`);
+        return { papers: kept, failures: [] };
+      }
       try {
         const papers = (await fetchPapers()).map((paper) => ({ ...paper, source: name }));
         if (!papers.length || papers.length < kept.length * MIN_KEPT_SHARE) {
