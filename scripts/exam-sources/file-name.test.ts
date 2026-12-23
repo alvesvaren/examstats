@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import { courseCodesIn, knownDate, pairFiles, readFileName, type LinkedFile } from "./file-name.ts";
+
+const paper = { hasPaper: true, hasSolution: false };
+const solution = { hasPaper: false, hasSolution: true };
+const both = { hasPaper: true, hasSolution: true };
+
+const file = (url: string, content: typeof paper): LinkedFile => ({ code: "ABC123", date: "2023-03-15", kind: "exam", url, ...content });
+const pair = (...files: LinkedFile[]) => pairFiles(files).map((p) => [p.paper, p.solution]);
+
+describe("readFileName", () => {
+  // Names from the archives of K-sektionen and V-sektionen.
+  it.each([
+    ["230315.pdf", "2023-03-15", paper],
+    ["220411_tes.pdf", "2022-04-11", paper],
+    ["240314_tentates.pdf", "2024-03-14", paper],
+    ["230823_tes.docx", "2023-08-23", paper],
+    ["SAT_231027 (2).pdf", "2023-10-27", paper],
+    ["Tentamen-201026.pdf", "2020-10-26", paper],
+    ["ACE185_tentamen2020_08_23.pdf", "2020-08-23", paper],
+    ["KTK012_30_05_2024_tes.pdf", "2024-05-30", paper],
+    ["Exam ACE130_January 4, 2024.pdf", "2024-01-04", paper],
+    ["MVE461_tenta_291024.pdf", "2024-10-29", paper],
+    ["Klimatskal-Tentamen BOM265 Juni 2022.pdf", "2022-06", paper],
+    ["MVE515_tenta-aug24.pdf", "2024-08", paper],
+    ["BOM210 Exam 2023 with answers.pdf", "2023", both],
+    ["230315_Lösning.pdf", "2023-03-15", solution],
+    ["220822_losningsforslag.pdf", "2022-08-22", solution],
+    ["210104_ans.pdf", "2021-01-04", solution],
+    ["KRT-tenta_150117_l_sningar.pdf", "2015-01-17", solution],
+    ["Tentamen_Fysik_2024-01-10_FACIT.pdf", "2024-01-10", solution],
+    ["Lösningsförslag tentamen 18 mars 2022.pdf", "2022-03-18", solution],
+    ["BOM225-April Re-exam-13Apr2022- Answer key.pdf", "2022-04-13", solution],
+    ["2012-01-9-answers.pdf", "2012-01-09", solution],
+    ["230405_lös+tes.pdf", "2023-04-05", both],
+    ["240607_Answers+these.pdf", "2024-06-07", both],
+    ["210116_exam+solutions.pdf", "2021-01-16", both],
+    ["190821_tes_facit.pdf", "2019-08-21", both],
+    ["220104_tes_med_lösningar.pdf", "2022-01-04", both],
+    ["KBT192 Exam 2020-10-27 w solutions.pdf", "2020-10-27", both],
+    ["Tentamen geoteknik grundkurs BOM355 20201026_med lösningsförslag.pdf", "2020-10-26", both],
+    ["BOM320 och BOM365 tenta del BA 2022-01-10 med EXEMPEL PÅ LÖSNING.pdf", "2022-01-10", both],
+  ])("reads %s", (name, date, content) => {
+    expect(readFileName(name)).toEqual({ date, kind: "exam", ...content });
+  });
+
+  it("reads a quiz", () => {
+    expect(readFileName("Dugga 280921_sol.pdf")).toEqual({ date: "2021-09-28", kind: "quiz", ...solution });
+  });
+
+  it("reads letters that macOS splits from their accents", () => {
+    expect(readFileName("230315_Lösning.pdf".normalize("NFD"))).toMatchObject(solution);
+  });
+
+  it.each([
+    "._Tes_2020-10.pdf",
+    "20160303082605948.pdf",
+    "Övningstentamen 20230216.pdf",
+    "Tenta_2016-02-22_exempel.pdf",
+    "BOM210 Exam 2024 without answers Final.pdf",
+    "Rättningsunderlag 190611 inneklimatdelen BOM265.pdf",
+    "MVE760-20260518Kedjeregeln.pdf",
+    "BOM205-formelsamling.pdf",
+    "Teorifrågor SAT.apkg",
+  ])("does not take %s for an exam", (name) => {
+    expect(readFileName(name)).toBeNull();
+  });
+});
+
+describe("knownDate", () => {
+  it("keeps the part of a date that can be true", () => {
+    expect(knownDate("2025", "02", "30")).toBe("2025-02");
+    expect(knownDate("2022", "03", "99")).toBe("2022-03");
+    expect(knownDate("2012", "xx", "xx")).toBe("2012");
+    expect(knownDate("2024", "02", "29")).toBe("2024-02-29");
+  });
+});
+
+describe("courseCodesIn", () => {
+  it("finds every code, however it is written", () => {
+    expect(courseCodesIn("BOM325_BOM370 Hydrogeologi")).toEqual(["BOM325", "BOM370"]);
+    expect(courseCodesIn("LKt084- Industriell kemi, DAT 455")).toEqual(["LKT084", "DAT455"]);
+    expect(courseCodesIn("Exam 2020-10-27")).toEqual([]);
+  });
+});
+
+describe("pairFiles", () => {
+  it("puts the solutions with their exam, and uses a file with both only for what no other file has", () => {
+    expect(pair(file("tes", paper), file("losning", solution))).toEqual([["tes", "losning"]]);
+    expect(pair(file("both", both))).toEqual([["both", "both"]]);
+    expect(pair(file("both", both), file("tes", paper))).toEqual([["tes", "both"]]);
+  });
+
+  it("keeps solutions without their exam", () => {
+    expect(pair(file("losning", solution))).toEqual([[null, "losning"]]);
+  });
+
+  it("keeps the exams of different courses and days apart", () => {
+    const files = [file("a", paper), { ...file("b", solution), code: "ABC124" }, { ...file("c", solution), date: "2023-06-01" }];
+    expect(pair(...files)).toEqual([
+      ["a", null],
+      [null, "b"],
+      [null, "c"],
+    ]);
+  });
+});

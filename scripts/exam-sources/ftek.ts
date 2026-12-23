@@ -4,12 +4,13 @@
  * named by its date and what it holds: "mek2_2010-05-25_TL.pdf" is an exam (T) with solutions (L).
  */
 import type { SourcedPaper } from "../../src/domain/exam-papers.ts";
-import { mapConcurrent } from "../map-concurrent.ts";
-import { fetchText } from "./fetch-text.ts";
+import { fetchSlowly, fetchText } from "./fetch-text.ts";
+import { knownDate } from "./file-name.ts";
 import type { ExamSource } from "./source.ts";
 
 const BASE_URL = "https://ftek.se";
-const CONCURRENCY = 3;
+/** The site answers 503 for a while when it gets requests faster than this. */
+const PAUSE_MS = 1500;
 
 const COURSE_LINK = /href=["']https:\/\/ftek\.se\/kurs\/([a-z]{3}\d{3}(?:-\d)?)\/?["']/g;
 /** A link to a file of a course: its address, the course code and the path below the course. */
@@ -40,12 +41,10 @@ function toFile([, href = "", code = "", path = ""]: RegExpExecArray): CourseFil
   const name = NAME.exec(path);
   if (!name || !PAPER_FOLDER.test(path) || FOREIGN_FOLDER.test(path)) return [];
   const [, year, month, day, quiz, paper, solution] = name;
-  const known = [year, month, day?.padStart(2, "0")];
-  const firstUnknown = known.findIndex((part) => !part || part === "xx");
   return [
     {
       code: code.toUpperCase(),
-      date: known.slice(0, firstUnknown === -1 ? known.length : firstUnknown).join("-"),
+      date: knownDate(year!, month, day?.padStart(2, "0")),
       kind: quiz || paper?.toUpperCase() === "D" || /(^|\/)dugg/i.test(path) ? "quiz" : "exam",
       url: new URL(href.replaceAll("&amp;", "&").replaceAll("&#039;", "'"), BASE_URL).href,
       hasPaper: Boolean(paper) || !solution,
@@ -74,7 +73,7 @@ export const ftek: ExamSource = {
   name: "ftek",
   async fetchPapers() {
     const pages = coursePagesOf(await fetchText(`${BASE_URL}/kurser/`));
-    const papers = await mapConcurrent(pages, CONCURRENCY, async (page) => papersOfPage(await fetchText(`${BASE_URL}/kurs/${page}/`)));
-    return papers.flat();
+    const urls = pages.map((page) => `${BASE_URL}/kurs/${page}/`);
+    return (await fetchSlowly(urls, PAUSE_MS)).flatMap(papersOfPage);
   },
 };

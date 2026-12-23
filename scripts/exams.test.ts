@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { SourcedPaper } from "../src/domain/exam-papers.ts";
 import { courseCodesOf, papersOfPage } from "./exam-sources/chalmerstenta.ts";
 import * as ftek from "./exam-sources/ftek.ts";
+import * as g3dflow from "./exam-sources/g3dflow.ts";
+import { readDataStructuresPath, readSkipPath } from "./exam-sources/github.ts";
+import { examFilesOf, itemsOfPage } from "./exam-sources/google-drive.ts";
 import type { ExamSource } from "./exam-sources/source.ts";
 import { refreshPapers } from "./exams.ts";
 
@@ -46,7 +49,7 @@ describe("chalmerstenta.se", () => {
       solution: file("20180110-dugga-facit"),
     });
     expect(on("2015-08-17")).toMatchObject({ kind: "exam", paper: file("20150817-tenta"), solution: null });
-    const combined = papers.find((p) => p.paper.endsWith("-inkluderat.pdf"))!;
+    const combined = papers.find((p) => p.paper?.endsWith("-inkluderat.pdf"))!;
     expect(combined.solution).toBe(combined.paper);
   });
 
@@ -116,6 +119,73 @@ describe("ftek.se", () => {
   it("leaves out example exams, spans of years and exams of KTH", () => {
     const paths = ["Tentor/a_2022_exempel-3_TL", "Tentor/a_2012-2013_TL", "Tentor/a_-_okand1_TL", "KTH Tentor/a_2012-10-17_T"];
     expect(ftek.papersOfPage(ftekPage(...paths))).toEqual([]);
+  });
+});
+
+describe("Google Drive folders", () => {
+  const PDF = "application/pdf";
+
+  it("reads the items from the script of a folder's page", () => {
+    const listing = String.raw`\x5b\x5b\x5b\x221abc\x22,\x5b\x22parent\x22\x5d,\x22230315_L\u00f6sning \\\x22B\\\x22.pdf\x22,\x22application\/pdf\x22,0\x5d\x5d,null\x5d`;
+    expect(itemsOfPage(`<script>window['_DRIVE_ivd'] = '${listing}';</script>`)).toEqual([
+      { id: "1abc", name: '230315_Lösning "B".pdf', type: PDF },
+    ]);
+  });
+
+  it("reads an empty folder, and throws on a page without a list, such as one that asks for a login", () => {
+    expect(itemsOfPage(String.raw`window['_DRIVE_ivd'] = '\x5bnull,null\x5d'`)).toEqual([]);
+    expect(() => itemsOfPage("<title>Sign in</title>")).toThrow("no list of files");
+  });
+
+  it("takes the course from the nearest folder that names one, and adds the ones in the file's name", () => {
+    const items = [
+      { id: "1", name: "BOM356_ACE235_Tes_med_lösningsförslag_231026.pdf", type: PDF },
+      { id: "2", name: "231026.zip", type: "application/zip" },
+    ];
+    expect(examFilesOf(items, ["V, year 3", "BOM355 Geoteknik", "Tentor"]).map(({ code, url }) => [code, url])).toEqual([
+      ["BOM355", "https://drive.google.com/file/d/1/view"],
+      ["BOM356", "https://drive.google.com/file/d/1/view"],
+      ["ACE235", "https://drive.google.com/file/d/1/view"],
+    ]);
+  });
+});
+
+const readSkip = (path: string) => readSkipPath(path).map((f) => [f.code, f.date, f.hasPaper, f.hasSolution]);
+
+describe("GitHub archives", () => {
+  it("reads exams and official solutions of SKIP for every course that shares them", () => {
+    expect(readSkip("exams/DIT392/2023-08-17/Combined-TDA384_DIT392-230817-official.pdf")).toEqual([
+      ["TDA384", "2023-08-17", true, true],
+      ["DIT392", "2023-08-17", true, true],
+    ]);
+    expect(readSkip("exams/DIT633/2022-03-99/Exam-DIT632-220399.pdf")).toEqual([["DIT632", "2022-03", true, false]]);
+    expect(readSkip("exams/DIT008/2024-10-28/Answer-DIT008-241028-official.pdf")).toEqual([["DIT008", "2024-10-28", false, true]]);
+  });
+
+  it("leaves out what students handed in", () => {
+    expect(readSkip("exams/DAT050/2023-08-23/Answer-DAT050-230823-DAT050_0014_OPU.pdf")).toEqual([]);
+    expect(readSkip("exams/DAT246/2024-10-28/Combined-DAT246-241028-DAT246_0037_JBJ.pdf")).toEqual([]);
+  });
+
+  it("reads the data structures archive for the courses that share its exams, without those of DIT961", () => {
+    const files = ["2026-10-28/Exam 2026-10-28.pdf", "2022-06-04/others-solution.pdf"].map((path) => readDataStructuresPath(path)[0]);
+    expect(files).toEqual([
+      { code: "DAT038", date: "2026-10-28", kind: "exam", hasPaper: true, hasSolution: false },
+      { code: "DAT038", date: "2022-06-04", kind: "exam", hasPaper: false, hasSolution: true },
+    ]);
+    const others = ["2022-01-13/DIT961/exam.pdf", "2023-01-12/cover-page.pdf", "old exams/DAT036/2001-12/exam.pdf"];
+    expect(others.flatMap(readDataStructuresPath)).toEqual([]);
+  });
+});
+
+describe("courses.g3dflow.com", () => {
+  it("reads the linked exams, and not the ones the teacher has commented out", () => {
+    const html = `<a href="pre2020/2019-10-31.pdf">Exam 2019</a><!--<a href="2020-08-17.pdf">x</a>--><a href="2025-10-31.pdf">x</a>`;
+    const papers = g3dflow.papersOfPage(html, { code: "MTF053", page: "https://courses.g3dflow.com/fluidmech/exams/" });
+    expect(papers.map((p) => p.paper)).toEqual([
+      "https://courses.g3dflow.com/fluidmech/exams/pre2020/2019-10-31.pdf",
+      "https://courses.g3dflow.com/fluidmech/exams/2025-10-31.pdf",
+    ]);
   });
 });
 

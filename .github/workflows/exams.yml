@@ -25,6 +25,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Fails when a source cannot be read, and still writes the links of the others.
       - id: exams
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: pnpm exams
       # Links change a few times per study period. main only takes pull requests, so the commit goes through one that
       # merges at once. The merge deploys the site.

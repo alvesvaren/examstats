@@ -12,7 +12,8 @@ export const examPaperSchema = z.object({
   date: paperDate.nullable(),
   /** A quiz is a "dugga", a smaller test during the course. */
   kind: z.enum(["exam", "quiz"]),
-  paper: webUrl,
+  /** Null when the source has only the solutions. They often repeat the problems. */
+  paper: webUrl.nullable(),
   /** The same address as `paper` when the solutions are in the same file, and null when the source has none. */
   solution: webUrl.nullable(),
 });
@@ -27,21 +28,31 @@ export type ExamPaper = z.infer<typeof examPaperSchema>;
 export type ExamPapersFile = z.infer<typeof examPapersFileSchema>;
 export type SourcedPaper = ExamPapersFile["papers"][number];
 
+/** The link that a paper always has. */
+export const linkOf = ({ paper, solution }: ExamPaper) => paper ?? solution ?? "";
+
 /** The length of a date with its day, such as "2026-01-15". */
 const FULL_DATE_LENGTH = 10;
 
 /** Papers of the same day and kind are the same exam. A month or a year can have several exams, so there only the address tells. */
-const examKey = ({ date, kind, paper }: ExamPaper) => (date?.length === FULL_DATE_LENGTH ? `${date} ${kind}` : paper);
+const examKey = (paper: ExamPaper) => (paper.date?.length === FULL_DATE_LENGTH ? `${paper.date} ${paper.kind}` : linkOf(paper));
 
-const hasSolution = ({ solution }: ExamPaper) => solution !== null;
+const has = ({ paper, solution }: ExamPaper) => Number(paper !== null) + Number(solution !== null);
 
 /**
- * A course's papers, newest first and those without a date last, with one per exam. Of several sources with the same paper, the first one that
- * has solutions wins, or else the first one.
+ * A course's papers, newest first and those without a date last, with one per exam. When sources share
+ * an exam, the first one with both the paper and solutions wins. When none has both, each link comes from the first that has it.
  */
 export const papersOf = (papers: readonly ExamPaper[]): ExamPaper[] =>
   [...Map.groupBy(papers, examKey).values()]
-    .map((same) => same.find(hasSolution) ?? same[0]!)
+    .map(
+      (same) =>
+        same.find((paper) => has(paper) === 2) ?? {
+          ...same[0]!,
+          paper: same.find((p) => p.paper)?.paper ?? null,
+          solution: same.find((p) => p.solution)?.solution ?? null,
+        },
+    )
     .toSorted((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || a.kind.localeCompare(b.kind));
 
 /**
@@ -55,4 +66,6 @@ export function gradesOfPaper({ date, kind }: ExamPaper, parts: readonly Part[])
 }
 
 /** The sites `papers` link to, such as "chalmerstenta.se", in the order they first appear. */
-export const hostsOf = (papers: readonly ExamPaper[]) => [...new Set(papers.map(({ paper }) => new URL(paper).host.replace(/^www\./, "")))];
+export const hostsOf = (papers: readonly ExamPaper[]) => [
+  ...new Set(papers.map((paper) => new URL(linkOf(paper)).host.replace(/^www\./, ""))),
+];

@@ -1,0 +1,114 @@
+/**
+ * Reads what an exam's file name says. Student archives name files by hand, such as "230405_lös+tes.pdf",
+ * "KBT192 Exam 2020-10-27 w solutions.pdf" and "Exam ACE130_January 4, 2024.pdf".
+ */
+import { z } from "zod";
+import type { SourcedPaper } from "../../src/domain/exam-papers.ts";
+
+export interface ExamFile {
+  /** A day, or only a month or year when the name has no more. */
+  date: string;
+  kind: SourcedPaper["kind"];
+  hasPaper: boolean;
+  hasSolution: boolean;
+}
+
+/** The part of a date that can be true: "2025-02-30" is only "2025-02". */
+export function knownDate(year: string, month = "", day = ""): string {
+  if (!/^\d\d$/.test(month)) return year;
+  const date = `${year}-${month}-${day}`;
+  return z.iso.date().safeParse(date).success ? date : `${year}-${month}`;
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "ma[jy]", "jun", "jul", "aug", "sep", "o[ck]t", "nov", "dec"];
+const NAMED_MONTH = `(?<![a-zåäö])(${MONTHS.join("|")})[a-z]*`;
+const MONTH = "(0[1-9]|1[0-2])";
+const DAY = "(0[1-9]|[12]\\d|3[01])";
+const YEAR = "(20\\d\\d)";
+const pattern = (text: string) => new RegExp(`(?<!\\d)${text}(?!\\d)`);
+
+const monthNumber = (name: string) => String(MONTHS.findIndex((month) => new RegExp(`^${month}`).test(name)) + 1).padStart(2, "0");
+
+/** The ways to write a date, the least ambiguous first, each with how to read its groups. */
+const DATES: readonly (readonly [RegExp, (...groups: string[]) => string])[] = [
+  [pattern(`${YEAR}[-_. ]?${MONTH}[-_. ]?${DAY}`), (year, month, day) => knownDate(year, month, day)],
+  [pattern(`${YEAR}[-_]${MONTH}[-_](\\d)`), (year, month, day) => knownDate(year, month, `0${day}`)],
+  [pattern(`${DAY}[-_. ]${MONTH}[-_. ]${YEAR}`), (day, month, year) => knownDate(year, month, day)],
+  [pattern(`${NAMED_MONTH}[-_ ]?(\\d\\d?),?[-_ ]${YEAR}`), (month, day, year) => knownDate(year, monthNumber(month), day.padStart(2, "0"))],
+  [
+    new RegExp(`(?<!\\d)(\\d\\d?)[-_ ]?(${MONTHS.join("|")})[a-z]*[-_ ]?${YEAR}(?!\\d)`),
+    (day, month, year) => knownDate(year, monthNumber(month), day.padStart(2, "0")),
+  ],
+  [pattern(`${YEAR}[-_ ]${MONTH}`), (year, month) => knownDate(year, month)],
+  [pattern(`(\\d\\d)[-_. ]?${MONTH}[-_. ]?${DAY}`), (year, month, day) => knownDate(`20${year}`, month, day)],
+  [pattern(`${DAY}[-_. ]?${MONTH}[-_. ]?(\\d\\d)`), (day, month, year) => knownDate(`20${year}`, month, day)],
+  [pattern(`${NAMED_MONTH}[-_ ]?${YEAR}`), (month, year) => knownDate(year, monthNumber(month))],
+  [pattern(`${NAMED_MONTH}(\\d\\d)`), (month, year) => knownDate(`20${year}`, monthNumber(month))],
+  [pattern(YEAR), (year) => knownDate(year)],
+];
+
+const EXTENSION = /(\.(pdf|docx?|png))+$/;
+/** The number that a browser or Drive gives a copy. */
+const COPY = /\s*(\(\d+\)|- kopia)$/;
+/** macOS adds a file like "._Exam.pdf" beside each real one. */
+const HIDDEN = /^\._/;
+const COURSE_CODE = /(?<![a-zåäö])[a-z]{3}[ -]?\d{3}(?!\d)/g;
+/** Practice material, and files with only a part of an exam. */
+const NOT_AN_EXAM =
+  /exemp(?!el på l)|exercise|example|övning|demo|fiktiv|modell|träning|practice|formel|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t|labb?(?![a-z])|workshop|without|utan|fel facit/;
+const SOLUTION =
+  /(l(ö|o|_|o_)sn(ing)?|solution|(?<![a-z])sol(?![a-z])|(?<![a-z])l[öo]s(?![a-zåäö])|svar|facit|(?<![a-z])ans(?=wer|[^a-z]|$))[a-zåäö]*/g;
+const EXAM = /tentamen|omtent|tenta|(?<![a-z])tes(?![a-z])|these|exam|problem|uppgifter|frågor|(?<![a-z])test(?![a-z])|dugga|quiz/;
+const QUIZ = /dugga|quiz/;
+/** Says that the solutions come along with the exam: "tes+lös", "med svar", "w solutions". */
+const TOGETHER =
+  /[+&]|(?<![a-z])(med|with|w|inkl|and|och)[-_ ]*(short |kortfattade |exempel på )?(lös|los|l_s|svar|facit|sol|ans)|tes[_ ]facit/;
+/** An archive's own short name of a course, such as "SAT_231027.pdf". */
+const MAX_SHORT_NAME = 4;
+
+/** The first date that `name` can be read as, up to this year, so "291024" is 2024-10-29 and not 2029-10-24. */
+function dateOf(name: string): string | undefined {
+  const nextYear = String(new Date().getFullYear() + 1);
+  return DATES.map(([regex, read]) => {
+    const match = regex.exec(name);
+    return match && read(...match.slice(1));
+  }).find((date): date is string => Boolean(date && date < nextYear));
+}
+
+/** What `fileName` says of an exam, or null when it names no date or something other than an exam. */
+export function readFileName(fileName: string): ExamFile | null {
+  const name = fileName.normalize("NFC").trim().toLowerCase().replace(EXTENSION, "").replace(COPY, "").replaceAll(COURSE_CODE, " ");
+  const date = dateOf(name);
+  if (HIDDEN.test(fileName) || !date || NOT_AN_EXAM.test(name)) return null;
+  const hasSolution = name.search(SOLUTION) >= 0;
+  // The archives keep a folder of exams per course, so a name of only a date is an exam.
+  const isExam = EXAM.test(name) || name.replaceAll(/[^a-zåäö]/g, "").length <= MAX_SHORT_NAME;
+  if (!isExam && !hasSolution) return null;
+  return { date, kind: QUIZ.test(name) ? "quiz" : "exam", hasPaper: !hasSolution || TOGETHER.test(name), hasSolution };
+}
+
+/** Every course code in `text`, such as "BOM325" and "BOM370" in "BOM325_BOM370 Hydrogeologi". */
+export const courseCodesIn = (text: string) => [
+  ...new Set(
+    [...text.matchAll(/(?<![A-Za-z])([A-Za-z]{3})[ -]?(\d{3})(?!\d)/g)].map(([, letters, digits]) => `${letters!.toUpperCase()}${digits}`),
+  ),
+];
+
+export interface LinkedFile extends ExamFile {
+  code: string;
+  url: string;
+}
+
+/**
+ * One paper per exam, with its solutions when they are in a file of their own. A file with both is used for what no
+ * other file has, and solutions without their exam are kept, since they often repeat the problems.
+ */
+export const pairFiles = (files: readonly LinkedFile[]): Omit<SourcedPaper, "source">[] =>
+  [...Map.groupBy(files, ({ code, date, kind }) => `${code} ${date} ${kind}`).values()].map((same) => {
+    const { code, date, kind } = same[0]!;
+    const urlOf = (hasPaper: boolean, hasSolution: boolean) =>
+      same.find((file) => file.hasPaper === hasPaper && file.hasSolution === hasSolution)?.url;
+    const both = urlOf(true, true);
+    const solution = urlOf(false, true);
+    return { code, date, kind, paper: urlOf(true, false) ?? both ?? null, solution: solution ?? both ?? null };
+  });

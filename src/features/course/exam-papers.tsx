@@ -6,7 +6,7 @@ import { GradeBar } from "@/components/grade";
 import { Button } from "@/components/ui/button";
 import type { CatalogCourse } from "@/domain/catalog";
 import type { Part } from "@/domain/course-stats";
-import { gradesOfPaper, hostsOf, type ExamPaper } from "@/domain/exam-papers";
+import { gradesOfPaper, hostsOf, linkOf, type ExamPaper } from "@/domain/exam-papers";
 import { passRateOf } from "@/domain/grades";
 import { useMessages } from "@/hooks/use-messages";
 import { SectionTitle } from "./course-sections";
@@ -65,7 +65,7 @@ function PaperList({ papers, parts }: Pick<ExamPapersProps, "papers" | "parts">)
       </div>
       <ul className="flex flex-col text-sm tabular-nums">
         {shown.map((paper) => (
-          <PaperRow key={paper.paper} paper={paper} parts={parts} />
+          <PaperRow key={linkOf(paper)} paper={paper} parts={parts} />
         ))}
       </ul>
       {papers.length > shown.length && (
@@ -82,7 +82,6 @@ function PaperRow({ paper, parts }: { paper: ExamPaper; parts: readonly Part[] }
   const t = useMessages();
   const day = paper.date ? t.format.partialDate(paper.date) : t.papers.unknownDate;
   const grades = gradesOfPaper(paper, parts);
-  const isCombined = paper.solution === paper.paper;
   return (
     <li className={cn(PAPER_GRID, "border-b py-2")}>
       <span>
@@ -90,11 +89,11 @@ function PaperRow({ paper, parts }: { paper: ExamPaper; parts: readonly Part[] }
       </span>
       <span>{grades && t.format.percent(passRateOf(grades))}</span>
       <span className="hidden sm:block">{grades && <GradeBar grades={grades} label={day} />}</span>
-      {isCombined ? (
+      {paper.paper && paper.paper === paper.solution ? (
         <PaperLink href={paper.paper} label={t.papers.examWithSolution} day={day} className="col-span-2" />
       ) : (
         <>
-          <PaperLink href={paper.paper} label={t.papers.exam} day={day} />
+          <span>{paper.paper && <PaperLink href={paper.paper} label={t.papers.exam} day={day} />}</span>
           {paper.solution && <PaperLink href={paper.solution} label={t.papers.solution} day={day} />}
         </>
       )}

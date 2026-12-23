@@ -9,13 +9,16 @@ import { z } from "zod";
 import { examPapersFileSchema, type SourcedPaper } from "../src/domain/exam-papers.ts";
 import { chalmerstenta } from "./exam-sources/chalmerstenta.ts";
 import { ftek } from "./exam-sources/ftek.ts";
+import { g3dflow } from "./exam-sources/g3dflow.ts";
+import { dataStructures, skip } from "./exam-sources/github.ts";
+import { kSection, vSection } from "./exam-sources/google-drive.ts";
 import type { ExamSource } from "./exam-sources/source.ts";
 import { toJsonLines } from "./json-lines.ts";
 
 const parseEnv = () => z.object({ OUT_FILE: z.string().default("data/exams.json") }).parse(process.env);
 
 /** In order of preference, for a paper that several of them have. */
-const SOURCES: readonly ExamSource[] = [chalmerstenta, ftek];
+const SOURCES: readonly ExamSource[] = [dataStructures, g3dflow, chalmerstenta, ftek, skip, kSection, vSection];
 
 /** A source that suddenly has less than this share of its papers has more likely broken than removed them. */
 const MIN_KEPT_SHARE = 0.5;
