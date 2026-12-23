@@ -7,7 +7,16 @@ const BUSY_STATUSES = [429, 503];
 /** Sites count requests per minute, so a busy one gets more than a minute to itself. */
 const BUSY_WAIT_MS = 70_000;
 
-class BusyError extends Error {}
+/** Answers that stay the same however often one asks. */
+export const FINAL_STATUSES = [400, 401, 403, 404];
+
+export class StatusError extends Error {
+  readonly status: number;
+  constructor({ status, statusText }: Response) {
+    super(`${status} ${statusText}`);
+    this.status = status;
+  }
+}
 
 /** The text at `url`. Tries again after a failure, waiting longer each time, and much longer when the site is busy. */
 export async function fetchText(url: string): Promise<string> {
@@ -15,11 +24,11 @@ export async function fetchText(url: string): Promise<string> {
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
       if (response.ok) return await response.text();
-      const status = `${response.status} ${response.statusText}`;
-      throw BUSY_STATUSES.includes(response.status) ? new BusyError(status) : new Error(status);
+      throw new StatusError(response);
     } catch (error) {
-      if (attempt >= RETRIES) throw new Error(`GET ${url} failed`, { cause: error });
-      await sleep(attempt * (error instanceof BusyError ? BUSY_WAIT_MS : 1000));
+      const status = error instanceof StatusError ? error.status : 0;
+      if (attempt >= RETRIES || FINAL_STATUSES.includes(status)) throw new Error(`GET ${url} failed`, { cause: error });
+      await sleep(attempt * (BUSY_STATUSES.includes(status) ? BUSY_WAIT_MS : 1000));
     }
   }
 }

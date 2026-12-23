@@ -27,17 +27,22 @@ const DAY = "(0[1-9]|[12]\\d|3[01])";
 const YEAR = "(20\\d\\d)";
 const pattern = (text: string) => new RegExp(`(?<!\\d)${text}(?!\\d)`);
 
-const monthNumber = (name: string) => String(MONTHS.findIndex((month) => new RegExp(`^${month}`).test(name)) + 1).padStart(2, "0");
+const twoDigits = (number: string) => number.padStart(2, "0");
+const monthNumber = (name: string) => twoDigits(String(MONTHS.findIndex((month) => new RegExp(`^${month}`).test(name)) + 1));
 
 /** The ways to write a date, the least ambiguous first, each with how to read its groups. */
 const DATES: readonly (readonly [RegExp, (...groups: string[]) => string])[] = [
   [pattern(`${YEAR}[-_. ]?${MONTH}[-_. ]?${DAY}`), (year, month, day) => knownDate(year, month, day)],
-  [pattern(`${YEAR}[-_]${MONTH}[-_](\\d)`), (year, month, day) => knownDate(year, month, `0${day}`)],
-  [pattern(`${DAY}[-_. ]${MONTH}[-_. ]${YEAR}`), (day, month, year) => knownDate(year, month, day)],
-  [pattern(`${NAMED_MONTH}[-_ ]?(\\d\\d?),?[-_ ]${YEAR}`), (month, day, year) => knownDate(year, monthNumber(month), day.padStart(2, "0"))],
+  [pattern(`${YEAR}[-_](\\d\\d?)[-_](\\d\\d?)`), (year, month, day) => knownDate(year, twoDigits(month), twoDigits(day))],
+  [pattern(`${DAY}[-_. ]?${MONTH}[-_. ]?${YEAR}`), (day, month, year) => knownDate(year, month, day)],
+  [pattern(`${NAMED_MONTH}[-_ ]?(\\d\\d?),?[-_ ]${YEAR}`), (month, day, year) => knownDate(year, monthNumber(month), twoDigits(day))],
   [
     new RegExp(`(?<!\\d)(\\d\\d?)[-_ ]?(${MONTHS.join("|")})[a-z]*[-_ ]?${YEAR}(?!\\d)`),
-    (day, month, year) => knownDate(year, monthNumber(month), day.padStart(2, "0")),
+    (day, month, year) => knownDate(year, monthNumber(month), twoDigits(day)),
+  ],
+  [
+    new RegExp(`(?<!\\d)${YEAR}[-_ ]?(${MONTHS.join("|")})[a-z]*[-_ ]?(\\d\\d?)?(?!\\d)`),
+    (year, month, day = "") => knownDate(year, monthNumber(month), twoDigits(day)),
   ],
   [pattern(`${YEAR}[-_ ]${MONTH}`), (year, month) => knownDate(year, month)],
   [pattern(`(\\d\\d)[-_. ]?${MONTH}[-_. ]?${DAY}`), (year, month, day) => knownDate(`20${year}`, month, day)],
@@ -47,7 +52,9 @@ const DATES: readonly (readonly [RegExp, (...groups: string[]) => string])[] = [
   [pattern(YEAR), (year) => knownDate(year)],
 ];
 
-const EXTENSION = /(\.(pdf|docx?|png))+$/;
+const EXTENSION = /(\.(pdf|docx?|png|html?))+$/;
+/** Any other kind of file, such as a recording of a teacher who solves an exam. */
+const OTHER_EXTENSION = /\.[a-z][a-z0-9]{0,4}$/;
 /** The number that a browser or Drive gives a copy. */
 const COPY = /\s*(\(\d+\)|- kopia)$/;
 /** macOS adds a file like "._Exam.pdf" beside each real one. */
@@ -55,14 +62,19 @@ const HIDDEN = /^\._/;
 const COURSE_CODE = /(?<![a-zåäö])[a-z]{3}[ -]?\d{3}(?!\d)/g;
 /** Practice material, and files with only a part of an exam. */
 const NOT_AN_EXAM =
-  /exemp(?!el på l)|exercise|example|övning|demo|fiktiv|modell|träning|practice|formel|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t|labb?(?![a-z])|workshop|without|utan|fel facit/;
+  /exemp(?!el på l)|exercise|example|övning|demo|fiktiv|modell|träning|practice|formel|uppg\d|rekommend|sortering|underlag|assignment|proje[ck]t|labb?(?![a-z])|workshop|examens|kandidat|expectation|räkning|examinat|fel facit/;
+/** The solutions or formulas that a file says it lacks or comes with, which are no reason to take it for something else. */
+const ASIDE = /(without|utan|no)[-_ ]*(lös|los|l_s|svar|facit|sol|ans)[a-zåäö]*|(med|with|and|och|inkl)[-_ ]*formel[-_ ]?[a-zåäö]*/g;
 const SOLUTION =
-  /(l(ö|o|_|o_)sn(ing)?|solution|(?<![a-z])sol(?![a-z])|(?<![a-z])l[öo]s(?![a-zåäö])|svar|facit|(?<![a-z])ans(?=wer|[^a-z]|$))[a-zåäö]*/g;
-const EXAM = /tentamen|omtent|tenta|(?<![a-z])tes(?![a-z])|these|exam|problem|uppgifter|frågor|(?<![a-z])test(?![a-z])|dugga|quiz/;
+  /(l(ö|oe|o|_|o_)?sn(ing)?|solution|(?<![a-z])sol(?![a-z])|(?<![a-z])l[öo]s(?![a-zåäö])|svar|facit|(?<![a-z])ans(?=wer|[^a-z]|$))[a-zåäö]*/g;
+const EXAM = /tenta|(?<![a-z])tnta?|(?<![a-z])tes(?![a-z])|these|exam|problem|uppgifter|frågor|(?<![a-z])test(?![a-z])|dugga|quiz/;
 const QUIZ = /dugga|quiz/;
 /** Says that the solutions come along with the exam: "tes+lös", "med svar", "w solutions". */
 const TOGETHER =
   /[+&]|(?<![a-z])(med|with|w|inkl|and|och)[-_ ]*(short |kortfattade |exempel på )?(lös|los|l_s|svar|facit|sol|ans)|tes[_ ]facit/;
+/** Whether `text`, such as a heading over a list of files, is about exams. */
+export const mentionsExams = (text: string) => /tent(a|or)|(?<![a-z])tes(?![a-z])|exam(?!ens|in|pl)|dugg/i.test(text);
+
 /** An archive's own short name of a course, such as "SAT_231027.pdf". */
 const MAX_SHORT_NAME = 4;
 
@@ -77,9 +89,16 @@ function dateOf(name: string): string | undefined {
 
 /** What `fileName` says of an exam, or null when it names no date or something other than an exam. */
 export function readFileName(fileName: string): ExamFile | null {
-  const name = fileName.normalize("NFC").trim().toLowerCase().replace(EXTENSION, "").replace(COPY, "").replaceAll(COURSE_CODE, " ");
+  const name = fileName
+    .normalize("NFC")
+    .trim()
+    .toLowerCase()
+    .replace(EXTENSION, "")
+    .replace(COPY, "")
+    .replaceAll(COURSE_CODE, " ")
+    .replaceAll(ASIDE, " ");
   const date = dateOf(name);
-  if (HIDDEN.test(fileName) || !date || NOT_AN_EXAM.test(name)) return null;
+  if (HIDDEN.test(fileName) || OTHER_EXTENSION.test(name) || !date || NOT_AN_EXAM.test(name)) return null;
   const hasSolution = name.search(SOLUTION) >= 0;
   // The archives keep a folder of exams per course, so a name of only a date is an exam.
   const isExam = EXAM.test(name) || name.replaceAll(/[^a-zåäö]/g, "").length <= MAX_SHORT_NAME;
