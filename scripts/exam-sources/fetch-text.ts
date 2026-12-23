@@ -17,10 +17,21 @@ export const FINAL_STATUSES = [400, 401, 403, 404];
 const statusOf = ({ status, headers }: Response) =>
   status === 403 && Number(headers.get("x-rate-limit-remaining") ?? 1) <= 0 ? 429 : status;
 
+/** Dropbox answers 200 for a removed file too, and only a download tells: it is then a web page instead of the file. */
+const DROPBOX_FILE = /^https:\/\/www\.dropbox\.com\/(s|scl\/fi)\//;
+
+function downloadOf(url: string): string {
+  const download = new URL(url);
+  download.searchParams.set("dl", "1");
+  return download.href;
+}
+
 /** Whether `url` opens for anyone. Only an answer that says no counts, not a site that is down for a moment. */
 export async function isOpen(url: string): Promise<boolean> {
+  const isDropbox = DROPBOX_FILE.test(url);
   try {
-    const response = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const response = await fetch(isDropbox ? downloadOf(url) : url, { method: "HEAD", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (isDropbox && response.ok && response.headers.get("content-type")?.startsWith("text/html")) return false;
     return !FINAL_STATUSES.includes(statusOf(response));
   } catch {
     return true;

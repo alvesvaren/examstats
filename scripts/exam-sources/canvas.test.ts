@@ -128,6 +128,13 @@ describe("examFilesOf", () => {
     ]);
   });
 
+  it("reads files that teachers share from Dropbox by their names", () => {
+    const html = `<a href="https://www.dropbox.com/s/abc123/Omtenta_TMA044_20200107_l%C3%B6sningar.pdf?dl=0">200107 med lösningar</a>
+      <a href="https://www.dropbox.com/sh/abc123/exams?dl=0">Gamla tentor 200107</a>`;
+    const files = examFilesOf(linksOfText(html, "", SITE), { course_code: "TMA044", name: "" });
+    expect(files.map((f) => [f.date, f.hasPaper, f.hasSolution])).toEqual([["2020-01-07", true, true]]);
+  });
+
   it("reads a space that the address of an old file encodes twice", () => {
     const html = `<a href="E2%2520del1%2520dugga1%252013sep05.pdf">Dugga 1</a>`;
     const [file] = examFilesOf(linksOfText(html, "", "https://fy.chalmers.se/~teacher/"), { course_code: "FFY141", name: "" });

@@ -67,6 +67,8 @@ export const withoutComments = (html: string) => html.replaceAll(COMMENT, "");
 const LINE_START = /<(?:p|li|div|br|h\d|tr)\b/gi;
 const HEADING = /<(h\d|strong|summary)\b[^>]*>(.*?)<\/\1>/gis;
 const CANVAS_FILE = /\/courses\/\d+\/files\/\d+/;
+/** Files that teachers share from their own Dropbox. */
+const DROPBOX_PDF = /^https:\/\/www\.dropbox\.com\/(s|scl\/fi)\/\w+\/[^/?]+\.pdf(\?|$)/i;
 const CHALMERS_PDF = /^https?:\/\/([\w-]+\.)*chalmers\.se\/.*\.pdf$/i;
 
 /** The address of the file that `href` opens, without the parts that only say how it was reached. */
@@ -77,12 +79,12 @@ function fileUrlOf(href: string, siteUrl: string): string | null {
     const path = CANVAS_FILE.exec(url.pathname)?.[0];
     return path ? `${siteUrl}${path}` : null;
   }
-  return CHALMERS_PDF.test(url.href) ? url.href : null;
+  return CHALMERS_PDF.test(url.href) || DROPBOX_PDF.test(url.href) ? url.href : null;
 }
 
 /** The name of the file at `url`, with its spaces and letters instead of their codes when they read as such. */
 function fileNameOf(url: string): string {
-  const name = url.split("/").at(-1) ?? "";
+  const name = new URL(url).pathname.split("/").at(-1) ?? "";
   try {
     // Some files have a "%20" in the name itself, which its address then encodes again.
     return decodeURIComponent(name).replaceAll("%20", " ");
