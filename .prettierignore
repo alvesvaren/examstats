@@ -4,3 +4,4 @@ public/data
 data
 pnpm-lock.yaml
 src/components/ui
+scripts/fixtures/*.html

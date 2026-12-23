@@ -8,6 +8,7 @@ import {
   type EvaluationFile,
   type EvaluationRound,
 } from "../src/domain/evaluation.ts";
+import { papersByCourse, papersOf, type ExamPapersFile, type SharedExamsFile } from "../src/domain/exam-papers.ts";
 import { nameOf, type NamesFile } from "../src/domain/names.ts";
 import {
   cohortPlans,
@@ -30,6 +31,8 @@ export interface SnapshotInputs {
   names: NamesFile;
   upcoming: UpcomingMastersFile | null;
   eligibility: EligibilityFile;
+  exams: ExamPapersFile;
+  sharedExams: SharedExamsFile;
 }
 
 export interface BuiltSnapshot {
@@ -42,7 +45,7 @@ export interface BuiltSnapshot {
 
 /** Joins the files of `data/` into what the app reads. Reads no clock and does no I/O. */
 export function buildSnapshot(
-  { results, evaluations, plans, names, upcoming: upcomingFile, eligibility }: SnapshotInputs,
+  { results, evaluations, plans, names, upcoming: upcomingFile, eligibility, exams, sharedExams }: SnapshotInputs,
   today: Date,
 ): BuiltSnapshot {
   const courseNames = new Map(names.courses.map(({ code, ...n }) => [code, n]));
@@ -56,6 +59,7 @@ export function buildSnapshot(
     upcomingFile && upcomingFile.academicYear > planInfo.academicYear ? upcomingMasters(upcomingFile, currentPlans, names.courses) : null;
   const starts = [...new Set(programmePlans.map((p) => startYearOf(p.academicYear)))].toSorted((a, b) => a - b);
   const roundsByCode = Map.groupBy(evaluations.rounds, (r) => r.code);
+  const papersByCode = papersByCourse(exams.papers, sharedExams.exams);
   const latestSurveyYear = Math.max(...evaluations.rounds.map((r) => r.academicYear));
   /** Survey rounds of a course, newest first. */
   const roundsOf = (code: string): EvaluationRound[] =>
@@ -68,12 +72,17 @@ export function buildSnapshot(
     const rounds = ratedRounds(allRounds, latestSurveyYear);
     const coursePlacements = placements.get(course.code) ?? [];
     const listed = courseNames.get(course.code);
+    const papers = papersOf(
+      (papersByCode.get(course.code) ?? []).map(({ code: _, source: __, ...paper }) => paper),
+      parts,
+    );
     details.push({
       code: course.code,
       parts,
       evaluations: rounds,
       placements: coursePlacements,
       hasSyllabus: listed !== undefined,
+      papers,
     });
     const summary = summarizeCourse({ ...course, ...nameOf(listed, name) }, parts, today);
     // A course that chalmers.se has not listed since 2021/2022 does not count as discontinued, so its results decide.
@@ -84,6 +93,7 @@ export function buildSnapshot(
       surveyAnswers: surveyAnswersOf(rounds),
       trend: ratingTrend(allRounds),
       ...courseThisYear(coursePlacements),
+      paperCount: papers.length,
     });
   }
 

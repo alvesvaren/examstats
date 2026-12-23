@@ -3,6 +3,7 @@ import type { EvaluationFile } from "../src/domain/evaluation.ts";
 import type { NamesFile } from "../src/domain/names.ts";
 import { publishedPlanSchema, type DatedPlan, type PlanCourse, type ProgrammePlansFile } from "../src/domain/programme-plans.ts";
 import type { Part, ResultsFile } from "../src/domain/course-stats.ts";
+import type { ExamPapersFile } from "../src/domain/exam-papers.ts";
 import { publishedEligibilitySchema, type EligibilityFile } from "../src/domain/eligibility.ts";
 import { courseDetailSchema, snapshotSchema } from "../src/domain/snapshot.ts";
 import type { UpcomingMastersFile } from "../src/domain/upcoming-masters.ts";
@@ -173,6 +174,18 @@ const eligibility: EligibilityFile = {
   ],
 };
 
+const paperUrl = (file: string) => `https://exams.example.com/${file}.pdf`;
+
+/** Two sources have the exam of TDA357 in March 2026, and only the second one has its solutions. */
+const exams: ExamPapersFile = {
+  papers: [
+    { code: "GONE01", source: "first", date: "2020-01-10", kind: "exam", paper: paperUrl("gone"), solution: null },
+    { code: "TDA357", source: "first", date: "2005-01-10", kind: "exam", paper: paperUrl("old"), solution: null },
+    { code: "TDA357", source: "first", date: "2026-03-20", kind: "exam", paper: paperUrl("bare"), solution: null },
+    { code: "TDA357", source: "second", date: "2026-03-20", kind: "exam", paper: paperUrl("solved"), solution: paperUrl("solved") },
+  ],
+};
+
 const inputs = (upcoming: UpcomingMastersFile | null = null): SnapshotInputs => ({
   results,
   evaluations,
@@ -180,6 +193,8 @@ const inputs = (upcoming: UpcomingMastersFile | null = null): SnapshotInputs => 
   names,
   upcoming,
   eligibility,
+  exams,
+  sharedExams: { exams: [{ date: "2026-03-20", codes: ["DAT405", "TDA357"] }] },
 });
 
 const build = (upcoming?: UpcomingMastersFile | null) => buildSnapshot(inputs(upcoming), TODAY);
@@ -223,6 +238,29 @@ describe("buildSnapshot", () => {
     it("says a course has a syllabus when names.json has it, whether or not a plan has it this year", () => {
       // NEW001 is in no plan, and ABC123 is in a plan of this year but not in names.json.
       expect(["TDA357", "NEW001", "ABC123"].map((code) => detailOf(code).hasSyllabus)).toEqual([true, true, false]);
+    });
+  });
+
+  describe("exam papers", () => {
+    it("lists a course's papers newest first, one per exam, from the source that has its solutions", () => {
+      expect(detailOf("TDA357").papers).toEqual([
+        { date: "2026-03-20", kind: "exam", paper: paperUrl("solved"), solution: paperUrl("solved") },
+        { date: "2005-01-10", kind: "exam", paper: paperUrl("old"), solution: null },
+      ]);
+    });
+
+    it("lists an exam for every course that sat it", () => {
+      expect(detailOf("DAT405").papers).toEqual([
+        { date: "2026-03-20", kind: "exam", paper: paperUrl("solved"), solution: paperUrl("solved") },
+      ]);
+    });
+
+    it("has none for a course no source has", () => {
+      expect(detailOf("ABC123").papers).toEqual([]);
+    });
+
+    it("counts a course's papers in the course list, so other courses can say where there are more", () => {
+      expect(["TDA357", "ABC123"].map((code) => summaryOf(code).paperCount)).toEqual([2, 0]);
     });
   });
 

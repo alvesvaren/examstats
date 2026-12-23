@@ -32,6 +32,7 @@ const row = (code: string, name: string, extra: Partial<CourseSummary> = {}) =>
     surveyAnswers: {},
     periods: [],
     examiners: [],
+    paperCount: 0,
     ...extra,
   });
 

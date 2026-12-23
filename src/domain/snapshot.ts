@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { evaluationRoundSchema, surveyAnswersSchema, trendPointSchema } from "./evaluation.ts";
+import { examPaperSchema } from "./exam-papers.ts";
 import { gradeCountsSchema } from "./grades.ts";
 import { partSchema } from "./course-stats.ts";
 import { namedSchema } from "./names.ts";
@@ -17,6 +18,8 @@ export const courseDetailSchema = z.object({
   placements: z.array(coursePlacementSchema),
   /** Whether chalmers.se has a syllabus of the course. It has one of every course it names, in a plan this year or not. */
   hasSyllabus: z.boolean(),
+  /** Links to old exams, newest first. Empty when no source has the course. */
+  papers: z.array(examPaperSchema),
 });
 
 export const courseSummarySchema = namedSchema.extend({
@@ -35,6 +38,8 @@ export const courseSummarySchema = namedSchema.extend({
   periods: z.array(z.enum(STUDY_PERIODS)),
   /** Examiners of the course's rounds this academic year. Empty when no plan has it. */
   examiners: z.array(z.string()),
+  /** How many old exams the course page links to. */
+  paperCount: z.number().int(),
 });
 
 /**

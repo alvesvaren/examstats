@@ -29,6 +29,12 @@ function createFormat(locale: string) {
     credits: (value: number) => credits.format(value),
     day: (isoDate: string) => day.format(new Date(isoDate)),
     month: (isoDate: string | null) => (isoDate === null ? EMPTY : month.format(new Date(isoDate))),
+    /** A day, month or year, as exact as `isoDate` is: "2026-01-15", "2026-01" or "2026". */
+    partialDate: (isoDate: string) => {
+      const [, monthPart, dayPart] = isoDate.split("-");
+      if (dayPart) return day.format(new Date(isoDate));
+      return monthPart ? month.format(new Date(isoDate)) : isoDate;
+    },
     academicYear: (year: number) => `${year}/${String(year + 1).slice(2)}`,
     /** "Ana Bove and Moa Johansson". */
     list: (items: readonly string[]) => and.format(items),

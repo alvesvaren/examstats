@@ -15,7 +15,8 @@
     "fetch-results": "node scripts/fetch-results.ts",
     "evaluations": "node scripts/evaluations.ts",
     "programme-plans": "node scripts/programme-plans.ts",
-    "eligibility": "node scripts/eligibility.ts"
+    "eligibility": "node scripts/eligibility.ts",
+    "exams": "node scripts/exams.ts"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",
