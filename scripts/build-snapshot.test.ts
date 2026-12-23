@@ -194,6 +194,7 @@ const inputs = (upcoming: UpcomingMastersFile | null = null): SnapshotInputs => 
   upcoming,
   eligibility,
   exams,
+  sharedExams: { exams: [{ date: "2026-03-20", codes: ["DAT405", "TDA357"] }] },
 });
 
 const build = (upcoming?: UpcomingMastersFile | null) => buildSnapshot(inputs(upcoming), TODAY);
@@ -245,6 +246,12 @@ describe("buildSnapshot", () => {
       expect(detailOf("TDA357").papers).toEqual([
         { date: "2026-03-20", kind: "exam", paper: paperUrl("solved"), solution: paperUrl("solved") },
         { date: "2005-01-10", kind: "exam", paper: paperUrl("old"), solution: null },
+      ]);
+    });
+
+    it("lists an exam for every course that sat it", () => {
+      expect(detailOf("DAT405").papers).toEqual([
+        { date: "2026-03-20", kind: "exam", paper: paperUrl("solved"), solution: paperUrl("solved") },
       ]);
     });
 

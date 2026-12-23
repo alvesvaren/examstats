@@ -333,9 +333,12 @@ export const isPractice = (text: string) => NOT_AN_EXAM.test(plainName(text));
 /** Whether a file with this name can be a paper, and not a recording or a program. */
 export const isDocument = (fileName: string) => !OTHER_EXTENSION.test(fileName.trim().toLowerCase().replace(EXTENSION, ""));
 
+/** A course memo, the "kurs-PM", or notes of a lecture, such as "TMA982_F8_2025.pdf" and "Fö 52". */
+const MEMO_OR_LECTURE = /(?<![a-zåäö])(pm(?![a-zåäö])|fö?[-_ ]*\d{1,2}(?!\d))/;
+
 const isShortWithDate = (name: string) =>
   datesIn(name).length > 0 &&
-  !/(?<![a-zåäö])pm(?![a-zåäö])/.test(name) &&
+  !MEMO_OR_LECTURE.test(name) &&
   name.replaceAll(ANY_MONTH, "").replaceAll(/[^a-zåäö]/g, "").length <= MAX_SHORT_NAME;
 
 /** `fileName` in lower case, without what says nothing of the exam. */

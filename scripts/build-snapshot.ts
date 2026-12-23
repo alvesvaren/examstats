@@ -8,7 +8,7 @@ import {
   type EvaluationFile,
   type EvaluationRound,
 } from "../src/domain/evaluation.ts";
-import { papersOf, type ExamPapersFile } from "../src/domain/exam-papers.ts";
+import { papersByCourse, papersOf, type ExamPapersFile, type SharedExamsFile } from "../src/domain/exam-papers.ts";
 import { nameOf, type NamesFile } from "../src/domain/names.ts";
 import {
   cohortPlans,
@@ -32,6 +32,7 @@ export interface SnapshotInputs {
   upcoming: UpcomingMastersFile | null;
   eligibility: EligibilityFile;
   exams: ExamPapersFile;
+  sharedExams: SharedExamsFile;
 }
 
 export interface BuiltSnapshot {
@@ -44,7 +45,7 @@ export interface BuiltSnapshot {
 
 /** Joins the files of `data/` into what the app reads. Reads no clock and does no I/O. */
 export function buildSnapshot(
-  { results, evaluations, plans, names, upcoming: upcomingFile, eligibility, exams }: SnapshotInputs,
+  { results, evaluations, plans, names, upcoming: upcomingFile, eligibility, exams, sharedExams }: SnapshotInputs,
   today: Date,
 ): BuiltSnapshot {
   const courseNames = new Map(names.courses.map(({ code, ...n }) => [code, n]));
@@ -58,7 +59,7 @@ export function buildSnapshot(
     upcomingFile && upcomingFile.academicYear > planInfo.academicYear ? upcomingMasters(upcomingFile, currentPlans, names.courses) : null;
   const starts = [...new Set(programmePlans.map((p) => startYearOf(p.academicYear)))].toSorted((a, b) => a - b);
   const roundsByCode = Map.groupBy(evaluations.rounds, (r) => r.code);
-  const papersByCode = Map.groupBy(exams.papers, (p) => p.code);
+  const papersByCode = papersByCourse(exams.papers, sharedExams.exams);
   const latestSurveyYear = Math.max(...evaluations.rounds.map((r) => r.academicYear));
   /** Survey rounds of a course, newest first. */
   const roundsOf = (code: string): EvaluationRound[] =>

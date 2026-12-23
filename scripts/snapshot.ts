@@ -9,7 +9,7 @@ import path from "node:path";
 import { z } from "zod";
 import { eligibilityFileSchema } from "../src/domain/eligibility.ts";
 import { evaluationFileSchema } from "../src/domain/evaluation.ts";
-import { examPapersFileSchema } from "../src/domain/exam-papers.ts";
+import { examPapersFileSchema, sharedExamsFileSchema } from "../src/domain/exam-papers.ts";
 import { namesFileSchema } from "../src/domain/names.ts";
 import { programmePlansFileSchema } from "../src/domain/programme-plans.ts";
 import { resultsFileSchema } from "../src/domain/course-stats.ts";
@@ -28,6 +28,7 @@ const parseEnv = () =>
       UPCOMING_MASTERS_FILE: z.string().default("data/upcoming-masters.json"),
       ELIGIBILITY_FILE: z.string().default("data/eligibility.json"),
       EXAMS_FILE: z.string().default("data/exams.json"),
+      SHARED_EXAMS_FILE: z.string().default("data/shared-exams.json"),
     })
     .parse(process.env);
 
@@ -54,7 +55,7 @@ async function readOptionalJson<T>(file: string, schema: z.ZodType<T>) {
 
 async function main() {
   const env = parseEnv();
-  const [results, evaluations, plans, names, upcoming, eligibility, exams] = await Promise.all([
+  const [results, evaluations, plans, names, upcoming, eligibility, exams, sharedExams] = await Promise.all([
     readJson(env.RESULTS_FILE, resultsFileSchema),
     readJson(env.EVALUATIONS_FILE, evaluationFileSchema),
     readJson(env.PLANS_FILE, programmePlansFileSchema),
@@ -62,8 +63,9 @@ async function main() {
     readOptionalJson(env.UPCOMING_MASTERS_FILE, upcomingMastersFileSchema),
     readJson(env.ELIGIBILITY_FILE, eligibilityFileSchema),
     readJson(env.EXAMS_FILE, examPapersFileSchema),
+    readJson(env.SHARED_EXAMS_FILE, sharedExamsFileSchema),
   ]);
-  const built = buildSnapshot({ results, evaluations, plans, names, upcoming, eligibility, exams }, new Date());
+  const built = buildSnapshot({ results, evaluations, plans, names, upcoming, eligibility, exams, sharedExams }, new Date());
   const { index, courses, plans: publishedPlans } = built;
 
   // Write beside the output and swap it in last, so a crash leaves either the old or the new data in place.

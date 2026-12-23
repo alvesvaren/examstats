@@ -38,6 +38,22 @@ export type ExamPaper = z.infer<typeof examPaperSchema>;
 export type ExamPapersFile = z.infer<typeof examPapersFileSchema>;
 export type SourcedPaper = ExamPapersFile["papers"][number];
 
+/** The committed file of exams that several courses sat together, as their first pages say. Sites mostly list each under one course. */
+export const sharedExamsFileSchema = z.object({
+  exams: z.array(z.object({ date: z.iso.date(), codes: z.array(z.string()).min(2) })),
+});
+export type SharedExamsFile = z.infer<typeof sharedExamsFileSchema>;
+
+/** The papers by course code, where a shared exam that any of its courses has comes after what each course has of its own. */
+export function papersByCourse(papers: readonly SourcedPaper[], shared: SharedExamsFile["exams"]): Map<string, SourcedPaper[]> {
+  const byCode = Map.groupBy(papers, ({ code }) => code);
+  const borrowed = shared.flatMap(({ date, codes }) => {
+    const ofDay = codes.flatMap((code) => (byCode.get(code) ?? []).filter((paper) => paper.date === date && paper.kind === "exam"));
+    return codes.flatMap((code) => ofDay.filter((paper) => paper.code !== code).map((paper) => ({ ...paper, code })));
+  });
+  return Map.groupBy([...papers, ...borrowed], ({ code }) => code);
+}
+
 /** The link that a paper always has. */
 export const linkOf = ({ paper, solution }: ExamPaper) => paper ?? solution ?? "";
 

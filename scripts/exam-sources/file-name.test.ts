@@ -189,6 +189,8 @@ describe("readFileName", () => {
     "Exams for SEF 2010-2015.pdf",
     "BOM205-formelsamling.pdf",
     "Teorifrågor SAT.apkg",
+    "TMA982_F8_2025.pdf",
+    "Fö 52_260220.pdf",
   ])("does not take %s for an exam", (name) => {
     expect(readFileName([name])).toBeNull();
   });

@@ -289,13 +289,9 @@ describe("quizzes at indomet.github.io", () => {
 });
 
 describe("readCovers", () => {
-  it("drops minutes filed as an exam, and lists a shared exam for both of its courses", () => {
-    const papers = [paper("a", "DAT043", "2020-08-19"), paper("a", "DAT043", "2021-08-19"), paper("a", "LET924", "2022-01-11")];
-    expect(readCovers(papers).map(({ code, date }) => `${code} ${date}`)).toEqual([
-      "DAT043 2021-08-19",
-      "LET924 2022-01-11",
-      "KBT320 2022-01-11",
-    ]);
+  it("drops minutes filed as an exam, and corrects a day that the exam itself disagrees with", () => {
+    const papers = [paper("a", "DAT043", "2020-08-19"), paper("a", "DAT043", "2021-08-19"), paper("a", "IMS145", "2026-06-01")];
+    expect(readCovers(papers).map(({ code, date }) => `${code} ${date}`)).toEqual(["DAT043 2021-08-19", "IMS145 2026-01-07"]);
   });
 });
 
