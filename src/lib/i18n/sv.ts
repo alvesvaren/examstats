@@ -164,7 +164,6 @@ export const sv: Messages = {
     back: "Tillbaka",
     ended: "Nedlagd",
     syllabus: "Kursplan",
-    rating: (value) => `Omdöme ${f.score(value)}/${ANSWER_SCALE.max}`,
     noResults: "Inga resultat.",
     passRate: "Andel godkända",
     averageGrade: "Medelbetyg",
