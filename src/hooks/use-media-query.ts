@@ -17,3 +17,6 @@ export const useCanHover = () => useMediaQuery("(hover: hover)");
 
 /** Whether the screen is narrower than Tailwind's `sm`. */
 export const useIsPhone = () => useMediaQuery("(width < 40rem)");
+
+/** Whether the screen is at least as wide as Tailwind's `lg`. */
+export const useIsWide = () => useMediaQuery("(width >= 64rem)");
