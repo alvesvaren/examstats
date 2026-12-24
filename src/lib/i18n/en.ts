@@ -175,8 +175,6 @@ export const en = {
     back: "Back",
     ended: "Ended",
     syllabus: "Course syllabus",
-    /** Links to the course surveys. */
-    rating: (value: number) => `Rating ${f.score(value)}/${ANSWER_SCALE.max}`,
     noResults: "No results.",
     passRate: "Pass rate",
     averageGrade: "Average grade",
