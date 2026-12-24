@@ -73,7 +73,11 @@ function LanguageSwitcher() {
   return (
     <ToggleGroup type="single" size="sm" spacing={0} value={language} onValueChange={choose} aria-label={t.layout.language}>
       {LANGUAGES.map((l) => (
-        <ToggleGroupItem key={l} value={l} className="min-w-0 px-1.5 text-xs uppercase">
+        <ToggleGroupItem
+          key={l}
+          value={l}
+          className="min-w-0 px-1.5 text-xs text-muted-foreground uppercase data-[state=on]:text-foreground"
+        >
           {l}
         </ToggleGroupItem>
       ))}
@@ -139,9 +143,7 @@ export function AppLayout() {
         <p>
           {t.layout.dataFrom} <FooterLink href="https://stats.ftek.se">stats.ftek.se</FooterLink>,{" "}
           <FooterLink href="https://www.chalmers.se">chalmers.se</FooterLink> {t.layout.and}{" "}
-          <FooterLink href="https://www.chalmers.se/utbildning/dina-studier/planera-och-genomfora-studier/kursvardering/">
-            {t.layout.surveys}
-          </FooterLink>
+          <FooterLink href={t.chalmers.surveys}>{t.layout.surveys}</FooterLink>
         </p>
         <p>
           <FooterLink href="https://github.com/alvesvaren/examstats">GitHub</FooterLink>

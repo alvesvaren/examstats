@@ -1,4 +1,5 @@
 import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
+import type { Ref } from "react";
 import { GradeTally } from "@/components/grade";
 import { Button } from "@/components/ui/button";
 import type { Sitting } from "@/domain/course-stats";
@@ -8,6 +9,7 @@ import { useMessages } from "@/hooks/use-messages";
 import { PaperLinks } from "./paper-links";
 
 interface SittingDetailsProps {
+  ref?: Ref<HTMLDivElement>;
   sitting: Sitting;
   /** The papers of this sitting. An exam with a morning and an afternoon has one for each. */
   papers: readonly ExamPaper[];
@@ -20,11 +22,12 @@ interface SittingDetailsProps {
 }
 
 /** How the sitting picked in the timeline went, with links to its paper. */
-export function SittingDetails({ sitting: { date, grades }, papers, expectsPaper, onPrevious, onNext, onClose }: SittingDetailsProps) {
+export function SittingDetails({ ref, sitting: { date, grades }, papers, expectsPaper, onPrevious, onNext, onClose }: SittingDetailsProps) {
   const t = useMessages();
   const day = t.format.day(date);
   return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border p-2 text-sm tabular-nums">
+    // The margin keeps it clear of the button back to the top when it scrolls into view.
+    <div ref={ref} className="flex scroll-mb-16 flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border p-2 text-sm tabular-nums">
       <div className="flex grow items-center gap-2">
         <div className="flex">
           <Button variant="ghost" size="icon-lg" aria-label={t.course.previousSitting} disabled={!onPrevious} onClick={onPrevious}>

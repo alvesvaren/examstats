@@ -12,10 +12,12 @@ function createFormat(locale: string) {
   const count = new Intl.NumberFormat(locale);
   const grade = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const score = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const change = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: "exceptZero" });
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
   const credits = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
-  const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" });
-  const month = new Intl.DateTimeFormat(locale, { month: "short", year: "numeric" });
+  // A date without a time is midnight UTC, which is the day before in time zones west of it.
+  const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  const month = new Intl.DateTimeFormat(locale, { month: "short", year: "numeric", timeZone: "UTC" });
   const and = new Intl.ListFormat(locale, { style: "long", type: "conjunction" });
   const or = new Intl.ListFormat(locale, { style: "long", type: "disjunction" });
   const plural = new Intl.PluralRules(locale);
@@ -25,6 +27,8 @@ function createFormat(locale: string) {
     count: (value: number) => count.format(value),
     grade: (value: number | null) => (value === null ? EMPTY : grade.format(value)),
     score: (value: number | null) => (value === null ? EMPTY : score.format(value)),
+    /** A score's change, with its sign: "+0.4". */
+    change: (value: number) => change.format(value),
     number: (value: number) => number.format(value),
     credits: (value: number) => credits.format(value),
     day: (isoDate: string) => day.format(new Date(isoDate)),

@@ -1,9 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRightIcon, ChevronDownIcon } from "lucide-react";
-import { memo, type CSSProperties } from "react";
+import { memo, type CSSProperties, type ReactNode } from "react";
 import { cn } from "cn";
-import { AverageGradeCell, PassRateCell, StackedCell, SurveyCell } from "@/components/course-cells";
-import { SizeBar, Sparkline } from "@/components/marks";
+import { AverageGradeCell, PassRateCell, StackedCell, SurveyCell, TrendCell } from "@/components/course-cells";
+import { SizeBar } from "@/components/marks";
 import { MetricInfo, type Metric } from "@/components/metric-label";
 import { SortHeader } from "@/components/sort-header";
 import { SurveyColumnPicker } from "@/components/survey-column";
@@ -22,16 +22,19 @@ import {
 import type { Question } from "@/domain/evaluation";
 import type { InLanguage } from "@/domain/names";
 import { useElementSize } from "@/hooks/use-element-size";
-import { useMediaQuery } from "@/hooks/use-media-query";
+import { useCanHover } from "@/hooks/use-media-query";
+import { useRowLink } from "@/hooks/use-row-link";
 import { useScrollLeftSync } from "@/hooks/use-scroll-left-sync";
 import { useWindowVirtualList } from "@/hooks/use-window-virtual-list";
 import { useMessages } from "@/hooks/use-messages";
 import type { Messages } from "@/lib/i18n/en";
+import { inScopeOf } from "./list-search";
 
 /**
- * Below `lg` the table scrolls sideways and the course column narrows to the course code, so the numbers get the screen.
- * The minimum width is the fixed columns, the survey column, the gaps, the padding and that narrow course column. It
- * goes on the header's grid and on the box of rows, which both hold the padding, so their columns line up.
+ * Below `lg` the table scrolls sideways, and a course's programme sits under its name instead of in a column of its
+ * own. A phone then shows the attempts and the pass rate beside the name before anyone scrolls. The minimum width is
+ * the fixed columns, the survey column, the gaps, the padding and the narrowest course column. It goes on the header's
+ * grid and on the box of rows, which both hold the padding, so their columns line up.
  */
 const TABLE_WIDTH = "min-w-[calc(41.25rem_+_var(--survey-column))]";
 /**
@@ -40,13 +43,11 @@ const TABLE_WIDTH = "min-w-[calc(41.25rem_+_var(--survey-column))]";
  */
 const GRID = cn(
   "grid items-center gap-x-4",
-  "grid-cols-[minmax(5rem,1fr)_4.25rem_5rem_4.5rem_4rem_var(--survey-column)_5.5rem_5rem] lg:grid-cols-[minmax(0,1fr)_4.25rem_5rem_4.5rem_4rem_var(--survey-column)_5.5rem_5rem]",
+  "grid-cols-[minmax(10rem,1fr)_5rem_4.75rem_4rem_var(--survey-column)_5.5rem_5rem] lg:grid-cols-[minmax(0,1fr)_4.25rem_5rem_5.25rem_4rem_var(--survey-column)_5.5rem_5rem]",
 );
 /** Stays in view while the table scrolls sideways, covering what scrolls under it, with an edge once something has. */
 const PINNED =
   "sticky left-0 z-20 -ml-2 self-stretch bg-background pr-2 pl-2 group-data-scrolled/table:shadow-[1px_0_0_var(--color-border)]";
-/** Tooltips inside a row link would swallow taps on touch screens. */
-const HOVER_QUERY = "(hover: hover)";
 /** Row heights in pixels. The virtual list places rows by them, and the rows are sized by them. */
 const ROW_HEIGHT = 61;
 const TOGGLE_ROW_HEIGHT = 56;
@@ -105,16 +106,7 @@ interface CourseTableProps {
   stickyTop: number;
 }
 
-export function CourseTable(props: CourseTableProps) {
-  const t = useMessages();
-  if (!props.active.length && !props.newCourses.length && !props.ended.length) {
-    return <p className="py-10 text-center text-muted-foreground">{t.list.noMatch}</p>;
-  }
-  return <Table {...props} />;
-}
-
-/** The table, once some course matches. It mounts with its header, which it measures. */
-function Table({
+export function CourseTable({
   active,
   newCourses,
   ended,
@@ -130,9 +122,14 @@ function Table({
   maxAttempts,
   stickyTop,
 }: CourseTableProps) {
-  const canHover = useMediaQuery(HOVER_QUERY);
+  const canHover = useCanHover();
   const t = useMessages();
-  const { leaderRef: bodyRef, followerRef: headerRef, onScroll } = useScrollLeftSync<HTMLDivElement, HTMLDivElement>();
+  const {
+    leaderRef: bodyRef,
+    followerRef: headerRef,
+    onLeaderScroll,
+    onFollowerScroll,
+  } = useScrollLeftSync<HTMLDivElement, HTMLDivElement>();
   const { ref: surveyHeaderRef, width: surveyHeaderWidth } = useElementSize<HTMLDivElement>();
   const items: Item[] = [
     ...active.map((course) => ({ kind: "course" as const, course })),
@@ -148,8 +145,13 @@ function Table({
 
   // A box that scrolls sideways cannot also stick to the page, so the header sits outside it and follows its scroll.
   return (
-    <div style={surveyColumn}>
-      <div ref={headerRef} className="group/table sticky z-30 overflow-hidden border-b bg-background" style={{ top: stickyTop }}>
+    <div style={surveyColumn} className="relative">
+      <div
+        ref={headerRef}
+        onScroll={onFollowerScroll}
+        className="group/table sticky z-30 overflow-hidden border-b bg-background"
+        style={{ top: stickyTop }}
+      >
         <div className={cn(GRID, TABLE_WIDTH, "px-2 py-2 text-xs text-muted-foreground")}>
           {columnsOf(survey).map((column) => (
             <SortHeader
@@ -165,6 +167,7 @@ function Table({
                 column.align === "end" && "justify-end",
                 column.align === "center" && "justify-center",
                 column.key === "name" && PINNED,
+                column.key === "programme" && "hidden lg:flex",
                 // Sized by its content, which sets the column's width.
                 column.survey && "w-max justify-self-end",
               )}
@@ -175,7 +178,7 @@ function Table({
           ))}
         </div>
       </div>
-      <div ref={bodyRef} onScroll={onScroll} className="group/table overflow-x-auto overscroll-x-none">
+      <div ref={bodyRef} onScroll={onLeaderScroll} className="group/table peer overflow-x-auto overscroll-x-none">
         <VirtualRows
           items={items}
           survey={survey}
@@ -187,6 +190,8 @@ function Table({
           maxAttempts={maxAttempts}
         />
       </div>
+      {/* Says that there are more columns to the right. */}
+      <div className="pointer-events-none absolute inset-y-0 right-0 z-20 w-4 bg-linear-to-l from-foreground/10 to-transparent opacity-0 transition-opacity peer-data-more:opacity-100" />
     </div>
   );
 }
@@ -263,49 +268,70 @@ interface CourseRowProps {
   maxAttempts: number;
 }
 
+/** Rings the row whose link has keyboard focus, above the cells that cover the link. */
+const ROW_LINK = "absolute inset-0 focus-visible:z-30 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
+
+interface CourseNameProps {
+  name: ReactNode;
+  ended?: boolean;
+  /** The code, and what else tells the course apart. */
+  details: ReactNode;
+  className?: string;
+}
+
+/** The pinned cell with a course's name. Taps pass through it to the row link below. */
+function CourseName({ name, ended = false, details, className }: CourseNameProps) {
+  return (
+    <div className={cn(PINNED, "pointer-events-none flex min-w-0 flex-col justify-center gap-0.5 group-hover:bg-row-hover", className)}>
+      <span className={cn("line-clamp-2 text-sm leading-tight lg:line-clamp-1 lg:text-base", !ended && "font-medium")}>{name}</span>
+      <span className="truncate text-xs text-muted-foreground tabular-nums">{details}</span>
+    </div>
+  );
+}
+
 /**
  * The whole row links to the course. Controls inside it sit above the link with `relative z-10`.
  * Memoized because the virtualizer re-renders on every scroll frame and rows carry several tooltips.
  */
 const CourseRow = memo(function CourseRow({ course, survey, examiner, canHover, programmeName, maxAttempts }: CourseRowProps) {
   const t = useMessages();
+  const { linkRef, onClick } = useRowLink<HTMLAnchorElement>();
   const muted = course.ended && "opacity-50";
   return (
     <div
       style={{ height: ROW_HEIGHT }}
-      className={cn("group relative border-b bg-background px-2 hover:bg-row-hover", course.ended && "text-muted-foreground")}
+      onClick={onClick}
+      className={cn(
+        "group relative cursor-pointer border-b bg-background px-2 hover:bg-row-hover",
+        course.ended && "text-muted-foreground",
+      )}
     >
-      <Link to="/course/$code" params={{ code: course.code }} className="absolute inset-0" aria-label={`${course.code} ${course.name}`} />
+      <Link
+        ref={linkRef}
+        to="/course/$code"
+        params={{ code: course.code }}
+        className={ROW_LINK}
+        aria-label={`${course.code} ${course.name}`}
+      />
       <div className={cn(GRID, "h-full")}>
-        {/* Taps pass through the pinned column to the row link below it. */}
-        {/* The code leads on phones and the name on wider screens. */}
-        <div
-          className={cn(PINNED, "pointer-events-none flex min-w-0 flex-col justify-center group-hover:bg-row-hover lg:flex-col-reverse")}
-        >
-          <span
-            className={cn(
-              "truncate tabular-nums lg:text-xs lg:font-normal lg:text-muted-foreground",
-              course.ended ? "font-normal" : "font-medium",
-            )}
-          >
-            {course.code}
-            {examiner && <span className="text-xs font-normal text-muted-foreground"> · {examiner}</span>}
-          </span>
-          <span
-            className={cn(
-              "truncate text-xs text-muted-foreground lg:text-base lg:text-inherit",
-              course.ended ? "font-normal" : "lg:font-medium",
-            )}
-          >
-            {course.name}
-          </span>
-        </div>
-        <div className="flex justify-center">
+        <CourseName
+          name={course.name}
+          ended={course.ended}
+          details={
+            <>
+              {course.code}
+              {/* Wider screens have a column for it. */}
+              {course.programme && <span className="lg:hidden"> · {course.programme}</span>}
+              {examiner && ` · ${examiner}`}
+            </>
+          }
+        />
+        <div className="hidden justify-center lg:flex">
           {course.programme && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <Badge variant="outline" asChild className="relative z-10">
-                  <Link to="/" search={{ programme: course.programme }}>
+                  <Link from="/" to="/" search={inScopeOf({ programme: course.programme })}>
                     {course.programme}
                   </Link>
                 </Badge>
@@ -329,7 +355,7 @@ const CourseRow = memo(function CourseRow({ course, survey, examiner, canHover, 
           <SurveyCell question={survey} answers={course.surveyAnswers[survey]} muted={course.ended} interactive={canHover} />
         </div>
         <div className="flex justify-end">
-          <Sparkline trend={course.trend} interactive={canHover} className={cn(muted)} />
+          <TrendCell trend={course.trend} delta={course.trendDelta} muted={course.ended} interactive={canHover} />
         </div>
         <div className="text-right tabular-nums">{t.format.month(course.lastResult)}</div>
       </div>
@@ -346,9 +372,8 @@ interface NewCourseRowProps {
 /**
  * A course without results. The whole row links to chalmers.se, since the course has no page here: to its syllabus, or,
  * for a course without a code, to the course list that names it. Where other rows show a code, this row shows the
- * master's programmes whose lists name the course. It leads with the name on phones too, since the name is all that
- * tells the course apart. Below `lg` the note sits right after the course, where the table shows it before scrolling
- * sideways.
+ * master's programmes whose lists name the course. Below `lg` the note sits right after the course, where the table
+ * shows it before scrolling sideways.
  */
 const NewCourseRow = memo(function NewCourseRow({ course, examiner }: NewCourseRowProps) {
   const t = useMessages();
@@ -360,34 +385,21 @@ const NewCourseRow = memo(function NewCourseRow({ course, examiner }: NewCourseR
         href={href}
         target="_blank"
         rel="noreferrer"
-        className="absolute inset-0"
+        className={ROW_LINK}
         aria-label={t.onChalmers([code, course.name].filter(Boolean).join(" "))}
       />
       <div className={cn(GRID, "h-full")}>
-        <div
-          className={cn(
-            PINNED,
-            // Such a course has no programme, so its name takes that column too.
-            "pointer-events-none col-span-2 flex min-w-0 flex-col justify-center group-hover:bg-row-hover",
-            code ? "lg:flex-col-reverse" : "flex-col-reverse",
-          )}
-        >
-          <span
-            className={cn(
-              "truncate tabular-nums",
-              code ? "font-medium lg:text-xs lg:font-normal lg:text-muted-foreground" : "text-xs text-muted-foreground",
-            )}
-          >
-            {code ?? course.masters.join(" · ")}
-            {examiner && <span className="text-xs font-normal text-muted-foreground"> · {examiner}</span>}
-          </span>
-          <span
-            className={cn("truncate", code ? "text-xs text-muted-foreground lg:text-base lg:font-medium lg:text-inherit" : "font-medium")}
-          >
-            {course.name}
-            <ArrowUpRightIcon className="ml-0.5 inline size-3.5 align-[-0.125em] text-muted-foreground" />
-          </span>
-        </div>
+        <CourseName
+          name={
+            <>
+              {course.name}
+              <ArrowUpRightIcon className="ml-0.5 inline size-3.5 align-[-0.125em] text-muted-foreground" />
+            </>
+          }
+          details={[code ?? course.masters.join(" · "), examiner].filter(Boolean).join(" · ")}
+          // Such a course has no programme, so its name takes that column too.
+          className="lg:col-span-2"
+        />
         <span className="col-span-6 text-xs text-muted-foreground lg:text-right">{code ? t.noResultsYet : t.newCourse}</span>
       </div>
     </div>

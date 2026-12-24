@@ -5,9 +5,10 @@ import type { ReactNode } from "react";
 import { cn } from "cn";
 import { GradeBar } from "@/components/grade";
 import { MetricLabel } from "@/components/metric-label";
+import { ToggleDetail, ToggleItem } from "@/components/toggle-item";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { ToggleGroup } from "@/components/ui/toggle-group";
 import { catalogQuery, courseQuery } from "@/data/queries";
 import type { CatalogCourse } from "@/domain/catalog";
 import { normalize } from "@/domain/names";
@@ -18,7 +19,7 @@ import { gradeSpreadOf } from "@/domain/grades";
 import { useLanguage } from "@/hooks/use-language";
 import { useMessages } from "@/hooks/use-messages";
 import { GradeBreakdown, OtherInstances, OtherParts } from "./course-sections";
-import { CourseSurvey } from "./course-survey";
+import { ALL_ROUNDS, CourseSurvey, SURVEY_ID } from "./course-survey";
 import { CourseThisYear } from "./course-this-year";
 import { ExamPapers, PAPERS_ID } from "./exam-papers";
 import { ExamTimeline } from "./exam-timeline";
@@ -54,6 +55,9 @@ export function CoursePage() {
     .toSorted((a, b) => (b.lastResult ?? "").localeCompare(a.lastResult ?? ""));
   // Picking a survey round only swaps the summary beside the list, so the page stays where it is.
   const setSurvey = (key: string) => navigate({ search: (prev) => ({ ...prev, survey: key }), replace: true, resetScroll: false });
+  // The parts have exams on different days, so the picked one goes with the part.
+  const showPart = (index: number) =>
+    navigate({ search: (prev) => ({ ...prev, part: index, sitting: undefined }), replace: true, resetScroll: false });
   const setSitting = (date: string | undefined) =>
     navigate({ search: (prev) => ({ ...prev, sitting: date }), replace: true, resetScroll: false });
   const goBack = () => (canGoBack ? router.history.back() : navigate({ to: "/" }));
@@ -87,20 +91,13 @@ export function CoursePage() {
               <ArrowUpRightIcon className="size-3.5" />
             </a>
           )}
-          {detail.papers.length > 0 && (
-            // It replaces the history entry, so the back button still leaves the course.
-            <Link
-              from={route.id}
-              to="."
-              search
-              hash={PAPERS_ID}
-              replace
-              className="inline-flex items-center gap-0.5 tabular-nums underline-offset-4 hover:text-foreground hover:underline"
-            >
-              {t.papers.count(detail.papers.length)}
-              <ArrowDownIcon className="size-3.5" />
-            </Link>
+          {course.rating !== null && (
+            // The rating counts every round, so the survey opens on all of them.
+            <SectionLink hash={SURVEY_ID} survey={ALL_ROUNDS}>
+              {t.course.rating(course.rating)}
+            </SectionLink>
           )}
+          {detail.papers.length > 0 && <SectionLink hash={PAPERS_ID}>{t.papers.count(detail.papers.length)}</SectionLink>}
         </div>
       </header>
 
@@ -118,16 +115,16 @@ export function CoursePage() {
               variant="outline"
               size="sm"
               value={String(selected)}
-              onValueChange={(value) => value && navigate({ search: (prev) => ({ ...prev, part: Number(value) }), replace: true })}
+              onValueChange={(value) => value && showPart(Number(value))}
               className="flex-wrap"
             >
               {detail.parts.slice(0, MAX_PART_TABS).map((p, index) => {
                 const partCredits = moduleCredits.get(p.code);
                 return (
-                  <ToggleGroupItem key={index} value={String(index)}>
+                  <ToggleItem key={index} value={String(index)}>
                     {t.part(p.type)}
-                    {partCredits !== undefined && <span className="text-muted-foreground tabular-nums">{t.credits(partCredits)}</span>}
-                  </ToggleGroupItem>
+                    {partCredits !== undefined && <ToggleDetail>{t.credits(partCredits)}</ToggleDetail>}
+                  </ToggleItem>
                 );
               })}
             </ToggleGroup>
@@ -154,6 +151,23 @@ export function CoursePage() {
       <CourseSurvey rounds={detail.evaluations} selected={survey} onSelect={setSurvey} fetchedAt={snapshot.evaluationsFetchedAt} />
       <OtherInstances courses={otherInstances} programmes={snapshot.programmes} />
     </div>
+  );
+}
+
+/** Links to a section further down, with a survey round picked if given. It replaces the history entry, so the back button still leaves the course. */
+function SectionLink({ hash, survey, children }: { hash: string; survey?: string; children: string }) {
+  return (
+    <Link
+      from={route.id}
+      to="."
+      search={(prev) => ({ ...prev, ...(survey && { survey }) })}
+      hash={hash}
+      replace
+      className="inline-flex items-center gap-0.5 tabular-nums underline-offset-4 hover:text-foreground hover:underline"
+    >
+      {children}
+      <ArrowDownIcon className="size-3.5" />
+    </Link>
   );
 }
 
@@ -195,7 +209,7 @@ function StatStrip({ course, latest, seats }: StatStripProps) {
 
 function Stat({ label, value, detail }: { label: ReactNode; value: string; detail?: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1 border-b p-4 odd:border-r md:border-r md:border-b-0 md:last:border-r-0">
+    <div className="flex flex-col gap-1 border-b p-4 odd:border-r nth-last-[-n+2]:border-b-0 md:border-r md:border-b-0 md:last:border-r-0">
       <dt className="text-sm text-muted-foreground">{label}</dt>
       <dd className="text-2xl font-semibold tabular-nums">{value}</dd>
       {detail && <dd className="text-xs text-muted-foreground tabular-nums">{detail}</dd>}

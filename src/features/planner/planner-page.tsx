@@ -1,9 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowLeftIcon, PlusIcon, RepeatIcon } from "lucide-react";
 import { FieldSelect } from "@/components/field-select";
+import { ToggleItem } from "@/components/toggle-item";
 import { Button } from "@/components/ui/button";
 import { NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { ToggleGroup } from "@/components/ui/toggle-group";
 import { periodsThisYear } from "@/domain/catalog";
 import { admissionTo } from "@/domain/eligibility";
 import { NO_TRACK } from "@/domain/planner-state";
@@ -107,9 +108,9 @@ export function PlannerPage() {
                 aria-label={t.planner.yearOfStudy}
               >
                 {years.map(({ number }) => (
-                  <ToggleGroupItem key={number} value={String(number)}>
+                  <ToggleItem key={number} value={String(number)}>
                     {t.planner.year(number)}
-                  </ToggleGroupItem>
+                  </ToggleItem>
                 ))}
               </ToggleGroup>
               {masters.length > 0 &&
@@ -120,10 +121,10 @@ export function PlannerPage() {
                   </Button>
                 ) : (
                   <Button
-                    variant="outline"
+                    variant={choosingMaster ? "default" : "outline"}
                     aria-pressed={choosingMaster}
                     onClick={() => dispatch({ type: "showYear", year: MASTER_START_YEAR })}
-                    className="border-dashed aria-pressed:border-primary aria-pressed:bg-muted dark:aria-pressed:border-primary"
+                    className={choosingMaster ? undefined : "border-dashed"}
                   >
                     <PlusIcon />
                     {t.planner.addMaster}
