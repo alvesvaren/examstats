@@ -22,7 +22,7 @@ import {
 import type { Question } from "@/domain/evaluation";
 import type { InLanguage } from "@/domain/names";
 import { useElementSize } from "@/hooks/use-element-size";
-import { useCanHover } from "@/hooks/use-media-query";
+import { useCanHover, useIsWide } from "@/hooks/use-media-query";
 import { useRowLink } from "@/hooks/use-row-link";
 import { useScrollLeftSync } from "@/hooks/use-scroll-left-sync";
 import { useWindowVirtualList } from "@/hooks/use-window-virtual-list";
@@ -31,8 +31,8 @@ import type { Messages } from "@/lib/i18n/en";
 import { inScopeOf } from "./list-search";
 
 /**
- * Below `lg` the table scrolls sideways, and a course's programme sits under its name instead of in a column of its
- * own. A phone then shows the attempts and the pass rate beside the name before anyone scrolls. The minimum width is
+ * Below `lg` the table scrolls sideways, and a course's code and programme sit under its name instead of in columns of
+ * their own. A phone then shows the attempts and the pass rate beside the name before anyone scrolls. The minimum width is
  * the fixed columns, the survey column, the gaps, the padding and the narrowest course column. It goes on the header's
  * grid and on the box of rows, which both hold the padding, so their columns line up.
  */
@@ -43,13 +43,17 @@ const TABLE_WIDTH = "min-w-[calc(41.25rem_+_var(--survey-column))]";
  */
 const GRID = cn(
   "grid items-center gap-x-4",
-  "grid-cols-[minmax(10rem,1fr)_5rem_4.75rem_4rem_var(--survey-column)_5.5rem_5rem] lg:grid-cols-[minmax(0,1fr)_4.25rem_5rem_5.25rem_4rem_var(--survey-column)_5.5rem_5rem]",
+  "grid-cols-[minmax(10rem,1fr)_5rem_4.75rem_4rem_var(--survey-column)_5.5rem_5rem] lg:grid-cols-[3.75rem_minmax(0,1fr)_4.25rem_5rem_5.25rem_4rem_var(--survey-column)_5.5rem_5rem]",
 );
 /** Stays in view while the table scrolls sideways, covering what scrolls under it, with an edge once something has. */
 const PINNED =
   "sticky left-0 z-20 -ml-2 self-stretch bg-background pr-2 pl-2 group-data-scrolled/table:shadow-[1px_0_0_var(--color-border)]";
-/** Row heights in pixels. The virtual list places rows by them, and the rows are sized by them. */
+/**
+ * Row heights in pixels. The virtual list places rows by them, and the rows are sized by them. A row has room for a name
+ * on two lines, and below `lg` for the code under it.
+ */
 const ROW_HEIGHT = 61;
+const WIDE_ROW_HEIGHT = 53;
 const TOGGLE_ROW_HEIGHT = 56;
 
 interface Column {
@@ -123,6 +127,7 @@ export function CourseTable({
   stickyTop,
 }: CourseTableProps) {
   const canHover = useCanHover();
+  const rowHeight = useIsWide() ? WIDE_ROW_HEIGHT : ROW_HEIGHT;
   const t = useMessages();
   const {
     leaderRef: bodyRef,
@@ -166,7 +171,8 @@ export function CourseTable({
               className={cn(
                 column.align === "end" && "justify-end",
                 column.align === "center" && "justify-center",
-                column.key === "name" && PINNED,
+                // It heads the code too, where that has a column.
+                column.key === "name" && cn(PINNED, "lg:col-span-2"),
                 column.key === "programme" && "hidden lg:flex",
                 // Sized by its content, which sets the column's width.
                 column.survey && "w-max justify-self-end",
@@ -180,6 +186,9 @@ export function CourseTable({
       </div>
       <div ref={bodyRef} onScroll={onLeaderScroll} className="group/table peer overflow-x-auto overscroll-x-none">
         <VirtualRows
+          // The virtual list keeps the places it has worked out, so another height starts it over.
+          key={rowHeight}
+          rowHeight={rowHeight}
           items={items}
           survey={survey}
           query={query}
@@ -197,17 +206,18 @@ export function CourseTable({
 }
 
 interface VirtualRowsProps extends Pick<CourseTableProps, "showEnded" | "onToggleEnded" | "programmes" | "maxAttempts"> {
+  rowHeight: number;
   items: Item[];
   survey: Question;
   query: string;
   canHover: boolean;
 }
 
-function VirtualRows({ items, survey, query, canHover, showEnded, onToggleEnded, programmes, maxAttempts }: VirtualRowsProps) {
+function VirtualRows({ rowHeight, items, survey, query, canHover, showEnded, onToggleEnded, programmes, maxAttempts }: VirtualRowsProps) {
   const t = useMessages();
   const { listRef, virtualizer } = useWindowVirtualList({
     count: items.length,
-    rowHeight: (index) => (items[index]?.kind === "ended" ? TOGGLE_ROW_HEIGHT : ROW_HEIGHT),
+    rowHeight: (index) => (items[index]?.kind === "ended" ? TOGGLE_ROW_HEIGHT : rowHeight),
     getItemKey: (index) => itemKey(items[index]),
   });
 
@@ -215,7 +225,7 @@ function VirtualRows({ items, survey, query, canHover, showEnded, onToggleEnded,
     <div
       ref={listRef}
       className={cn("relative [overflow-anchor:none] row-lines", TABLE_WIDTH)}
-      style={{ height: virtualizer.getTotalSize(), "--row-height": `${ROW_HEIGHT}px` } as CSSProperties}
+      style={{ height: virtualizer.getTotalSize(), "--row-height": `${rowHeight}px` } as CSSProperties}
     >
       {virtualizer.getVirtualItems().map((row) => {
         const item = items[row.index]!;
@@ -271,20 +281,38 @@ interface CourseRowProps {
 /** Rings the row whose link has keyboard focus, above the cells that cover the link. */
 const ROW_LINK = "absolute inset-0 focus-visible:z-30 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
+/** The code in a column of its own. */
+function CourseCode({ code }: { code: string | null }) {
+  return <span className="hidden text-sm text-muted-foreground tabular-nums lg:block">{code}</span>;
+}
+
 interface CourseNameProps {
   name: ReactNode;
   ended?: boolean;
-  /** The code, and what else tells the course apart. */
-  details: ReactNode;
+  /** What wider screens have columns for, such as the code. */
+  narrowDetails: readonly (string | null)[];
+  /** What else tells the course apart, on every screen. */
+  details?: readonly (string | undefined)[];
   className?: string;
 }
 
 /** The pinned cell with a course's name. Taps pass through it to the row link below. */
-function CourseName({ name, ended = false, details, className }: CourseNameProps) {
+function CourseName({ name, ended = false, narrowDetails, details = [], className }: CourseNameProps) {
+  const line = "truncate text-xs text-muted-foreground tabular-nums";
+  const shared = details.filter(Boolean);
   return (
     <div className={cn(PINNED, "pointer-events-none flex min-w-0 flex-col justify-center gap-0.5 group-hover:bg-row-hover", className)}>
-      <span className={cn("line-clamp-2 text-sm leading-tight lg:line-clamp-1 lg:text-base", !ended && "font-medium")}>{name}</span>
-      <span className="truncate text-xs text-muted-foreground tabular-nums">{details}</span>
+      <span
+        className={cn(
+          "line-clamp-2 text-sm leading-tight lg:text-base lg:leading-tight",
+          shared.length > 0 && "lg:line-clamp-1",
+          !ended && "font-medium",
+        )}
+      >
+        {name}
+      </span>
+      <span className={cn(line, "lg:hidden")}>{[...narrowDetails.filter(Boolean), ...shared].join(" · ")}</span>
+      {shared.length > 0 && <span className={cn(line, "hidden lg:block")}>{shared.join(" · ")}</span>}
     </div>
   );
 }
@@ -299,10 +327,9 @@ const CourseRow = memo(function CourseRow({ course, survey, examiner, canHover, 
   const muted = course.ended && "opacity-50";
   return (
     <div
-      style={{ height: ROW_HEIGHT }}
       onClick={onClick}
       className={cn(
-        "group relative cursor-pointer border-b bg-background px-2 hover:bg-row-hover",
+        "group relative h-(--row-height) cursor-pointer border-b bg-background px-2 hover:bg-row-hover",
         course.ended && "text-muted-foreground",
       )}
     >
@@ -314,18 +341,8 @@ const CourseRow = memo(function CourseRow({ course, survey, examiner, canHover, 
         aria-label={`${course.code} ${course.name}`}
       />
       <div className={cn(GRID, "h-full")}>
-        <CourseName
-          name={course.name}
-          ended={course.ended}
-          details={
-            <>
-              {course.code}
-              {/* Wider screens have a column for it. */}
-              {course.programme && <span className="lg:hidden"> · {course.programme}</span>}
-              {examiner && ` · ${examiner}`}
-            </>
-          }
-        />
+        <CourseCode code={course.code} />
+        <CourseName name={course.name} ended={course.ended} narrowDetails={[course.code, course.programme]} details={[examiner]} />
         <div className="hidden justify-center lg:flex">
           {course.programme && (
             <Tooltip>
@@ -371,16 +388,16 @@ interface NewCourseRowProps {
 
 /**
  * A course without results. The whole row links to chalmers.se, since the course has no page here: to its syllabus, or,
- * for a course without a code, to the course list that names it. Where other rows show a code, this row shows the
- * master's programmes whose lists name the course. Below `lg` the note sits right after the course, where the table
- * shows it before scrolling sideways.
+ * for a course without a code, to the course list that names it. Without a code, the row shows the master's programmes
+ * whose lists name the course. Below `lg` the note sits right after the course, where the table shows it before scrolling
+ * sideways.
  */
 const NewCourseRow = memo(function NewCourseRow({ course, examiner }: NewCourseRowProps) {
   const t = useMessages();
   const { code } = course;
   const href = code ? t.chalmers.syllabus(code) : (course.courseList ?? t.chalmers.masters);
   return (
-    <div style={{ height: ROW_HEIGHT }} className="group relative border-b bg-background px-2 hover:bg-row-hover">
+    <div className="group relative h-(--row-height) border-b bg-background px-2 hover:bg-row-hover">
       <a
         href={href}
         target="_blank"
@@ -389,6 +406,7 @@ const NewCourseRow = memo(function NewCourseRow({ course, examiner }: NewCourseR
         aria-label={t.onChalmers([code, course.name].filter(Boolean).join(" "))}
       />
       <div className={cn(GRID, "h-full")}>
+        <CourseCode code={code} />
         <CourseName
           name={
             <>
@@ -396,7 +414,8 @@ const NewCourseRow = memo(function NewCourseRow({ course, examiner }: NewCourseR
               <ArrowUpRightIcon className="ml-0.5 inline size-3.5 align-[-0.125em] text-muted-foreground" />
             </>
           }
-          details={[code ?? course.masters.join(" · "), examiner].filter(Boolean).join(" · ")}
+          narrowDetails={[code]}
+          details={[...(code ? [] : course.masters), examiner]}
           // Such a course has no programme, so its name takes that column too.
           className="lg:col-span-2"
         />
