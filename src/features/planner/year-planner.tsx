@@ -6,10 +6,12 @@ import type { PlannerAction, PlannerSearch } from "@/domain/planner-state";
 import type { Clause, PublishedEligibility } from "@/domain/eligibility";
 import type { StudyPick, StudyYear } from "@/domain/programme-plans";
 import { useMessages } from "@/hooks/use-messages";
+import { useScrollBack } from "@/hooks/use-scroll-back";
 import { AdmissionRule } from "./admission";
 import { CandidateTable } from "./candidate-table";
 import { DegreeRule, PickRule } from "./degree-marks";
 import { PeriodCard } from "./period-card";
+import { YEAR_LAYOUT } from "./year-layout";
 
 interface YearPlannerProps {
   /** Every year of study of the degree. */
@@ -37,6 +39,7 @@ interface YearPlannerProps {
 export function YearPlanner(props: YearPlannerProps) {
   const { years, current, track, search, pickedKeys, otherPicks, courseList, admission, catalog, dispatch } = props;
   const t = useMessages();
+  const { ref: listRef, scrollBack } = useScrollBack<HTMLElement>();
   const view = yearView({
     years,
     current,
@@ -55,13 +58,15 @@ export function YearPlanner(props: YearPlannerProps) {
   const { admissionRules } = view;
   if (!lane) return <p className="text-muted-foreground">{t.planner.noCoursesThisYear}</p>;
 
+  /** Lists other courses, or the same in another order, from the top. */
+  const showList = (changes: Extract<PlannerAction, { type: "view" }>["changes"]) => {
+    dispatch({ type: "view", changes });
+    scrollBack();
+  };
   // The active column flips its order. Another column starts in its own default order.
-  const sortBy = (key: PlannerSortKey) => dispatch({ type: "view", changes: { sort: key, dir: key === sort ? flip(dir) : undefined } });
+  const sortBy = (key: PlannerSortKey) => showList({ sort: key, dir: key === sort ? flip(dir) : undefined });
   const pickSurvey = (question: Question) =>
-    dispatch({
-      type: "view",
-      changes: { sort: surveySortKey(question), dir: undefined, survey: question === "overall" ? undefined : question },
-    });
+    showList({ sort: surveySortKey(question), dir: undefined, survey: question === "overall" ? undefined : question });
   // Picking keeps the list on its lane, even once that study period is full.
   const setPicks = (keys: readonly string[]) => dispatch({ type: "setPicks", keys, period: lane });
   const toggle = (round: PlannerRound) =>
@@ -74,48 +79,45 @@ export function YearPlanner(props: YearPlannerProps) {
     );
 
   return (
-    <>
+    <div className={YEAR_LAYOUT}>
+      {/* Stays in view beside a long list, and scrolls on its own when it is taller than the screen. */}
       <section
         aria-label={t.planner.yourYear}
-        className="z-20 -mx-4 flex flex-col gap-3 border-b bg-background px-4 pt-1 pb-3 sm:sticky sm:top-0"
+        className="flex [scrollbar-width:thin] flex-col gap-2 md:sticky md:top-0 md:max-h-svh md:self-start md:overflow-y-auto md:pb-4"
       >
-        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <YearTotal
+          key={`${current.plan.code}.${current.year}`}
+          total={t.planner.inYourYear(planned, pendingCourses)}
+          pickedKeys={pickedKeys}
+          onSetPicks={setPicks}
+        />
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-1">
           {laneCards.map((card) => (
             <PeriodCard
               key={card.lane}
               {...card}
               active={card.lane === lane}
-              onFocus={() => dispatch({ type: "view", changes: { period: card.lane } })}
+              onFocus={() => showList({ period: card.lane })}
               onRemove={toggle}
               // The courses without a study period are often many, with long names.
-              className={card.lane === UNSCHEDULED ? "col-span-2" : undefined}
+              className={card.lane === UNSCHEDULED ? "col-span-full" : undefined}
             />
           ))}
         </div>
-        <div className="flex flex-col gap-1 text-sm">
-          {/* Two rules a line where there is room, since what sticks here covers the list below. */}
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(26rem,100%),1fr))] gap-x-8 gap-y-1">
-            {pickRules.map(({ pick, marker, progress }) => (
-              <PickRule key={pick.id} pick={pick} marker={marker} progress={progress} />
-            ))}
-            {degreeRules.map((rule) => (
-              <DegreeRule key={rule.marker} rule={rule} offered={offered} />
-            ))}
-            {admission &&
-              admissionRules.map((rule) => (
-                <AdmissionRule key={rule.marker} rule={rule} master={admission.master} names={admission.names} />
-              ))}
-          </div>
-          <YearTotal
-            key={`${current.plan.code}.${current.year}`}
-            total={t.planner.inYourYear(planned, pendingCourses)}
-            pickedKeys={pickedKeys}
-            onSetPicks={setPicks}
-          />
+        <div className="flex flex-col gap-1 pt-1 text-sm">
+          {pickRules.map(({ pick, marker, progress }) => (
+            <PickRule key={pick.id} pick={pick} marker={marker} progress={progress} />
+          ))}
+          {degreeRules.map((rule) => (
+            <DegreeRule key={rule.marker} rule={rule} offered={offered} />
+          ))}
+          {admission &&
+            admissionRules.map((rule) => <AdmissionRule key={rule.marker} rule={rule} master={admission.master} names={admission.names} />)}
         </div>
       </section>
 
       <CandidateTable
+        ref={listRef}
         lane={lane}
         fill={laneCards.find((card) => card.lane === lane)}
         master={admission?.master}
@@ -128,7 +130,7 @@ export function YearPlanner(props: YearPlannerProps) {
         onPickSurvey={pickSurvey}
         onToggle={toggle}
       />
-    </>
+    </div>
   );
 }
 
@@ -149,7 +151,7 @@ function YearTotal({ total, pickedKeys, onSetPicks }: YearTotalProps) {
     onSetPicks([]);
   };
   return (
-    <div className="flex flex-wrap items-center gap-x-3 text-muted-foreground">
+    <div className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground md:pt-4">
       <p role="status">
         {total}
         {canUndo && `. ${t.planner.picksCleared}`}

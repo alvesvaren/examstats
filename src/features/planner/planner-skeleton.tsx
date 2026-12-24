@@ -1,10 +1,12 @@
 import { getRouteApi } from "@tanstack/react-router";
 import { Skeleton } from "@/components/ui/skeleton";
+import { YEAR_LAYOUT } from "./year-layout";
 
 const route = getRouteApi("/planner");
 
 const YEARS = 5;
 const PERIODS = 4;
+const COURSES = 8;
 const PROGRAMMES = 6;
 
 /** Stands in for the planner while it loads: the programme search without a programme in the URL, else the programme's plan. */
@@ -31,7 +33,7 @@ function SearchSkeleton() {
   );
 }
 
-/** A back link, a title, the years of study and the study periods. */
+/** A back link, a title, the years of study, and the study periods beside the courses of one of them. */
 function ProgrammeSkeleton() {
   return (
     <div className="flex flex-col gap-5">
@@ -44,10 +46,17 @@ function ProgrammeSkeleton() {
           <Skeleton key={i} className="h-10 w-20" />
         ))}
       </div>
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        {Array.from({ length: PERIODS }, (_, i) => (
-          <Skeleton key={i} className="h-24 rounded-xl" />
-        ))}
+      <div className={YEAR_LAYOUT}>
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-1">
+          {Array.from({ length: PERIODS }, (_, i) => (
+            <Skeleton key={i} className="h-24 rounded-xl" />
+          ))}
+        </div>
+        <div className="flex flex-col gap-2">
+          {Array.from({ length: COURSES }, (_, i) => (
+            <Skeleton key={i} className="h-14" />
+          ))}
+        </div>
       </div>
     </div>
   );
