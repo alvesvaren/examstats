@@ -1,8 +1,8 @@
 import { useState, type KeyboardEvent, type PointerEvent } from "react";
 import { cn } from "cn";
-import { GradeTally } from "@/components/grade";
+import { GradeChip, GradeTally } from "@/components/grade";
 import { GRADE_STYLE } from "@/components/grade-style";
-import { attemptsOf, passRateOf, type GradeCounts } from "@/domain/grades";
+import { GRADES, attemptsOf, passRateOf, type GradeCounts } from "@/domain/grades";
 import type { Part } from "@/domain/course-stats";
 import type { ExamPaper } from "@/domain/exam-papers";
 import { layoutColumns, stackSegments, yearMarks } from "@/domain/timeline";
@@ -74,6 +74,7 @@ export function ExamTimeline({ part, papers, selected, onSelect }: ExamTimelineP
   const centerOf = (index: number) => columns[index]!.x + columns[index]!.width / 2;
   const years = yearMarks(columns, { width, labelWidth: YEAR_LABEL_WIDTH });
   const daysWithPaper = new Set(papers.map((paper) => paper.date));
+  const grades = GRADES.filter((grade) => items.some((item) => item.grades[grade] > 0));
   const [first] = part.sittings;
   const last = part.sittings.at(-1);
 
@@ -183,7 +184,12 @@ export function ExamTimeline({ part, papers, selected, onSelect }: ExamTimelineP
           </svg>
         </div>
       </div>
-      <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground" style={{ paddingLeft: AXIS_WIDTH }}>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted-foreground" style={{ paddingLeft: AXIS_WIDTH }}>
+        <span className="flex gap-0.5" aria-hidden>
+          {grades.map((grade) => (
+            <GradeChip key={grade} grade={grade} />
+          ))}
+        </span>
         <p>{t.course.columnWidth}</p>
         {items.some((item) => daysWithPaper.has(item.date)) && (
           <p className="flex items-center gap-2">
