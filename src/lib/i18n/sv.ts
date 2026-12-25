@@ -83,6 +83,7 @@ export const sv: Messages = {
 
   layout: {
     siteHeading: "Tentaresultat på Chalmers",
+    courses: "Kurser",
     planner: "Planerare",
     plannerHeading: "Kursplanerare",
     language: "Språk",
