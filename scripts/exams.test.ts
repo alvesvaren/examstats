@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { SourcedPaper } from "../src/domain/exam-papers.ts";
-import { onDayOfCover, underTheirCourse } from "./exam-sources/covers.ts";
 import { courseCodesOf, papersOfPage } from "./exam-sources/chalmerstenta.ts";
-import * as ftek from "./exam-sources/ftek.ts";
 import * as coursePages from "./exam-sources/course-pages.ts";
+import { onDayOfCover, underTheirCourse } from "./exam-sources/covers.ts";
+import * as ftek from "./exam-sources/ftek.ts";
 import {
   readAdvancedPythonPath,
   readAfpPath,
@@ -17,20 +17,16 @@ import {
   readSkipPath,
   readVectorFieldsPath,
 } from "./exam-sources/github.ts";
-import * as indomet from "./exam-sources/indomet.ts";
-import { readMost } from "./exam-sources/read-most.ts";
 import { examFilesOf } from "./exam-sources/google-drive.ts";
+import * as indomet from "./exam-sources/indomet.ts";
 import type { ExamSource } from "./exam-sources/source.ts";
 import { refreshPapers } from "./exams.ts";
+import { readMost } from "./map-concurrent.ts";
 
 const fixture = (name: string) => readFileSync(new URL(`fixtures/${name}`, import.meta.url), "utf8");
-
-/** The address of a file of TMV181. */
 const file = (name: string) => `https://chalmerstenta.se/tenta/TMV181/${name}.pdf`;
-
 const pageWithDate = (date: string) =>
   `<tr><td>Datum</td></tr><tr><td>${date}</td><td>Tenta</td><td><a href="/a.pdf">x</a></td><td>[Saknas]</td></tr>`;
-
 const paper = (source: string, code: string, date = "2019-01-15"): SourcedPaper => ({
   source,
   code,
@@ -44,16 +40,11 @@ const source = (name: string, fetchPapers: ExamSource["fetchPapers"]): ExamSourc
 describe("chalmerstenta.se", () => {
   const papers = papersOfPage(fixture("chalmerstenta-course.html"), "TMV181");
 
-  it("reads the course codes from the sitemap, and skips its other pages", () => {
+  it("reads sitemap course codes and every row, handling combined, missing, partial and malformed entries", () => {
     const sitemap = "<urlset><url><loc>https://x.se/about</loc></url><url>\n<loc>https://x.se/kurs/DAT038</loc></url></urlset>";
     expect(courseCodesOf(sitemap)).toEqual(["DAT038"]);
-  });
-
-  it("reads every row of a course page", () => {
     expect(papers).toHaveLength(30);
-  });
 
-  it("reads a paper with its solutions in a file of their own, in the same file, or missing", () => {
     const on = (date: string) => papers.find((p) => p.date === date);
     expect(on("2018-01-10")).toEqual({
       code: "TMV181",
@@ -65,25 +56,20 @@ describe("chalmerstenta.se", () => {
     expect(on("2015-08-17")).toMatchObject({ kind: "exam", paper: file("20150817-tenta"), solution: null });
     const combined = papers.find((p) => p.paper?.endsWith("-inkluderat.pdf"))!;
     expect(combined.solution).toBe(combined.paper);
-  });
 
-  it("keeps what is known of a date with question marks", () => {
     expect(papers.find((p) => p.paper === file("201904xx-tenta"))).toMatchObject({ date: "2019-04" });
     expect(["2005-??-?2", "????-10-22", "2023-02-30"].map((date) => papersOfPage(pageWithDate(date), "A")[0]!.date)).toEqual([
       "2005",
       null,
       "2023-02",
     ]);
-  });
 
-  it("throws on a page or a row that no longer reads as expected", () => {
     expect(() => papersOfPage("<h1>Moved</h1>", "DAT038")).toThrow("DAT038: no table of exams");
     const row = "<tr><td>Datum</td></tr><tr><td>2019-01-15</td><td>Tenta</td><td>Borttagen</td><td>[Saknas]</td></tr>";
     expect(() => papersOfPage(row, "DAT038")).toThrow("DAT038: cannot read the row");
   });
 });
 
-/** A course page of ftek.se with the files at `paths` below the course. */
 const ftekPage = (...paths: string[]) =>
   paths.map((path) => `<li><a href='https://ftek.se/wp-content/uploads/vbl-documents/abc123/${path}.pdf'>x</a></li>`).join("");
 
@@ -91,17 +77,12 @@ describe("ftek.se", () => {
   const papers = ftek.papersOfPage(fixture("ftek-course.html"));
   const folder = "https://ftek.se/wp-content/uploads/vbl-documents/ess117";
 
-  it("reads each course page once from the index, also a second page of a course", () => {
+  it("reads course index, exams/quizzes, dates, pairing, and ignores non-exams and KTH folders", () => {
     const links = ["tma970/", "tma970/", "tma373-2/", "kandxxx/"].map((page) => `<a href="https://ftek.se/kurs/${page}">x</a>`);
     expect(ftek.coursePagesOf(links.join(""))).toEqual(["tma970", "tma373-2"]);
-  });
-
-  it("reads the exams and quizzes of a course page, and none of its lectures, summaries and exam kits", () => {
     expect(papers.filter((p) => p.kind === "quiz")).toHaveLength(12);
     expect(papers.filter((p) => p.kind === "exam")).toHaveLength(61);
-  });
 
-  it("reads the date and whether the file has solutions from its name", () => {
     const both = `${folder}/Tentor/elnat_2026-01-05_TL.pdf`;
     expect(papers.find((p) => p.date === "2026-01-05")).toEqual({
       code: "ESS117",
@@ -114,15 +95,11 @@ describe("ftek.se", () => {
       paper: `${folder}/Duggor/elnat_2012.pdf`,
       solution: null,
     });
-  });
 
-  it("pairs a paper with the solutions of the same day in a file of their own", () => {
     const [exam, ...others] = ftek.papersOfPage(ftekPage("Tentor/a_2019-01-15_T", "Tentor/a_2019-01-15_L", "Tentor/a_2020-01-15_L"));
     expect(others).toEqual([]);
     expect(exam).toMatchObject({ paper: expect.stringContaining("15_T.pdf"), solution: expect.stringContaining("2019-01-15_L.pdf") });
-  });
 
-  it("reads other ways to write a date", () => {
     const names = ["a_2011_08_15_TL", "a_2017-10-6_T", "a_2017-10_TL", "a_2013-08-xx_T", "Exam 20190116", "a_2023-06-09 _Tl"];
     expect(ftek.papersOfPage(ftekPage(...names.map((name) => `Tentor/${name}`))).map((p) => p.date)).toEqual([
       "2011-08-15",
@@ -132,20 +109,16 @@ describe("ftek.se", () => {
       "2019-01-16",
       "2023-06-09",
     ]);
-  });
 
-  it("leaves out example exams, spans of years and exams of KTH", () => {
-    const paths = ["Tentor/a_2022_exempel-3_TL", "Tentor/a_2012-2013_TL", "Tentor/a_-_okand1_TL", "KTH Tentor/a_2012-10-17_T"];
-    expect(ftek.papersOfPage(ftekPage(...paths))).toEqual([]);
+    const skipped = ["Tentor/a_2022_exempel-3_TL", "Tentor/a_2012-2013_TL", "Tentor/a_-_okand1_TL", "KTH Tentor/a_2012-10-17_T"];
+    expect(ftek.papersOfPage(ftekPage(...skipped))).toEqual([]);
   });
 });
 
 describe("Google Drive folders", () => {
-  const PDF = "application/pdf";
-
-  it("takes the course from the nearest folder that names one, and adds the ones in the file's name", () => {
+  it("takes the nearest folder course code plus codes from the file name, skipping non-PDFs", () => {
     const items = [
-      { id: "1", name: "BOM356_ACE235_Tes_med_lösningsförslag_231026.pdf", type: PDF },
+      { id: "1", name: "BOM356_ACE235_Tes_med_lösningsförslag_231026.pdf", type: "application/pdf" },
       { id: "2", name: "231026.zip", type: "application/zip" },
     ];
     expect(examFilesOf(items, ["V, year 3", "BOM355 Geoteknik", "Tentor"]).map(({ code, url }) => [code, url])).toEqual([
@@ -157,166 +130,169 @@ describe("Google Drive folders", () => {
 });
 
 const readSkip = (path: string) => readSkipPath(path).map((f) => [f.code, f.date, f.hasPaper, f.hasSolution]);
+const readAll = (readPath: typeof readDslPath, paths: string[]) => paths.flatMap(readPath).map((f) => [f.code, f.date, f.hasSolution]);
 
 describe("GitHub archives", () => {
-  it("reads exams and official solutions of SKIP for every course that shares them", () => {
+  it("reads SKIP exams/solutions and filters out student hand-ins", () => {
     expect(readSkip("exams/DIT392/2023-08-17/Combined-TDA384_DIT392-230817-official.pdf")).toEqual([
       ["TDA384", "2023-08-17", true, true],
       ["DIT392", "2023-08-17", true, true],
     ]);
     expect(readSkip("exams/DIT633/2022-03-99/Exam-DIT632-220399.pdf")).toEqual([["DIT632", "2022-03", true, false]]);
     expect(readSkip("exams/DIT008/2024-10-28/Answer-DIT008-241028-official.pdf")).toEqual([["DIT008", "2024-10-28", false, true]]);
-  });
-
-  it("leaves out what students handed in", () => {
     expect(readSkip("exams/DAT050/2023-08-23/Answer-DAT050-230823-DAT050_0014_OPU.pdf")).toEqual([]);
     expect(readSkip("exams/DAT246/2024-10-28/Combined-DAT246-241028-DAT246_0037_JBJ.pdf")).toEqual([]);
   });
 
-  it("reads the data structures archive for the courses that share its exams, without those of DIT961", () => {
+  it("reads data structures exams, campus variants, and skips DIT961/cover/old archives", () => {
     const files = ["2026-10-28/Exam 2026-10-28.pdf", "2022-06-04/others-solution.pdf"].map((path) => readDataStructuresPath(path)[0]);
     expect(files).toEqual([
       { code: "DAT038", date: "2026-10-28", kind: "exam", hasPaper: true, hasSolution: false },
       { code: "DAT038", date: "2022-06-04", kind: "exam", hasPaper: false, hasSolution: true },
     ]);
-    const campuses = ["2022-03-15/exam-johanneberg.pdf", "2022-03-15/exam-lindholmen.pdf"].flatMap((path) => readDataStructuresPath(path));
+    const campuses = ["2022-03-15/exam-johanneberg.pdf", "2022-03-15/exam-lindholmen.pdf"].flatMap(readDataStructuresPath);
     expect(new Set(campuses.map(({ variant }) => variant))).toEqual(new Set(["Johanneberg", "Lindholmen"]));
-    const others = ["2022-01-13/DIT961/exam.pdf", "2023-01-12/cover-page.pdf", "old exams/DAT036/2001-12/exam.pdf"];
-    expect(others.flatMap(readDataStructuresPath)).toEqual([]);
-  });
-});
-
-const readPython = (path: string) => readPythonPath(path).map(({ code, date, hasSolution }) => [code, date, hasSolution]);
-
-describe("Python archives", () => {
-  it("takes the course from the name of the file or the folder", () => {
-    expect(readPython("unsolved/exam-june-2021-tin214.pdf")).toEqual([["TIN214", "2021-06", false]]);
-    expect(readPython("unsolved/python-omtenta-201010.pdf")).toEqual([["DAT455", "2020-10-10", false]]);
-    expect(readPython("2303/facit.org")).toEqual([["DAT445", "2023-03", true]]);
-    expect(["2310/python_exam_2310.pdf", "2303/q1.py"].flatMap(readPython)).toEqual([]);
-  });
-
-  it("reads the exams in advanced Python for each code of the course, without extras and demos", () => {
-    const solution = readAdvancedPythonPath("exams/solutions_2026_08.py");
-    expect(solution.map(({ code, hasSolution }) => [code, hasSolution])).toEqual([
-      ["DAT515", true],
-      ["DAT516", true],
-      ["DAT690", true],
-    ]);
-    expect(["exams/exam_2026_04 Q4 API.pdf", "exams/demo_exam_HT26_1.md"].flatMap(readAdvancedPythonPath)).toEqual([]);
-  });
-});
-
-const readAll = (readPath: typeof readDslPath, ...paths: string[]) => paths.flatMap(readPath).map((f) => [f.code, f.date, f.hasSolution]);
-
-describe("archives of one course", () => {
-  it("reads the month in the names of the exams and their solutions, and nothing else in the repository", () => {
     expect(
-      readAll(
-        readScientificPythonPath,
+      ["2022-01-13/DIT961/exam.pdf", "2023-01-12/cover-page.pdf", "old exams/DAT036/2001-12/exam.pdf"].flatMap(readDataStructuresPath),
+    ).toEqual([]);
+  });
+
+  it.each([
+    [
+      "intro Python",
+      readPythonPath,
+      [
+        "unsolved/exam-june-2021-tin214.pdf",
+        "unsolved/python-omtenta-201010.pdf",
+        "2303/facit.org",
+        "2310/python_exam_2310.pdf",
+        "2303/q1.py",
+      ],
+      [
+        ["TIN214", "2021-06", false],
+        ["DAT455", "2020-10-10", false],
+        ["DAT445", "2023-03", true],
+      ],
+    ],
+    [
+      "advanced Python",
+      readAdvancedPythonPath,
+      ["exams/solutions_2026_08.py", "exams/exam_2026_04 Q4 API.pdf", "exams/demo_exam_HT26_1.md"],
+      [
+        ["DAT515", "2026-08", true],
+        ["DAT516", "2026-08", true],
+        ["DAT690", "2026-08", true],
+      ],
+    ],
+    [
+      "scientific Python",
+      readScientificPythonPath,
+      [
         "previous_exams/exam_2024-08/exam_2024-08.md",
         "previous_exams/exam_2024-08/question1.py",
         "previous_exams/problems_not_used_yet/q2_solar_surface/solar_surface.py",
-      ),
-    ).toEqual([["DAT171", "2024-08", false]]);
-    expect(
-      readAll(readDslPath, "Exam/2024-03/Solution_2024-03.pdf", "Exam/2023-08/Exam_2023_08.pdf", "Exam/2016-Practice/PracticeExam.pdf"),
-    ).toEqual([
-      ["DAT326", "2024-03", true],
-      ["DAT326", "2023-08", false],
-    ]);
-    expect(readAll(readAfpPath, "lout/assets/exams/2026-03-solved.pdf", "lout/assets/exams/2014-08/2014-08.pdf")).toEqual([
-      ["TDA342", "2026-03", true],
-      ["TDA342", "2014-08", false],
-    ]);
-  });
-
-  it("reads which exam of the year it is as its month", () => {
-    expect(readAll(readPltPath, "exams/solutions-plt-2022-3.pdf")).toEqual([
-      ["DAT151", "2022-08", true],
-      ["DAT150", "2022-08", true],
-    ]);
-  });
-
-  it("takes the course from the file name", () => {
-    const folder = "DAT341_Applied_machine_learning/Exam";
-    expect(
-      readAll(
-        readAppliedMlPath,
-        `${folder}/DIT867_DAT341_2023_mar.pdf`,
-        `${folder}/DAT341_Take-home exam.pdf`,
-        `${folder}/DIT866_DAT340_2019_mar.pdf`,
-      ),
-    ).toEqual([
-      ["DIT867", "2023-03", false],
-      ["DAT341", "2023-03", false],
-    ]);
-    expect(readAll(readVectorFieldsPath, "doc/static/2019/pub/download/tentamina/ffm232-150817_losn.pdf")).toEqual([
-      ["FFM232", "2015-08-17", true],
-    ]);
-    expect(readAll(readVectorFieldsPath, "doc/pub/download/tentamina/tent2208variant1_losn.pdf")).toEqual([["FFM234", "2022-08", true]]);
+      ],
+      [["DAT171", "2024-08", false]],
+    ],
+    [
+      "DSL",
+      readDslPath,
+      ["Exam/2024-03/Solution_2024-03.pdf", "Exam/2023-08/Exam_2023_08.pdf", "Exam/2016-Practice/PracticeExam.pdf"],
+      [
+        ["DAT326", "2024-03", true],
+        ["DAT326", "2023-08", false],
+      ],
+    ],
+    [
+      "AFP",
+      readAfpPath,
+      ["lout/assets/exams/2026-03-solved.pdf", "lout/assets/exams/2014-08/2014-08.pdf"],
+      [
+        ["TDA342", "2026-03", true],
+        ["TDA342", "2014-08", false],
+      ],
+    ],
+    [
+      "PLT",
+      readPltPath,
+      ["exams/solutions-plt-2022-3.pdf"],
+      [
+        ["DAT151", "2022-08", true],
+        ["DAT150", "2022-08", true],
+      ],
+    ],
+    [
+      "applied ML",
+      readAppliedMlPath,
+      [
+        "DAT341_Applied_machine_learning/Exam/DIT867_DAT341_2023_mar.pdf",
+        "DAT341_Applied_machine_learning/Exam/DAT341_Take-home exam.pdf",
+        "DAT341_Applied_machine_learning/Exam/DIT866_DAT340_2019_mar.pdf",
+      ],
+      [
+        ["DIT867", "2023-03", false],
+        ["DAT341", "2023-03", false],
+      ],
+    ],
+    [
+      "vector fields",
+      readVectorFieldsPath,
+      ["doc/static/2019/pub/download/tentamina/ffm232-150817_losn.pdf", "doc/pub/download/tentamina/tent2208variant1_losn.pdf"],
+      [
+        ["FFM232", "2015-08-17", true],
+        ["FFM234", "2022-08", true],
+      ],
+    ],
+  ])("reads %s repository paths", (_, readPath, paths, expected) => {
+    expect(readAll(readPath, paths)).toEqual(expected);
   });
 });
 
 describe("indomet.github.io", () => {
   const page = "https://indomet.github.io/exam-archive/courses/chalmers-university-of-technology-university-of-gothenburg-dat360-dit345/";
 
-  it("reads the course pages of Chalmers from the sitemap", () => {
+  it("reads Chalmers sitemap pages, multi-code course files, and quiz-day solutions", () => {
     const others = page.replace("chalmers-university-of-technology-", "");
     expect(indomet.coursePagesOf(`<loc>${page}</loc><loc>${page}</loc><loc>${others}</loc>`)).toEqual([page]);
-  });
 
-  it("reads the files of a course page for each code of the course", () => {
     const pdf = "https://indomet.github.io/exam-archive/exams/pdf/gu/dit345/2022-01-05-exam-with-solutions.pdf";
     const exam = { date: "2022-01-05", kind: "exam", hasPaper: true, hasSolution: true, url: pdf };
     expect(indomet.examFilesOf(`<a href="${page}">x</a><a class="pdf" href="${pdf}" rel="nofollow">PDF</a>`, page)).toMatchObject([
       { ...exam, code: "DAT360" },
       { ...exam, code: "DIT345" },
     ]);
+
+    const html = ["2013-02-13-dugga-exam", "2013-02-13-solutions", "2013-06-01-solutions"]
+      .map((name) => `<a href="https://indomet.github.io/exam-archive/exams/pdf/chalmers/dat055/${name}.pdf">PDF</a>`)
+      .join("");
+    expect(indomet.examFilesOf(html, "https://x.example/courses/chalmers-dat055/").map((f) => f.kind)).toEqual(["quiz", "quiz", "exam"]);
   });
 });
 
-describe("quizzes at indomet.github.io", () => {
-  it("takes the solutions of a day with only a quiz as the quiz's", () => {
-    const names = ["2013-02-13-dugga-exam", "2013-02-13-solutions", "2013-06-01-solutions"];
-    const html = names.map((name) => `<a href="https://indomet.github.io/exam-archive/exams/pdf/chalmers/dat055/${name}.pdf">PDF</a>`);
-    expect(indomet.examFilesOf(html.join(""), "https://x.example/courses/chalmers-dat055/").map((f) => f.kind)).toEqual([
-      "quiz",
-      "quiz",
-      "exam",
-    ]);
-  });
-});
-
-describe("what the first pages of papers say", () => {
-  it("drops minutes filed as an exam, and moves an exam to the course that it is of", () => {
+describe("covers and teachers' course pages", () => {
+  it("applies cover-page course and date overrides", () => {
     const papers = [paper("a", "DAT043", "2020-08-19"), paper("a", "DAT043", "2021-08-19"), paper("a", "IMS145", "2020-10-30")];
     expect(underTheirCourse(papers).map(({ code, date }) => `${code} ${date}`)).toEqual(["DAT043 2021-08-19", "SEE095 2020-10-30"]);
-  });
 
-  it("moves an exam to the day that it says itself, whatever its page says", () => {
     const url = "https://canvas.chalmers.se/courses/36868/files/4874395";
     const numbered = { ...paper("a", "MVE700", "2025"), paper: url, variant: "3", sitting: { number: 3, isStudyYear: true } };
     expect(onDayOfCover(numbered)).toEqual({ ...paper("a", "MVE700", "2026-08-20"), paper: url });
   });
-});
 
-describe("teachers' course pages", () => {
-  it("reads the linked exams, and not the ones the teacher has commented out", () => {
+  it("reads active links on teachers' pages and filters shared folders with together", () => {
     const html = `<a href="pre2020/2019-10-31.pdf">Exam 2019</a><!--<a href="2020-08-17.pdf">x</a>--><a href="2025-10-31.pdf">x</a>`;
-    const papers = coursePages.papersOfPage(html, { codes: ["MTF053"], page: "https://courses.g3dflow.com/fluidmech/exams/" });
-    expect(papers.map((p) => p.paper)).toEqual([
+    expect(
+      coursePages.papersOfPage(html, { codes: ["MTF053"], page: "https://courses.g3dflow.com/fluidmech/exams/" }).map((p) => p.paper),
+    ).toEqual([
       "https://courses.g3dflow.com/fluidmech/exams/pre2020/2019-10-31.pdf",
       "https://courses.g3dflow.com/fluidmech/exams/2025-10-31.pdf",
     ]);
-  });
 
-  it("takes only the files of the course from a folder with several, each with its solutions", () => {
-    const html = `<a href="MOP-EDA488%202022-03-14-Losningsforslag.pdf"></a><a href="MOP-2024-03-11-6hp-Losningsforslag.pdf"></a>
+    const folder = `<a href="MOP-EDA488%202022-03-14-Losningsforslag.pdf"></a><a href="MOP-2024-03-11-6hp-Losningsforslag.pdf"></a>
       <a href="MOP-2024-03-11-7,5hp-Losningsforslag.pdf"></a><a href="MOP-2026-Exempeltentamen-EDA488-Losningsforslag.pdf"></a>`;
-    const papers = coursePages.papersOfPage(html, { codes: ["EDA488"], page: "https://a.example/exams/", together: /EDA488|-6hp/ });
-    expect(papers.map((p) => p.date)).toEqual(["2022-03-14", "2024-03-11"]);
-    expect(papers.every((p) => p.paper === p.solution)).toBe(true);
+    const combined = coursePages.papersOfPage(folder, { codes: ["EDA488"], page: "https://a.example/exams/", together: /EDA488|-6hp/ });
+    expect(combined.map((p) => p.date)).toEqual(["2022-03-14", "2024-03-11"]);
+    expect(combined.every((p) => p.paper === p.solution)).toBe(true);
   });
 });
 
@@ -325,23 +301,19 @@ const failOn = (failing: readonly number[]) => async (page: number) => {
   return page;
 };
 
-describe("readMost", () => {
-  it("leaves out a page that fails, and throws when many do", async () => {
+describe("readMost and refreshPapers", () => {
+  it("tolerates a few failed pages in readMost and throws once too many fail", async () => {
     const leftOut = vi.fn<(error: unknown) => void>();
     expect(await readMost([1, 2, 3], 2, leftOut, failOn([2]))).toEqual([1, 3]);
     expect(leftOut).toHaveBeenCalledOnce();
     await expect(readMost([1, 2, 3], 2, leftOut, failOn([2, 3]))).rejects.toThrow("page 3");
   });
-});
 
-describe("refreshPapers", () => {
-  it("does not read a source without the keys it needs, and keeps its papers", async () => {
+  it("skips unconfigured sources, replaces refreshed ones, merges partial crawls, and guards failures", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const locked = { ...source("a", async () => [paper("a", "NEW")]), needs: ["A_KEY_THAT_IS_NOT_SET"] };
     expect(await refreshPapers([locked], [paper("a", "OLD")])).toEqual({ papers: [paper("a", "OLD")], failures: [] });
-  });
 
-  it("replaces the papers of the sources it reads, by course code and date", async () => {
     const sources = [
       source("a", async () => [paper("a", "B1"), paper("a", "A1")]),
       source("b", async () => [paper("b", "A1", "2018-01-15")]),
@@ -350,29 +322,25 @@ describe("refreshPapers", () => {
       papers: [paper("b", "A1", "2018-01-15"), paper("a", "A1"), paper("a", "B1")],
       failures: [],
     });
-  });
 
-  it("keeps the papers it did not find when a source went on without a page", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
     const partial = source("a", async (onLeftOut) => {
       onLeftOut(new Error("500"));
       return [{ ...paper("a", "A1"), paper: "https://a.example/new.pdf" }];
     });
-    const { papers, failures } = await refreshPapers([partial], [paper("a", "A1"), paper("a", "B1")]);
-    expect(papers).toEqual([{ ...paper("a", "A1"), paper: "https://a.example/new.pdf" }, paper("a", "B1")]);
-    expect(failures).toEqual([]);
-  });
+    expect(await refreshPapers([partial], [paper("a", "A1"), paper("a", "B1")])).toEqual({
+      papers: [{ ...paper("a", "A1"), paper: "https://a.example/new.pdf" }, paper("a", "B1")],
+      failures: [],
+    });
 
-  it("keeps the previous papers of a source that fails, loses most of them or links to something other than the web", async () => {
     const previous = ["down", "shrunk", "odd"].flatMap((name) => ["A1", "A2", "A3"].map((code) => paper(name, code)));
-    const sources = [
+    const guarded = [
       source("down", async () => {
         throw new Error("503");
       }),
       source("shrunk", async () => [paper("shrunk", "A1")]),
       source("odd", async () => ["A1", "A2", "A3"].map((code) => ({ ...paper("odd", code), paper: "javascript:alert(1)" }))),
     ];
-    const { papers, failures } = await refreshPapers(sources, previous);
+    const { papers, failures } = await refreshPapers(guarded, previous);
     expect(papers).toHaveLength(9);
     expect(papers).toEqual(expect.arrayContaining(previous));
     expect(failures.slice(0, 2)).toEqual(["down: 503", "shrunk: found 1 papers, and had 3"]);

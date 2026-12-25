@@ -13,193 +13,69 @@ import {
 } from "./programme-plans.ts";
 
 const fixture = (name: string): unknown => JSON.parse(readFileSync(new URL(`fixtures/${name}`, import.meta.url), "utf8"));
-
 const programmesIn = (name: string) => programmeSchema.parse(fixture(name)).search.results;
 const momentsOf = (programme: { yearClasses: { courseMoments: Parameters<typeof toCourses>[0] }[] }) =>
   programme.yearClasses.flatMap((y) => y.courseMoments);
 const syllabusIn = (name: string) => syllabusSchema.parse(fixture(name)).search.results[0]!;
 
+type ExpectedCourse = ReturnType<typeof toCourses>[number];
+const course = (code: string, name: string, overrides: Partial<ExpectedCourse> = {}): ExpectedCourse => ({
+  code,
+  name,
+  credits: 7.5,
+  periods: ["LP2"],
+  periodCredits: [7.5],
+  rule: "V",
+  track: null,
+  block: null,
+  choices: [],
+  themes: [],
+  ...overrides,
+});
+
+type ExpectedChoice = ReturnType<typeof toChoices>[number];
+const choice = (
+  id: number,
+  kind: ExpectedChoice["kind"],
+  text: string | null,
+  overrides: Partial<ExpectedChoice> = {},
+): ExpectedChoice => ({ id, kind, text, minCourses: null, minCredits: null, ...overrides });
+
 describe("toCourses", () => {
   const [tkite] = programmesIn("chalmers-programme-plan.json");
 
-  it("turns the module rows of a plan into one course per plan entry, in period order", () => {
+  it("turns module rows into one course per active plan entry in period order, dropping cancelled entries (TDA507)", () => {
     expect(toCourses(momentsOf(tkite!))).toEqual([
-      {
-        code: "TDA548",
-        name: "Fundamentals of program development",
-        credits: 7.5,
-        periods: ["LP1"],
-        periodCredits: [7.5],
-        rule: "O",
-        track: null,
-        block: null,
-        choices: [],
-        themes: [],
-      },
-      {
-        code: "LSP530",
-        name: "Fiction for engineers",
-        credits: 7.5,
+      course("TDA548", "Fundamentals of program development", { periods: ["LP1"], rule: "O" }),
+      course("LSP530", "Fiction for engineers", {
         periods: ["LP1", "LP2"],
         periodCredits: [3.5, 4],
-        rule: "V",
-        track: null,
-        block: null,
-        choices: [],
         themes: [{ theme: "mts", credits: 7.5 }],
-      },
-      {
-        code: "MVE655",
-        name: "Multivariable analysis",
-        credits: 7.5,
-        periods: ["LP2"],
-        periodCredits: [7.5],
-        rule: "V",
-        track: null,
-        block: null,
-        choices: [5182],
-        themes: [],
-      },
-      {
-        code: "SJO955",
-        name: "Introduction to law",
-        credits: 7.5,
-        periods: ["LP2"],
-        periodCredits: [7.5],
-        rule: "V",
-        track: null,
-        block: "A",
-        choices: [],
-        themes: [],
-      },
-      {
-        code: "TDA567",
-        name: "Testing, debugging and verification",
-        credits: 7.5,
-        periods: ["LP2"],
-        periodCredits: [7.5],
-        rule: "V",
-        track: null,
-        block: "C",
-        choices: [5156],
-        themes: [],
-      },
-      {
-        code: "DATX11",
-        name: "Bachelor's thesis in Computer science and engineering",
+      }),
+      course("MVE655", "Multivariable analysis", { choices: [5182] }),
+      course("SJO955", "Introduction to law", { block: "A" }),
+      course("TDA567", "Testing, debugging and verification", { block: "C", choices: [5156] }),
+      course("DATX11", "Bachelor's thesis in Computer science and engineering", {
         credits: 15,
         periods: ["LP3", "LP4"],
         periodCredits: [7.5, 7.5],
         rule: "X",
-        track: null,
-        block: null,
-        choices: [],
-        themes: [],
-      },
-      {
-        // The LP2 module row has no credits, so the course does not run in LP2.
-        code: "MVE370",
-        name: "Mathematics and society",
-        credits: 7.5,
+      }),
+      // The LP2 module row has 0 credits, so the course runs in LP3-LP4 only.
+      course("MVE370", "Mathematics and society", {
         periods: ["LP3", "LP4"],
         periodCredits: [3, 4.5],
-        rule: "V",
-        track: null,
-        block: null,
-        choices: [],
         themes: [{ theme: "mts", credits: 7.5 }],
-      },
-      {
-        code: "DAT216",
-        name: "Design and implementation of graphical interfaces",
-        credits: 7.5,
+      }),
+      course("DAT216", "Design and implementation of graphical interfaces", {
         periods: ["LP4"],
-        periodCredits: [7.5],
         rule: "O",
-        track: null,
-        block: null,
-        choices: [],
         themes: [{ theme: "mts", credits: 3 }],
-      },
+      }),
     ]);
   });
 
-  it("drops a cancelled plan entry", () => {
-    const codes = toCourses(momentsOf(tkite!)).map((c) => c.code);
-    expect(codes).not.toContain("TDA507");
-  });
-});
-
-describe("toChoices", () => {
-  it("maps exclusive and recommended choices of a bachelor's programme, ordered by id", () => {
-    const [tkite] = programmesIn("chalmers-programme-plan.json");
-    expect(toChoices(momentsOf(tkite!))).toEqual([
-      {
-        id: 5156,
-        kind: "exclusive",
-        text: "Only one of the marked courses can be included in the degree",
-        minCourses: null,
-        minCredits: null,
-      },
-      { id: 5182, kind: "recommended", text: "Prerequisite for MPDSC and MPENM", minCourses: null, minCredits: null },
-    ]);
-  });
-
-  it("maps the compulsory electives of master's programmes, in credits, in courses and without a text", () => {
-    const [mpbio, mpcas, mpbdp] = programmesIn("chalmers-master-plans.json");
-    expect(toChoices(momentsOf(mpbio!))).toEqual([
-      {
-        id: 5102,
-        kind: "pick",
-        text: "The following courses are classified as compulsury elective and can be studied during both year 1 and 2.",
-        minCourses: null,
-        minCredits: 37.5,
-      },
-      {
-        id: 5215,
-        kind: "recommended",
-        text: "To acquire a profile from track Food and health, it is recommended to follow one or more of these specified courses",
-        minCourses: null,
-        minCredits: null,
-      },
-      {
-        id: 5217,
-        kind: "recommended",
-        text: "To acquire a profile from track Biomolecular science and technology, it is recommended to follow one or more of these specified courses",
-        minCourses: null,
-        minCredits: null,
-      },
-      {
-        id: 5218,
-        kind: "recommended",
-        text: "To acquire a profile from track Systems biotechnology and bioeconomy, it is recommended to follow one or more of these specified courses",
-        minCourses: null,
-        minCredits: null,
-      },
-      {
-        id: 5219,
-        kind: "recommended",
-        text: "These compulsory elective courses are recommended for year 2.",
-        minCourses: null,
-        minCredits: null,
-      },
-    ]);
-    expect(toChoices(momentsOf(mpcas!))).toEqual([
-      { id: 5103, kind: "pick", text: null, minCourses: null, minCredits: 22.5 },
-      {
-        id: 5221,
-        kind: "recommended",
-        text: "The course is normally followed during the second year of the Masters programme",
-        minCourses: null,
-        minCredits: null,
-      },
-    ]);
-    expect(toChoices(momentsOf(mpbdp!))).toEqual([{ id: 5101, kind: "pick", text: "At least one", minCourses: 1, minCredits: null }]);
-  });
-});
-
-describe("toCourses with tracks and choices of a master's programme", () => {
-  it("keeps the choice ids of every module row once", () => {
+  it("keeps the choice ids of every module row once in a master's programme", () => {
     const [mpbio] = programmesIn("chalmers-master-plans.json");
     const bbt051 = toCourses(momentsOf(mpbio!)).filter((c) => c.code === "BBT051");
     expect(bbt051.map((c) => [c.choices, c.periodCredits])).toEqual([
@@ -209,35 +85,68 @@ describe("toCourses with tracks and choices of a master's programme", () => {
   });
 });
 
+describe("toChoices", () => {
+  it("maps exclusive, recommended and compulsory-elective choices ordered by id", () => {
+    const [tkite] = programmesIn("chalmers-programme-plan.json");
+    expect(toChoices(momentsOf(tkite!))).toEqual([
+      choice(5156, "exclusive", "Only one of the marked courses can be included in the degree"),
+      choice(5182, "recommended", "Prerequisite for MPDSC and MPENM"),
+    ]);
+
+    const [mpbio, mpcas, mpbdp] = programmesIn("chalmers-master-plans.json");
+    expect(toChoices(momentsOf(mpbio!))).toEqual([
+      choice(5102, "pick", "The following courses are classified as compulsury elective and can be studied during both year 1 and 2.", {
+        minCredits: 37.5,
+      }),
+      choice(
+        5215,
+        "recommended",
+        "To acquire a profile from track Food and health, it is recommended to follow one or more of these specified courses",
+      ),
+      choice(
+        5217,
+        "recommended",
+        "To acquire a profile from track Biomolecular science and technology, it is recommended to follow one or more of these specified courses",
+      ),
+      choice(
+        5218,
+        "recommended",
+        "To acquire a profile from track Systems biotechnology and bioeconomy, it is recommended to follow one or more of these specified courses",
+      ),
+      choice(5219, "recommended", "These compulsory elective courses are recommended for year 2."),
+    ]);
+    expect(toChoices(momentsOf(mpcas!))).toEqual([
+      choice(5103, "pick", null, { minCredits: 22.5 }),
+      choice(5221, "recommended", "The course is normally followed during the second year of the Masters programme"),
+    ]);
+    expect(toChoices(momentsOf(mpbdp!))).toEqual([choice(5101, "pick", "At least one", { minCourses: 1 })]);
+  });
+});
+
 describe("toRequirements", () => {
   const bachelor = syllabusIn("chalmers-syllabus-bachelor.json");
 
-  it("reads a theme in credits and a list of courses, and ignores the other requirements", () => {
+  it("reads themes and course lists, takes the largest theme demand, and deduplicates repeated lists", () => {
     expect(toRequirements(bachelor)).toEqual([
       { kind: "theme", theme: "environment", minCredits: 7.5 },
       { kind: "theme", theme: "mts", minCredits: 7.5 },
       { kind: "courses", courses: ["EDA322", "EEF031", "FFR105", "TDA507"], minCourses: 1 },
     ]);
-  });
-
-  it("has no requirements when the syllabus asks for no theme or list", () => {
     expect(toRequirements(syllabusIn("chalmers-syllabus-master.json"))).toEqual([]);
-  });
-
-  it("keeps the largest demand of a theme across degrees and shows a repeated list once", () => {
-    const requirements = toRequirements({
-      ...bachelor,
-      degreeWithDegreeRequirements: [
-        ...(bachelor.degreeWithDegreeRequirements ?? []),
-        { reqCode: "CRED_MTS", reqCredit: 15 },
-        { reqCode: "CRED_MTS", reqCredit: 0 },
-      ],
-      degreeWithDegreeSpecRequirements: [
-        ...(bachelor.degreeWithDegreeSpecRequirements ?? []),
-        ...(bachelor.degreeWithDegreeSpecRequirements ?? []).map((r) => ({ ...r, degreeSpecId: 999 })),
-      ],
-    });
-    expect(requirements).toEqual([
+    expect(
+      toRequirements({
+        ...bachelor,
+        degreeWithDegreeRequirements: [
+          ...(bachelor.degreeWithDegreeRequirements ?? []),
+          { reqCode: "CRED_MTS", reqCredit: 15 },
+          { reqCode: "CRED_MTS", reqCredit: 0 },
+        ],
+        degreeWithDegreeSpecRequirements: [
+          ...(bachelor.degreeWithDegreeSpecRequirements ?? []),
+          ...(bachelor.degreeWithDegreeSpecRequirements ?? []).map((r) => ({ ...r, degreeSpecId: 999 })),
+        ],
+      }),
+    ).toEqual([
       { kind: "theme", theme: "environment", minCredits: 7.5 },
       { kind: "theme", theme: "mts", minCredits: 15 },
       { kind: "courses", courses: ["EDA322", "EEF031", "FFR105", "TDA507"], minCourses: 1 },
@@ -248,32 +157,15 @@ describe("toRequirements", () => {
 describe("toRounds", () => {
   const [tda357, dat151] = courseSchema.parse(fixture("chalmers-courses.json")).search.results;
 
-  it("reads the seats, block, examiners and modules of each round of a seat-limited course", () => {
+  it("reads seats, block, examiners and modules, skipping cancelled rounds and unknown courses", () => {
+    const modules = [
+      { code: "0206", credits: 3 },
+      { code: "0106", credits: 4.5 },
+    ];
     expect(toRounds(tda357)).toEqual([
-      {
-        periods: ["LP2"],
-        block: "D+",
-        examiners: ["Examiner1 Number1"],
-        modules: [
-          { code: "0206", credits: 3 },
-          { code: "0106", credits: 4.5 },
-        ],
-        seats: 185,
-      },
-      {
-        periods: ["LP3"],
-        block: "B+",
-        examiners: ["Examiner2 Number1"],
-        modules: [
-          { code: "0206", credits: 3 },
-          { code: "0106", credits: 4.5 },
-        ],
-        seats: 165,
-      },
+      { periods: ["LP2"], block: "D+", examiners: ["Examiner1 Number1"], modules, seats: 185 },
+      { periods: ["LP3"], block: "B+", examiners: ["Examiner2 Number1"], modules, seats: 165 },
     ]);
-  });
-
-  it("has no seats when the round takes everyone who qualifies", () => {
     expect(toRounds(dat151)).toEqual([
       {
         periods: ["LP2"],
@@ -286,9 +178,6 @@ describe("toRounds", () => {
         seats: null,
       },
     ]);
-  });
-
-  it("skips a cancelled round and has no rounds for an unknown course", () => {
     const [first, second] = tda357!.courseRounds;
     expect(toRounds({ ...tda357!, courseRounds: [{ ...first!, cancelled: 1 }, second!] }).map((r) => r.seats)).toEqual([165]);
     expect(toRounds(undefined)).toEqual([]);
@@ -296,11 +185,9 @@ describe("toRounds", () => {
 });
 
 describe("toCourseNames", () => {
-  const rows = courseListSchema.parse(fixture("chalmers-course-list.json")).results;
-
-  it("names each course as its newest syllabus does, and gives the newest academic year chalmers.se offers it in", () => {
+  it("names each course from its newest syllabus and records the newest offered year", () => {
+    const rows = courseListSchema.parse(fixture("chalmers-course-list.json")).results;
     expect(toCourseNames(rows)).toEqual([
-      // Renamed in 2024/2025.
       {
         code: "ACE550",
         en: "Community architecture and urban design",
@@ -308,9 +195,7 @@ describe("toCourseNames", () => {
         lastOffered: "2026/2027",
       },
       { code: "DAT405", en: "Introduction to data science and AI", sv: "Introduktion till data science och AI", lastOffered: "2022/2023" },
-      // The syllabus of 2026/2027 discontinues the course.
       { code: "MVE660", en: "Multivariable calculus", sv: "Flervariabelanalys", lastOffered: "2025/2026" },
-      // Its only syllabus discontinues it.
       {
         code: "TRA340",
         en: "Design of sustainable infrastructure and urban transformation",

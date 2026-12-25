@@ -1,7 +1,6 @@
 import { ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
 import { cn } from "cn";
-import { DistributionCell } from "@/components/course-cells";
-import { DistributionMark } from "@/components/marks";
+import { DistributionMark, SurveyCell } from "@/components/course-cells";
 import { MetricLabel } from "@/components/metric-label";
 import {
   ANSWER_SCALE,
@@ -12,38 +11,31 @@ import {
   summarizeEvaluations,
   type EvaluationRound,
 } from "@/domain/evaluation";
-import { useCanHover } from "@/hooks/use-media-query";
-import { useMessages } from "@/hooks/use-messages";
-import { useRowLink } from "@/hooks/use-row-link";
+import { useCanHover, useRowLink } from "@/hooks/use-dom";
+import { useMessages } from "@/hooks/use-preferences";
 import { SectionTitle } from "./course-sections";
 
-/** The questions the breakdown lists. Workload follows on its own, since its middle is best. */
-const BREAKDOWN = OTHER_QUESTIONS.filter((question) => question !== "workload");
-
 const QUESTION_GRID = "grid grid-cols-[minmax(0,1fr)_2rem_5rem] items-center gap-x-3";
-
+const ROUND_GRID = "grid grid-cols-[minmax(0,1fr)_4rem_3.5rem] items-center gap-x-4 sm:grid-cols-[minmax(0,1fr)_4rem_6rem_3.5rem]";
 const periodsLabel = (periods: string | null) => periods?.replace("-", "–") ?? "";
 const sumOf = (rounds: readonly EvaluationRound[], key: "answers" | "respondents") => rounds.reduce((sum, r) => sum + r[key], 0);
-
-/** Names a round within a course, such as "2025-LP3". Picked rounds go by it in the URL. */
 const roundKey = ({ academicYear, periods }: EvaluationRound) => (periods ? `${academicYear}-${periods}` : String(academicYear));
-/** The key of all of them together. */
-export const ALL_ROUNDS = "all";
 
-/** Where the course page's header links to. */
+export const ALL_ROUNDS = "all";
 export const SURVEY_ID = "survey";
 
-interface CourseSurveyProps {
-  /** Newest first. */
+/** What students answered in Chalmers course surveys: each round, and the rating and standard questions for the picked one. */
+export function CourseSurvey({
+  rounds,
+  selected,
+  onSelect,
+  fetchedAt,
+}: {
   rounds: readonly EvaluationRound[];
-  /** The key of the picked round, or all of them. The newest round when missing or unknown. */
   selected: string | undefined;
   onSelect: (key: string) => void;
   fetchedAt: string;
-}
-
-/** What students answered in Chalmers course surveys: each round, and the rating and standard questions for the picked one. */
-export function CourseSurvey({ rounds, selected, onSelect, fetchedAt }: CourseSurveyProps) {
+}) {
   const t = useMessages();
   const picked = selected === ALL_ROUNDS ? rounds : rounds.filter((r) => roundKey(r) === selected);
   const shown = picked.length ? picked : rounds.slice(0, 1);
@@ -70,19 +62,17 @@ export function CourseSurvey({ rounds, selected, onSelect, fetchedAt }: CourseSu
 
 function SurveySource({ fetchedAt }: { fetchedAt: string }) {
   const t = useMessages();
-  const { before, link, after } = t.survey.source;
   return (
     <p className="mt-3 text-xs text-muted-foreground">
-      {before}
+      {t.survey.sourceBefore}
       <a href={t.chalmers.surveys} target="_blank" rel="noreferrer" className="underline underline-offset-4 hover:text-foreground">
-        {link}
+        {t.layout.surveys}
       </a>
-      {after(t.format.day(fetchedAt))}
+      {t.survey.sourceAfter(t.format.day(fetchedAt))}
     </p>
   );
 }
 
-/** The rating and the standard questions, pooled over `rounds`. */
 function SurveySummary({ rounds }: { rounds: readonly EvaluationRound[] }) {
   const t = useMessages();
   const { format } = t;
@@ -98,13 +88,9 @@ function SurveySummary({ rounds }: { rounds: readonly EvaluationRound[] }) {
         .filter(Boolean)
         .join(", ")
     : t.survey.rounds(rounds.length);
-  const workload = questionMean(rounds, "workload");
-  const workloadCounts = pooledAnswerCounts(rounds, "workload");
-  const breakdown = BREAKDOWN.flatMap((question) => {
+  const questions = OTHER_QUESTIONS.flatMap((question) => {
     const mean = questionMean(rounds, question);
-    return mean === null
-      ? []
-      : [{ question, label: t.survey.questions[question].label, mean, counts: pooledAnswerCounts(rounds, question) }];
+    return mean === null ? [] : [{ question, mean, counts: pooledAnswerCounts(rounds, question) }];
   });
 
   return (
@@ -143,43 +129,78 @@ function SurveySummary({ rounds }: { rounds: readonly EvaluationRound[] }) {
         )}
       </div>
       <ul className="flex flex-col gap-1.5 border-t pt-4 text-sm">
-        {breakdown.map(({ question, label, mean, counts }) => (
-          <li key={question} className={QUESTION_GRID}>
-            <span className="truncate">{label}</span>
+        {questions.map(({ question, mean, counts }) => (
+          <li key={question} className={cn(QUESTION_GRID, question === "workload" && "mt-1 border-t pt-2")}>
+            {question === "workload" ? (
+              <span className="flex flex-col">
+                {t.survey.questions.workload.label}
+                <span className="text-xs text-muted-foreground">{t.survey.workloadScale}</span>
+              </span>
+            ) : (
+              <span className="truncate">{t.survey.questions[question].label}</span>
+            )}
             <span className="text-right tabular-nums">{format.score(mean)}</span>
             {counts && <DistributionMark frequencies={answerFrequencies(counts)} {...ANSWER_SCALE} className="w-full" />}
           </li>
         ))}
-        {workload !== null && (
-          <li className={cn(QUESTION_GRID, "mt-1 border-t pt-2")}>
-            <span className="flex flex-col">
-              {t.survey.questions.workload.label}
-              <span className="text-xs text-muted-foreground">{t.survey.workloadScale}</span>
-            </span>
-            <span className="text-right tabular-nums">{format.score(workload)}</span>
-            {workloadCounts && <DistributionMark frequencies={answerFrequencies(workloadCounts)} {...ANSWER_SCALE} className="w-full" />}
-          </li>
-        )}
       </ul>
     </div>
   );
 }
 
-const ROUND_GRID = "grid grid-cols-[minmax(0,1fr)_4rem_3.5rem] items-center gap-x-4 sm:grid-cols-[minmax(0,1fr)_4rem_6rem_3.5rem]";
+interface RoundRowData {
+  key: string;
+  label: string;
+  detail?: string;
+  mean: number | null;
+  counts: readonly number[] | null;
+  answers: number;
+  respondents: number;
+  minutes: string | null;
+  selected: boolean;
+}
 
-interface SurveyRoundsProps {
-  /** Newest first. */
+function SurveyRounds({
+  rounds,
+  shown,
+  onSelect,
+  fetchedAt,
+}: {
   rounds: readonly EvaluationRound[];
-  /** The rounds the summary shows. */
   shown: readonly EvaluationRound[];
   onSelect: (key: string) => void;
   fetchedAt: string;
-}
-
-/** Every round, newest first, then all of them together. Picking one shows it in the summary. */
-function SurveyRounds({ rounds, shown, onSelect, fetchedAt }: SurveyRoundsProps) {
+}) {
   const t = useMessages();
   const isAll = rounds.length > 1 && shown.length === rounds.length;
+  const rows: RoundRowData[] = [
+    ...rounds.map((r) => ({
+      key: roundKey(r),
+      label: t.format.academicYear(r.academicYear),
+      detail: periodsLabel(r.periods),
+      mean: r.means.overall ?? null,
+      counts: r.answerCounts.overall ?? null,
+      answers: r.answers,
+      respondents: r.respondents,
+      minutes: r.minutes,
+      selected: !isAll && shown.includes(r),
+    })),
+    ...(rounds.length > 1
+      ? [
+          {
+            key: ALL_ROUNDS,
+            label: t.survey.allRounds,
+            mean: questionMean(rounds, "overall"),
+            counts: pooledAnswerCounts(rounds, "overall"),
+            answers: sumOf(rounds, "answers"),
+            respondents: sumOf(rounds, "respondents"),
+            minutes: null,
+            selected: isAll,
+          },
+        ]
+      : []),
+  ];
+
   return (
     <div className="self-start">
       <div className={cn(ROUND_GRID, "border-b px-2 pb-2 text-xs text-muted-foreground")}>
@@ -189,58 +210,21 @@ function SurveyRounds({ rounds, shown, onSelect, fetchedAt }: SurveyRoundsProps)
         <span className="text-right">{t.survey.columns.minutes}</span>
       </div>
       <ul className="flex flex-col text-sm tabular-nums">
-        {rounds.map((round) => (
-          <RoundRow
-            key={roundKey(round)}
-            label={t.format.academicYear(round.academicYear)}
-            detail={periodsLabel(round.periods)}
-            mean={round.means.overall ?? null}
-            counts={round.answerCounts.overall ?? null}
-            answers={round.answers}
-            respondents={round.respondents}
-            minutes={round.minutes}
-            selected={!isAll && shown.includes(round)}
-            onSelect={() => onSelect(roundKey(round))}
-          />
+        {rows.map((row) => (
+          <RoundRow key={row.key} row={row} onSelect={() => onSelect(row.key)} />
         ))}
-        {rounds.length > 1 && (
-          <RoundRow
-            label={t.survey.allRounds}
-            mean={questionMean(rounds, "overall")}
-            counts={pooledAnswerCounts(rounds, "overall")}
-            answers={sumOf(rounds, "answers")}
-            respondents={sumOf(rounds, "respondents")}
-            minutes={null}
-            selected={isAll}
-            onSelect={() => onSelect(ALL_ROUNDS)}
-          />
-        )}
       </ul>
       <SurveySource fetchedAt={fetchedAt} />
     </div>
   );
 }
 
-interface RoundRowProps {
-  label: string;
-  detail?: string;
-  mean: number | null;
-  counts: readonly number[] | null;
-  answers: number;
-  respondents: number;
-  minutes: string | null;
-  selected: boolean;
-  onSelect: () => void;
-}
-
-/**
- * The whole row picks the round. The overall cell and the minutes link sit above it with `relative z-10`.
- * A picked row gets a bar on its left edge and, beside the summary, an arrow pointing at it.
- */
-function RoundRow({ label, detail, mean, counts, answers, respondents, minutes, selected, onSelect }: RoundRowProps) {
+/** The whole row picks the round. The overall cell and the minutes link sit above it with `relative z-10`. */
+function RoundRow({ row, onSelect }: { row: RoundRowData; onSelect: () => void }) {
   const t = useMessages();
   const canHover = useCanHover();
   const { linkRef, onClick } = useRowLink<HTMLButtonElement>();
+  const { label, detail, mean, counts, answers, respondents, minutes, selected } = row;
   return (
     <li
       onClick={onClick}
@@ -266,10 +250,10 @@ function RoundRow({ label, detail, mean, counts, answers, respondents, minutes, 
         {label} {detail && <span className="font-normal text-muted-foreground">{detail}</span>}
       </button>
       {counts ? (
-        <DistributionCell
+        <SurveyCell
+          question="overall"
+          answers={counts}
           value={t.format.score(mean)}
-          frequencies={answerFrequencies(counts)}
-          scale={ANSWER_SCALE}
           label={t.survey.questions.overall.label}
           interactive={canHover}
         />

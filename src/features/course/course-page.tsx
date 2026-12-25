@@ -5,22 +5,18 @@ import type { ReactNode } from "react";
 import { cn } from "cn";
 import { GradeBar } from "@/components/grade";
 import { MetricLabel } from "@/components/metric-label";
-import { ToggleDetail, ToggleItem } from "@/components/toggle-item";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { ToggleGroup } from "@/components/ui/toggle-group";
+import { Tip } from "@/components/ui/overlays";
+import { Badge, Button } from "@/components/ui/primitives";
+import { ToggleDetail, ToggleGroup, ToggleItem } from "@/components/ui/toggle";
 import { catalogQuery, courseQuery } from "@/data/queries";
-import type { CatalogCourse } from "@/domain/catalog";
-import { normalize } from "@/domain/names";
 import { latestExam } from "@/domain/course-stats";
 import { papersOfPart } from "@/domain/exam-papers";
-import { roundsThisYear } from "@/domain/programme-plans";
 import { gradeSpreadOf } from "@/domain/grades";
-import { useLanguage } from "@/hooks/use-language";
-import { useMessages } from "@/hooks/use-messages";
+import { normalize, type InLanguage } from "@/domain/names";
+import { courseYearSummary, roundsThisYear, type CoursePlacement, type PlanInfo } from "@/domain/programme-plans";
+import { useLanguage, useMessages } from "@/hooks/use-preferences";
 import { GradeBreakdown, OtherInstances, OtherParts } from "./course-sections";
 import { ALL_ROUNDS, CourseSurvey, SURVEY_ID } from "./course-survey";
-import { CourseThisYear } from "./course-this-year";
 import { ExamPapers, PAPERS_ID } from "./exam-papers";
 import { ExamTimeline } from "./exam-timeline";
 
@@ -33,8 +29,7 @@ export function CoursePage() {
   const language = useLanguage();
   const t = useMessages();
   const { data: snapshot } = useSuspenseQuery(catalogQuery(language));
-  // The loader checked that the course exists. The catalog names it in the language picked since.
-  const loaded = route.useLoaderData().course;
+  const { course: loaded } = route.useLoaderData();
   const course = snapshot.courses.find((c) => c.code === code) ?? loaded;
   const { data: detail } = useSuspenseQuery(courseQuery(code));
   const navigate = route.useNavigate();
@@ -43,28 +38,51 @@ export function CoursePage() {
 
   const selected = detail.parts[partIndex] ? partIndex : 0;
   const part = detail.parts[selected];
-  const [mainPart] = detail.parts;
-  const latest = latestExam(mainPart?.sittings ?? []);
+  const latest = latestExam(detail.parts[0]?.sittings ?? []);
   const credits = detail.placements[0]?.credits;
   const moduleCredits = new Map(detail.placements.flatMap((p) => p.modules).map((m) => [m.code, m.credits]));
-  const seatsText = t.course.seatsIn(
-    roundsThisYear(detail.placements).flatMap(({ periods, seats }) => (seats ? { seats, periods: t.periods(periods) } : [])),
+  const seats = t.course.seatsIn(
+    roundsThisYear(detail.placements).flatMap(({ periods, seats: s }) => (s ? { seats: s, periods: t.periods(periods) } : [])),
   );
   const otherInstances = snapshot.courses
     .filter((c) => c.code !== code && normalize(c.swedishName) === normalize(course.swedishName))
     .toSorted((a, b) => (b.lastResult ?? "").localeCompare(a.lastResult ?? ""));
-  // Picking a survey round only swaps the summary beside the list, so the page stays where it is.
-  const setSurvey = (key: string) => navigate({ search: (prev) => ({ ...prev, survey: key }), replace: true, resetScroll: false });
-  // The parts have exams on different days, so the picked one goes with the part.
-  const showPart = (index: number) =>
-    navigate({ search: (prev) => ({ ...prev, part: index, sitting: undefined }), replace: true, resetScroll: false });
-  const setSitting = (date: string | undefined) =>
-    navigate({ search: (prev) => ({ ...prev, sitting: date }), replace: true, resetScroll: false });
-  const goBack = () => (canGoBack ? router.history.back() : navigate({ to: "/" }));
+
+  const updateSearch = (changes: Partial<ReturnType<typeof route.useSearch>>) =>
+    navigate({ search: (prev) => ({ ...prev, ...changes }), replace: true, resetScroll: false });
+
+  const gradeSpread = gradeSpreadOf(course.recentGrades);
+  const stats: { label: ReactNode; value: string; detail?: ReactNode }[] = [
+    {
+      label: <MetricLabel metric="passRate">{t.course.passRate}</MetricLabel>,
+      value: t.format.percent(course.passRate),
+      detail: <GradeBar grades={course.recentGrades} label={t.metrics.recent} className="mt-1 w-full" />,
+    },
+    {
+      label: <MetricLabel metric="averageGrade">{t.course.averageGrade}</MetricLabel>,
+      value: t.format.grade(course.averageGrade),
+      detail: gradeSpread && t.medianAndSd(gradeSpread.median, gradeSpread.sd),
+    },
+    {
+      label: <MetricLabel metric="attemptsPerYear">{t.course.attemptsPerYear}</MetricLabel>,
+      value: t.format.count(course.attemptsPerYear),
+      detail: seats,
+    },
+    {
+      label: t.course.latestExam,
+      value: t.format.percent(latest?.passRate ?? null),
+      detail: latest && `${t.format.day(latest.date)} · ${t.attempts(latest.attempts)}`,
+    },
+  ];
 
   return (
     <div className="flex flex-col gap-6">
-      <Button variant="ghost" size="sm" className="-ml-2 self-start" onClick={goBack}>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="-ml-2 self-start"
+        onClick={() => (canGoBack ? router.history.back() : navigate({ to: "/" }))}
+      >
         <ArrowLeftIcon />
         {t.course.back}
       </Button>
@@ -105,7 +123,18 @@ export function CoursePage() {
         <CourseThisYear placements={detail.placements} plans={snapshot.plans} programmes={snapshot.programmes} />
       )}
 
-      <StatStrip course={course} latest={latest} seats={seatsText} />
+      <dl className="grid grid-cols-2 overflow-hidden rounded-lg border md:grid-cols-4">
+        {stats.map(({ label, value, detail: note }, i) => (
+          <div
+            key={i}
+            className="flex flex-col gap-1 border-b p-4 odd:border-r nth-last-[-n+2]:border-b-0 md:border-r md:border-b-0 md:last:border-r-0"
+          >
+            <dt className="text-sm text-muted-foreground">{label}</dt>
+            <dd className="text-2xl font-semibold tabular-nums">{value}</dd>
+            {note && <dd className="text-xs text-muted-foreground tabular-nums">{note}</dd>}
+          </div>
+        ))}
+      </dl>
 
       {part ? (
         <section className="flex flex-col gap-3">
@@ -115,7 +144,7 @@ export function CoursePage() {
               variant="outline"
               size="sm"
               value={String(selected)}
-              onValueChange={(value) => value && showPart(Number(value))}
+              onValueChange={(value) => value && updateSearch({ part: Number(value), sitting: undefined })}
               className="flex-wrap"
             >
               {detail.parts.slice(0, MAX_PART_TABS).map((p, index) => {
@@ -134,7 +163,7 @@ export function CoursePage() {
             part={part}
             papers={papersOfPart(detail.papers, part)}
             selected={sitting}
-            onSelect={setSitting}
+            onSelect={(date) => updateSearch({ sitting: date })}
           />
         </section>
       ) : (
@@ -148,13 +177,18 @@ export function CoursePage() {
           <OtherParts parts={detail.parts} selected={selected} />
         </div>
       </div>
-      <CourseSurvey rounds={detail.evaluations} selected={survey} onSelect={setSurvey} fetchedAt={snapshot.evaluationsFetchedAt} />
+      <CourseSurvey
+        rounds={detail.evaluations}
+        selected={survey}
+        onSelect={(key) => updateSearch({ survey: key })}
+        fetchedAt={snapshot.evaluationsFetchedAt}
+      />
       <OtherInstances courses={otherInstances} programmes={snapshot.programmes} />
     </div>
   );
 }
 
-/** Links to a section further down, with a survey round picked if given. It replaces the history entry, so the back button still leaves the course. */
+/** Links to a section further down, replacing history so Back still leaves the course. */
 function SectionLink({ hash, survey, children }: { hash: string; survey?: string; children: string }) {
   return (
     <Link
@@ -171,48 +205,74 @@ function SectionLink({ hash, survey, children }: { hash: string; survey?: string
   );
 }
 
-interface StatStripProps {
-  course: CatalogCourse;
-  latest: ReturnType<typeof latestExam>;
-  /** The seats of this year's rounds that limit them, in words. Empty when none does. */
-  seats: string;
+/** Years as short ranges, such as "1–2" or "1, 3". */
+function formatYears(years: readonly number[]) {
+  const ranges: number[][] = [];
+  for (const year of years) {
+    const last = ranges.at(-1);
+    if (last?.at(-1) === year - 1) last.push(year);
+    else ranges.push([year]);
+  }
+  return ranges.map((r) => (r.length > 1 ? `${r[0]}–${r.at(-1)}` : String(r[0]))).join(", ");
 }
 
-function StatStrip({ course, latest, seats }: StatStripProps) {
+/** When the course runs this academic year, who examines it, and what the programmes that plan it ask. */
+function CourseThisYear({
+  placements,
+  plans,
+  programmes: names,
+}: {
+  placements: CoursePlacement[];
+  plans: PlanInfo;
+  programmes: Readonly<Record<string, InLanguage>>;
+}) {
   const t = useMessages();
-  const gradeSpread = gradeSpreadOf(course.recentGrades);
+  const { rounds, requirements } = courseYearSummary(placements, t.ruleNames(plans.ruleNames));
   return (
-    <dl className="grid grid-cols-2 overflow-hidden rounded-lg border md:grid-cols-4">
-      <Stat
-        label={<MetricLabel metric="passRate">{t.course.passRate}</MetricLabel>}
-        value={t.format.percent(course.passRate)}
-        detail={<GradeBar grades={course.recentGrades} label={t.metrics.recent} className="mt-1 w-full" />}
-      />
-      <Stat
-        label={<MetricLabel metric="averageGrade">{t.course.averageGrade}</MetricLabel>}
-        value={t.format.grade(course.averageGrade)}
-        detail={gradeSpread && t.medianAndSd(gradeSpread.median, gradeSpread.sd)}
-      />
-      <Stat
-        label={<MetricLabel metric="attemptsPerYear">{t.course.attemptsPerYear}</MetricLabel>}
-        value={t.format.count(course.attemptsPerYear)}
-        detail={seats}
-      />
-      <Stat
-        label={t.course.latestExam}
-        value={t.format.percent(latest?.passRate ?? null)}
-        detail={latest && `${t.format.day(latest.date)} · ${t.attempts(latest.attempts)}`}
-      />
-    </dl>
-  );
-}
-
-function Stat({ label, value, detail }: { label: ReactNode; value: string; detail?: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1 border-b p-4 odd:border-r nth-last-[-n+2]:border-b-0 md:border-r md:border-b-0 md:last:border-r-0">
-      <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="text-2xl font-semibold tabular-nums">{value}</dd>
-      {detail && <dd className="text-xs text-muted-foreground tabular-nums">{detail}</dd>}
-    </div>
+    <section className="grid gap-x-10 gap-y-3.5 text-sm lg:grid-cols-2">
+      <div className="flex flex-col gap-1.5">
+        <h2 className="text-muted-foreground">
+          {rounds.some((r) => r.examiners.length > 0) ? t.course.examiners(plans.academicYear) : plans.academicYear}
+        </h2>
+        <ul className="flex flex-col gap-0.5">
+          {rounds.map(({ periods, examiners }) => (
+            <li key={periods.join("-")}>
+              <span className="font-medium">{t.periods(periods)}</span>
+              {examiners.length > 0 && (
+                <span className="text-muted-foreground">
+                  {" · "}
+                  {t.format.listParts(examiners).map((part, i) =>
+                    part.type === "element" ? (
+                      <Link key={i} to="/" search={{ examiner: part.value }} className="text-foreground underline-offset-4 hover:underline">
+                        {part.value}
+                      </Link>
+                    ) : (
+                      part.value
+                    ),
+                  )}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <dl className="grid grid-cols-[auto_1fr] content-start gap-x-3 gap-y-1">
+        {requirements.map(({ requirement, programmes }) => (
+          <div key={requirement.label} className="contents">
+            <dt className="text-muted-foreground">{t.requirement(requirement)}</dt>
+            <dd className="flex flex-wrap gap-x-3 gap-y-0.5">
+              {programmes.map(({ code, name, years }) => (
+                <Tip key={code} content={t.course.programmeYears(names[code]?.name ?? name, years)}>
+                  <Link to="/planner" search={{ programme: code, year: years[0] }} className="underline-offset-4 hover:underline">
+                    {code}
+                    <span className="ml-1 text-muted-foreground tabular-nums">{formatYears(years)}</span>
+                  </Link>
+                </Tip>
+              ))}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }

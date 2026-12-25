@@ -1,39 +1,86 @@
 import { Link } from "@tanstack/react-router";
-import { LockIcon } from "lucide-react";
+import { ExternalLinkIcon, LockIcon } from "lucide-react";
 import { useState } from "react";
 import { cn } from "cn";
 import { GradeBar } from "@/components/grade";
-import { ToggleDetail, ToggleItem } from "@/components/toggle-item";
-import { Button } from "@/components/ui/button";
-import { ToggleGroup } from "@/components/ui/toggle-group";
+import { Button } from "@/components/ui/primitives";
+import { ToggleDetail, ToggleGroup, ToggleItem } from "@/components/ui/toggle";
 import type { CatalogCourse } from "@/domain/catalog";
 import type { Part } from "@/domain/course-stats";
 import { gradesOfPaper, hostsOf, linkOf, PAPER_KINDS, type ExamPaper, type PaperKind } from "@/domain/exam-papers";
-import { attemptsOf, passRateOf, type GradeCounts } from "@/domain/grades";
-import { useMessages } from "@/hooks/use-messages";
+import { attemptsOf, passRateOf } from "@/domain/grades";
+import { useMessages } from "@/hooks/use-preferences";
 import { SectionTitle } from "./course-sections";
-import { PaperLinks } from "./paper-links";
 
 const MAX_COLLAPSED = 8;
-
 const PAPER_GRID =
   "grid grid-cols-[minmax(0,1fr)_4rem_5rem] items-center gap-x-3 sm:grid-cols-[minmax(0,1fr)_3rem_4rem_3.5rem_4.5rem_5rem] sm:gap-x-4";
 
-interface ExamPapersProps {
-  /** Newest first. */
-  papers: readonly ExamPaper[];
-  parts: readonly Part[];
-  /** The same course under other codes. A course that changed code has its older exams there. */
-  otherInstances: readonly CatalogCourse[];
-  /** The day of the exam picked in the timeline. */
-  selected: string | undefined;
-}
-
-/** Where the course page's header links to. */
 export const PAPERS_ID = "papers";
 
+/** Links to a paper and its solutions on another site, or one link when both are in the same file. */
+export function PaperLinks({
+  paper: { paper, solution, kind, needsLogin = [] },
+  day,
+  className,
+}: {
+  paper: ExamPaper;
+  day: string;
+  className?: string;
+}) {
+  const t = useMessages();
+  const isQuiz = kind === "quiz";
+  const items =
+    paper && paper === solution
+      ? [
+          {
+            href: paper,
+            label: isQuiz ? t.papers.quizWithSolution : t.papers.examWithSolution,
+            locked: needsLogin.includes("paper"),
+            extra: "col-span-2",
+          },
+        ]
+      : [
+          ...(paper
+            ? [{ href: paper, label: isQuiz ? t.papers.quiz : t.papers.exam, locked: needsLogin.includes("paper"), extra: "" }]
+            : []),
+          ...(solution ? [{ href: solution, label: t.papers.solution, locked: needsLogin.includes("solution"), extra: "-col-end-1" }] : []),
+        ];
+  return (
+    <>
+      {items.map(({ href, label, locked, extra }) => {
+        const Icon = locked ? LockIcon : ExternalLinkIcon;
+        return (
+          <a
+            key={label}
+            href={href}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={[label, day, ...(locked ? [t.papers.needsLogin] : [])].join(", ")}
+            title={locked ? t.papers.needsLogin : undefined}
+            className={cn("inline-flex items-center gap-1 underline-offset-4 hover:underline", extra, className)}
+          >
+            {label}
+            <Icon className="size-3 text-muted-foreground" aria-hidden />
+          </a>
+        );
+      })}
+    </>
+  );
+}
+
 /** Old exams of the course, and links to the other codes of the course that have some. */
-export function ExamPapers({ papers, parts, otherInstances, selected }: ExamPapersProps) {
+export function ExamPapers({
+  papers,
+  parts,
+  otherInstances,
+  selected,
+}: {
+  papers: readonly ExamPaper[];
+  parts: readonly Part[];
+  otherInstances: readonly CatalogCourse[];
+  selected: string | undefined;
+}) {
   const t = useMessages();
   const withPapers = otherInstances.filter((course) => course.paperCount > 0);
   if (!papers.length && !withPapers.length) return null;
@@ -51,7 +98,7 @@ export function ExamPapers({ papers, parts, otherInstances, selected }: ExamPape
               params={{ code: course.code }}
               className="tabular-nums underline underline-offset-4 hover:text-muted-foreground"
             >
-              {t.papers.countOf(course.code, course.paperCount)}
+              {course.code} ({t.format.count(course.paperCount)})
             </Link>
           ))}
         </p>
@@ -60,10 +107,7 @@ export function ExamPapers({ papers, parts, otherInstances, selected }: ExamPape
   );
 }
 
-type PaperListProps = Pick<ExamPapersProps, "papers" | "parts" | "selected">;
-
-/** Links to papers and their solutions on other sites, with how each exam went. Quizzes have a list of their own. */
-function PaperList({ papers, parts, selected }: PaperListProps) {
+function PaperList({ papers, parts, selected }: { papers: readonly ExamPaper[]; parts: readonly Part[]; selected: string | undefined }) {
   const t = useMessages();
   const [pickedKind, setPickedKind] = useState<PaperKind>("exam");
   const byKind = Map.groupBy(papers, (paper) => paper.kind);
@@ -100,7 +144,7 @@ function PaperList({ papers, parts, selected }: PaperListProps) {
   );
 }
 
-function PaperTable({ papers, parts, selected }: PaperListProps) {
+function PaperTable({ papers, parts, selected }: { papers: readonly ExamPaper[]; parts: readonly Part[]; selected: string | undefined }) {
   const t = useMessages();
   const [expanded, setExpanded] = useState(false);
   const isSelected = (paper: ExamPaper) => paper.kind === "exam" && paper.date !== null && paper.date === selected;
@@ -114,14 +158,31 @@ function PaperTable({ papers, parts, selected }: PaperListProps) {
         <span className="hidden text-right sm:block">{t.papers.attempts}</span>
       </div>
       <ul className="flex flex-col text-sm tabular-nums">
-        {shown.map((paper) => (
-          <PaperRow
-            key={`${paper.date} ${paper.variant} ${linkOf(paper)}`}
-            paper={paper}
-            grades={gradesOfPaper(paper, parts)}
-            selected={isSelected(paper)}
-          />
-        ))}
+        {shown.map((paper) => {
+          const grades = gradesOfPaper(paper, parts);
+          const date = paper.date ? t.format.partialDate(paper.date) : t.papers.unknownDate;
+          const day = paper.variant ? `${date}, ${paper.variant}` : date;
+          return (
+            <li
+              key={`${paper.date} ${paper.variant} ${linkOf(paper)}`}
+              className={cn(PAPER_GRID, "border-b py-2", isSelected(paper) && "-mx-2 bg-muted px-2")}
+            >
+              <span>
+                {day}
+                {/* A phone has no room for the columns. */}
+                {grades && (
+                  <span className="block text-xs text-muted-foreground sm:hidden">
+                    {t.course.passed(passRateOf(grades))} · {t.attempts(attemptsOf(grades))}
+                  </span>
+                )}
+              </span>
+              <span className="hidden sm:block">{grades && t.format.percent(passRateOf(grades))}</span>
+              <span className="hidden sm:block">{grades && <GradeBar grades={grades} label={day} />}</span>
+              <span className="hidden text-right text-muted-foreground sm:block">{grades && t.format.count(attemptsOf(grades))}</span>
+              <PaperLinks paper={paper} day={day} className="py-1 sm:py-0" />
+            </li>
+          );
+        })}
       </ul>
       {papers.length > shown.length && (
         <Button variant="ghost" size="sm" className="mt-2 -ml-2" onClick={() => setExpanded(true)}>
@@ -129,36 +190,5 @@ function PaperTable({ papers, parts, selected }: PaperListProps) {
         </Button>
       )}
     </>
-  );
-}
-
-interface PaperRowProps {
-  paper: ExamPaper;
-  /** Null when the results do not have the exam. */
-  grades: GradeCounts | null;
-  /** Whether the timeline has this exam picked. */
-  selected: boolean;
-}
-
-function PaperRow({ paper, grades, selected }: PaperRowProps) {
-  const t = useMessages();
-  const date = paper.date ? t.format.partialDate(paper.date) : t.papers.unknownDate;
-  const day = paper.variant ? `${date}, ${paper.variant}` : date;
-  return (
-    <li className={cn(PAPER_GRID, "border-b py-2", selected && "-mx-2 bg-muted px-2")}>
-      <span>
-        {day}
-        {/* A phone has no room for the columns. */}
-        {grades && (
-          <span className="block text-xs text-muted-foreground sm:hidden">
-            {t.course.passed(passRateOf(grades))} · {t.attempts(attemptsOf(grades))}
-          </span>
-        )}
-      </span>
-      <span className="hidden sm:block">{grades && t.format.percent(passRateOf(grades))}</span>
-      <span className="hidden sm:block">{grades && <GradeBar grades={grades} label={day} />}</span>
-      <span className="hidden text-right text-muted-foreground sm:block">{grades && t.format.count(attemptsOf(grades))}</span>
-      <PaperLinks paper={paper} day={day} className="py-1 sm:py-0" />
-    </li>
   );
 }

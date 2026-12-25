@@ -1,60 +1,30 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRightIcon, CheckIcon, LockIcon, PlusIcon } from "lucide-react";
-import type { CSSProperties, ReactNode } from "react";
 import { cn } from "cn";
 import { PassRateCell, SurveyCell } from "@/components/course-cells";
 import { MetricInfo } from "@/components/metric-label";
-import { SortHeader } from "@/components/sort-header";
-import { SurveyColumnPicker } from "@/components/survey-column";
-import { Badge } from "@/components/ui/badge";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { SortHeader, SurveyColumnPicker } from "@/components/table-header";
+import { Tip } from "@/components/ui/overlays";
+import { Badge } from "@/components/ui/primitives";
 import { surveySortKey, type SortDir } from "@/domain/catalog";
 import type { Question } from "@/domain/evaluation";
-import { UNSCHEDULED, type Lane, type ListedRound, type PlannerRound, type PlannerSortKey, type RoundWarning } from "@/domain/planner";
-import { useElementSize } from "@/hooks/use-element-size";
-import { useCanHover } from "@/hooks/use-media-query";
-import { useMessages } from "@/hooks/use-messages";
-import type { Messages } from "@/lib/i18n/en";
+import { UNSCHEDULED, type Lane, type ListedRound, type PlannerRound, type PlannerSortKey } from "@/domain/planner";
+import { useCanHover, useSurveyColumn } from "@/hooks/use-dom";
+import { useMessages } from "@/hooks/use-preferences";
 import { RoundMarks } from "./degree-marks";
-import { laneFill, laneLabel, type LaneFill } from "./lane-words";
 
-/** Sort headers sit right-aligned over their numbers. */
 const HEADER = "justify-end text-xs text-muted-foreground";
-/**
- * The add button, the course, its pass rate and a course survey question. Phones get narrower numbers, so the name keeps
- * its room. The survey column is at least as wide as its header, which `--survey-column` holds the width of.
- */
+/** The add button, the course, its pass rate and a course survey question. `--survey-column` holds the survey header width. */
 const ROW =
   "grid grid-cols-[2rem_minmax(0,1fr)_4.25rem_var(--survey-column)] items-center gap-x-2 sm:grid-cols-[2rem_minmax(0,1fr)_5.5rem_minmax(6.5rem,var(--survey-column))] sm:gap-x-3";
 /** Beside both lines of a course. On phones the details below the name take the whole width instead. */
 const BESIDE_COURSE = "row-start-1 sm:row-end-3";
 
-interface CandidateTableProps {
-  /** The lane the list shows. */
-  lane: Lane;
-  /** What the lane holds of the year. */
-  fill: LaneFill | undefined;
-  /** The code of the master's programme whose admission the courses' markers count towards. */
-  master: string | undefined;
-  listed: ListedRound[];
-  /** The course list of an upcoming master's programme, which the courses only it names link to. */
-  courseList: string | null;
-  sort: PlannerSortKey;
-  dir: SortDir;
-  /** The course survey question the list shows. */
-  survey: Question;
-  onSort: (key: PlannerSortKey) => void;
-  onPickSurvey: (question: Question) => void;
-  onToggle: (round: PlannerRound) => void;
-}
-
-/**
- * The courses of one lane, sortable by pass rate and by a course survey question: those to choose between, and those
- * every student takes, locked.
- */
+/** The courses of one lane, sortable by pass rate and by a course survey question. */
 export function CandidateTable({
   lane,
-  fill,
+  title,
+  filled,
   master,
   listed,
   courseList,
@@ -64,20 +34,29 @@ export function CandidateTable({
   onSort,
   onPickSurvey,
   onToggle,
-}: CandidateTableProps) {
+}: {
+  lane: Lane;
+  title: string;
+  filled: { text: string; overfull: boolean } | undefined;
+  master: string | undefined;
+  listed: ListedRound[];
+  courseList: string | null;
+  sort: PlannerSortKey;
+  dir: SortDir;
+  survey: Question;
+  onSort: (key: PlannerSortKey) => void;
+  onPickSurvey: (question: Question) => void;
+  onToggle: (round: PlannerRound) => void;
+}) {
   const t = useMessages();
   const toChoose = listed.filter((l) => !l.fixed).length;
-  const filled = fill && laneFill(fill, t);
-  const { ref: surveyHeaderRef, width: surveyHeaderWidth } = useElementSize<HTMLDivElement>();
-  // The values of the survey column take 3rem.
-  const surveyColumn: CSSProperties & Record<"--survey-column", string> = { "--survey-column": `max(3rem, ${surveyHeaderWidth}px)` };
+  const { ref: surveyRef, style: surveyStyle } = useSurveyColumn();
   return (
-    <section style={surveyColumn}>
+    <section style={surveyStyle}>
       {/* On phones the study periods scroll away, so this heading sticks and says how full the study period is. */}
       <div className={cn(ROW, "sticky top-0 z-20 items-end border-b bg-background py-2 sm:static sm:pt-0")}>
         <h2 className="col-span-2 text-xl font-semibold">
-          {laneLabel(lane, t)}{" "}
-          <span className="hidden text-base font-normal text-muted-foreground sm:inline">{t.planner.toChooseFrom(toChoose)}</span>
+          {title} <span className="hidden text-base font-normal text-muted-foreground sm:inline">{t.planner.toChooseFrom(toChoose)}</span>
           {filled && (
             <span
               className={cn(
@@ -95,13 +74,12 @@ export function CandidateTable({
           </span>
         </SortHeader>
         <SortHeader
-          ref={surveyHeaderRef}
+          ref={surveyRef}
           sortKey={surveySortKey(survey)}
           label={t.survey.questions[survey].short}
           sort={sort}
           dir={dir}
           onSort={onSort}
-          // Sized by its content, which sets the column's width.
           className={cn(HEADER, "w-max justify-self-end")}
         >
           <SurveyColumnPicker question={survey} onPick={onPickSurvey} />
@@ -127,73 +105,38 @@ export function CandidateTable({
   );
 }
 
-/** The warning in words. */
-const warningText = (warning: RoundWarning, t: Messages) =>
-  warning.kind === "sameLectures" ? t.planner.sameLectures(warning.name, warning.fixed) : t.planner.exclusive(warning.name);
-
-/** Opens in a new tab, with an arrow that says so. */
-function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
-  return (
-    <a href={href} target="_blank" rel="noreferrer" className="hover:underline">
-      {children}
-      <ArrowUpRightIcon className="ml-0.5 inline size-3.5 align-[-0.125em] text-muted-foreground" />
-    </a>
-  );
-}
-
-/**
- * Links to the course page, or to the syllabus on chalmers.se for a course without results. A course only an upcoming
- * master's programme's course list names has no syllabus yet, so it links to that list. A round of several courses
- * has no one page.
- */
+/** Links to the course page, or to chalmers.se / the upcoming course list when there are no results yet. */
 function CourseLink({ round, courseList }: { round: PlannerRound; courseList: string | null }) {
   const t = useMessages();
   const [code, ...others] = round.codes;
-  if (round.pending) return courseList ? <ExternalLink href={courseList}>{round.name}</ExternalLink> : <>{round.name}</>;
-  if (!code || others.length > 0) return <>{round.name}</>;
-  if (round.stats) {
+  const href = round.pending ? courseList : code && others.length === 0 && !round.stats ? t.chalmers.syllabus(code) : null;
+  if (href) {
+    return (
+      <a href={href} target="_blank" rel="noreferrer" className="hover:underline">
+        {round.name}
+        <ArrowUpRightIcon className="ml-0.5 inline size-3.5 align-[-0.125em] text-muted-foreground" />
+      </a>
+    );
+  }
+  if (!round.pending && code && others.length === 0) {
     return (
       <Link to="/course/$code" params={{ code }} className="hover:underline">
         {round.name}
       </Link>
     );
   }
-  return <ExternalLink href={t.chalmers.syllabus(code)}>{round.name}</ExternalLink>;
+  return <>{round.name}</>;
 }
 
-/** Says that every student takes the round, in place of the button that adds a course to the year. */
-function Locked({ name }: { name: string }) {
-  const t = useMessages();
-  const label = t.planner.inProgrammePlan(name);
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span role="img" aria-label={label} className="grid size-8 place-items-center rounded-full bg-muted text-muted-foreground">
-          <LockIcon className="size-4" />
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-interface CandidateProps extends ListedRound {
-  /** The course survey question the list shows. */
-  survey: Question;
-  /** The lane the list shows. */
-  lane: Lane;
-  master: string | undefined;
-  courseList: string | null;
-  onToggle: () => void;
-}
-
-function Candidate(props: CandidateProps) {
+function Candidate(
+  props: ListedRound & { survey: Question; lane: Lane; master: string | undefined; courseList: string | null; onToggle: () => void },
+) {
   const { round, survey, lane, master, courseList, fixed, picked, elsewhere, warnings, picks, marks, admission, onToggle } = props;
   const t = useMessages();
   const canHover = useCanHover();
   const { requirement, stats } = round;
   const inOtherYear = Boolean(elsewhere?.year);
-  // A round over several study periods gives only part of its credits in the one listed.
+  const lockedLabel = t.planner.inProgrammePlan(round.name);
   const creditsText = round.pending
     ? t.planner.creditsNotKnown
     : lane !== UNSCHEDULED && round.periods.length > 1
@@ -203,18 +146,27 @@ function Candidate(props: CandidateProps) {
     // A course only a course list names has a made-up code.
     !round.pending && round.codes.join(", "),
     creditsText,
-    round.block && t.planner.block(round.block),
+    round.block && `block ${round.block}`,
     round.seats && t.planner.seats(round.seats),
     requirement.kind !== "elective" && requirement.kind !== "compulsoryElective" && t.requirement(requirement),
     round.preliminary && t.planner.preliminary,
   ]
     .filter(Boolean)
     .join(" · ");
+
   return (
     <li className={cn(ROW, "gap-y-0.5 border-b py-2.5", (picked || fixed) && "bg-row-hover", elsewhere && "text-muted-foreground")}>
       <div className={cn(BESIDE_COURSE, "col-start-1")}>
         {fixed ? (
-          <Locked name={round.name} />
+          <Tip content={lockedLabel}>
+            <span
+              role="img"
+              aria-label={lockedLabel}
+              className="grid size-8 place-items-center rounded-full bg-muted text-muted-foreground"
+            >
+              <LockIcon className="size-4" />
+            </span>
+          </Tip>
         ) : (
           <button
             type="button"
@@ -255,7 +207,8 @@ function Candidate(props: CandidateProps) {
       <div className="col-start-2 col-end-5 row-start-2 flex min-w-0 flex-col gap-0.5 self-start sm:col-end-3">
         <span className="text-xs text-muted-foreground">{details}</span>
         {warnings.map((warning) => {
-          const text = warningText(warning, t);
+          const text =
+            warning.kind === "sameLectures" ? t.planner.sameLectures(warning.name, warning.fixed) : t.planner.exclusive(warning.name);
           return (
             <span key={text} className="text-xs font-medium text-grade-u">
               {text}

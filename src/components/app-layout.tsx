@@ -1,34 +1,32 @@
-import type { ReactNode } from "react";
-import { HeadContent, Link, Outlet, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
+import { useSyncExternalStore, type ReactNode } from "react";
+import { getRouteApi, HeadContent, Link, Outlet, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { ArrowUpIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
 import { cn } from "cn";
 import { GradeChip } from "@/components/grade";
-import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Skeleton } from "@/components/ui/skeleton";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+} from "@/components/ui/overlays";
+import { Button } from "@/components/ui/primitives";
+import { ToggleGroup, ToggleItem } from "@/components/ui/toggle";
 import { LANGUAGES, languageSchema } from "@/domain/names";
-import { setLanguage, useLanguage } from "@/hooks/use-language";
-import { useMessages } from "@/hooks/use-messages";
-import { usePlannerMemory } from "@/hooks/use-planner-memory";
-import { useScrolledPast } from "@/hooks/use-scrolled-past";
-import { useTheme } from "@/hooks/use-theme";
-import { isTheme, THEMES } from "@/lib/theme";
+import { isTheme, setLanguage, THEMES, useLanguage, useMessages, usePlannerMemory, useTheme } from "@/hooks/use-preferences";
 
 const LOGO_GRADES = ["U", "3", "4", "5"] as const;
-const SKELETON_ROWS = 12;
-/** How far down the page, in pixels, the button back to the top appears. */
 const SCROLL_TOP_OFFSET = 600;
-
 const THEME_ICONS = { light: SunIcon, dark: MoonIcon, system: MonitorIcon };
+const plannerRoute = getRouteApi("/planner");
 
-/** Picks light, dark or the device's theme. The button shows the theme in use. */
+const subscribeScroll = (onChange: () => void) => {
+  window.addEventListener("scroll", onChange, { passive: true });
+  return () => window.removeEventListener("scroll", onChange);
+};
+
+const scrollUp = () => window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+
 function ThemePicker() {
   const { theme, choose } = useTheme();
   const t = useMessages();
@@ -57,7 +55,6 @@ function ThemePicker() {
   );
 }
 
-/** Picks the language of the whole site, course and programme names included. */
 function LanguageSwitcher() {
   const language = useLanguage();
   const t = useMessages();
@@ -71,25 +68,19 @@ function LanguageSwitcher() {
     void router.invalidate();
   };
   return (
-    <ToggleGroup type="single" size="sm" spacing={0} value={language} onValueChange={choose} aria-label={t.layout.language}>
+    <ToggleGroup type="single" size="sm" joined value={language} onValueChange={choose} aria-label={t.layout.language}>
       {LANGUAGES.map((l) => (
-        <ToggleGroupItem
-          key={l}
-          value={l}
-          className="min-w-0 px-1.5 text-xs text-muted-foreground uppercase data-[state=on]:text-foreground"
-        >
+        <ToggleItem key={l} value={l} className="min-w-0 px-1.5 text-xs text-muted-foreground uppercase data-[state=on]:text-foreground">
           {l}
-        </ToggleGroupItem>
+        </ToggleItem>
       ))}
     </ToggleGroup>
   );
 }
 
-const scrollUp = () => window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
-
 /** Shows once the page has scrolled a way down. Hidden, it stays in place but out of sight and out of the tab order. */
 function ScrollToTop() {
-  const visible = useScrolledPast(SCROLL_TOP_OFFSET);
+  const visible = useSyncExternalStore(subscribeScroll, () => window.scrollY > SCROLL_TOP_OFFSET);
   const t = useMessages();
   return (
     <Button
@@ -107,6 +98,12 @@ function ScrollToTop() {
     </Button>
   );
 }
+
+const FooterLink = ({ href, children }: { href: string; children: ReactNode }) => (
+  <a href={href} className="underline underline-offset-4 hover:text-foreground">
+    {children}
+  </a>
+);
 
 export function AppLayout() {
   // The planner link goes back to the programme and year last planned on this device.
@@ -154,21 +151,50 @@ export function AppLayout() {
   );
 }
 
-function FooterLink({ href, children }: { href: string; children: ReactNode }) {
-  return (
-    <a href={href} className="underline underline-offset-4 hover:text-foreground">
-      {children}
-    </a>
-  );
-}
+const Skeleton = ({ className }: { className: string }) => <div className={cn("animate-pulse rounded-md bg-muted", className)} />;
+const bars = (count: number, className: string) => Array.from({ length: count }, (_, i) => <Skeleton key={i} className={className} />);
 
 export function PageSkeleton() {
   return (
     <div className="flex flex-col gap-3 pt-2">
       <Skeleton className="h-9 w-full" />
-      {Array.from({ length: SKELETON_ROWS }, (_, i) => (
-        <Skeleton key={i} className="h-11 w-full" />
-      ))}
+      {bars(12, "h-11 w-full")}
+    </div>
+  );
+}
+
+/** Stands in for the planner while it loads: the programme search without a programme in the URL, else the programme's plan. */
+export function PlannerSkeleton() {
+  if (plannerRoute.useSearch().programme) {
+    return (
+      <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-2">
+          <Skeleton className="h-8 w-36" />
+          <Skeleton className="h-8 w-72 max-w-full" />
+        </div>
+        <div className="flex flex-wrap gap-2">{bars(5, "h-10 w-20")}</div>
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">{bars(4, "h-24 rounded-xl")}</div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <Skeleton className="h-9 w-48" />
+        <Skeleton className="h-6 w-72 max-w-full" />
+      </div>
+      <Skeleton className="h-9 w-full" />
+      <div className="grid gap-1 sm:grid-cols-2">{bars(6, "h-14")}</div>
+    </div>
+  );
+}
+
+function StatusPage({ title, detail, action }: { title: string; detail?: string; action: ReactNode }) {
+  return (
+    <div className="flex flex-col items-start gap-3 py-16">
+      <h1 className="text-xl font-semibold">{title}</h1>
+      {detail && <p className="text-muted-foreground">{detail}</p>}
+      {action}
     </div>
   );
 }
@@ -176,34 +202,28 @@ export function PageSkeleton() {
 export function ErrorState({ error, reset }: ErrorComponentProps) {
   const t = useMessages();
   return (
-    <div className="flex flex-col items-start gap-3 py-16">
-      <h1 className="text-xl font-semibold">{t.layout.loadError}</h1>
-      <p className="text-muted-foreground">{error instanceof Error ? error.message : t.layout.somethingWrong}</p>
-      <Button variant="outline" onClick={reset}>
-        {t.layout.tryAgain}
-      </Button>
-    </div>
+    <StatusPage
+      title={t.layout.loadError}
+      detail={error instanceof Error ? error.message : t.layout.somethingWrong}
+      action={
+        <Button variant="outline" onClick={reset}>
+          {t.layout.tryAgain}
+        </Button>
+      }
+    />
   );
 }
 
-function NotFoundState({ message }: { message: string }) {
-  const t = useMessages();
-  return (
-    <div className="flex flex-col items-start gap-3 py-16">
-      <h1 className="text-xl font-semibold">{message}</h1>
+const NotFound = ({ message }: { message: string }) => (
+  <StatusPage
+    title={message}
+    action={
       <Button variant="outline" asChild>
-        <Link to="/">{t.allCourses}</Link>
+        <Link to="/">{useMessages().allCourses}</Link>
       </Button>
-    </div>
-  );
-}
+    }
+  />
+);
 
-export function PageNotFound() {
-  const t = useMessages();
-  return <NotFoundState message={t.layout.noSuchPage} />;
-}
-
-export function CourseNotFound() {
-  const t = useMessages();
-  return <NotFoundState message={t.layout.noSuchCourse} />;
-}
+export const PageNotFound = () => <NotFound message={useMessages().layout.noSuchPage} />;
+export const CourseNotFound = () => <NotFound message={useMessages().layout.noSuchCourse} />;

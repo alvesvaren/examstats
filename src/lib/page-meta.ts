@@ -4,7 +4,9 @@
  * know no language, so the build writes English. The build imports this file, so imports use relative paths.
  */
 import type { CourseSummary } from "../domain/snapshot.ts";
-import { en } from "./i18n/en.ts";
+import { MESSAGES } from "./i18n/messages.ts";
+
+const { en } = MESSAGES;
 
 export const SITE_NAME = "U345";
 export const HOME_HEADING = en.layout.siteHeading;

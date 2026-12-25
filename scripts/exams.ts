@@ -1,10 +1,4 @@
-/**
- * Reads the sites that share old exams and writes `data/exams.json`: links to each paper and its solutions by course and
- * date. It never downloads the papers, since their authors hold the copyright. A weekly GitHub Action runs it and commits
- * the file when the links change, and `pnpm snapshot` reads it.
- */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
+/** Crawls old-exam link sites into `data/exams.json` (links only, never downloading papers). */
 import { z } from "zod";
 import { examPapersFileSchema, type SourcedPaper } from "../src/domain/exam-papers.ts";
 import { canvas, guCanvas } from "./exam-sources/canvas.ts";
@@ -14,36 +8,23 @@ import { isInItsFolder, onDayOfCover } from "./exam-sources/covers.ts";
 import { computerScience, mathematics } from "./exam-sources/department-pages.ts";
 import { eSection } from "./exam-sources/dropbox.ts";
 import { ftek } from "./exam-sources/ftek.ts";
-import {
-  advancedPython,
-  appliedMachineLearning,
-  dataStructures,
-  dslsOfMath,
-  functionalProgramming,
-  programmingLanguages,
-  python,
-  scientificPython,
-  skip,
-  vectorFields,
-} from "./exam-sources/github.ts";
-import { gsSection, kfkbSection, kSection, vSection } from "./exam-sources/google-drive.ts";
+import * as github from "./exam-sources/github.ts";
+import * as drive from "./exam-sources/google-drive.ts";
 import { indomet } from "./exam-sources/indomet.ts";
 import type { ExamSource } from "./exam-sources/source.ts";
 import { teacherPages } from "./exam-sources/teacher-pages.ts";
-import { toJsonLines } from "./json-lines.ts";
+import { readOptionalJson, writeJsonLines } from "./io.ts";
 
-const parseEnv = () => z.object({ OUT_FILE: z.string().default("data/exams.json") }).parse(process.env);
-
-/** In order of preference, for a paper that several of them have. */
+/** In order of preference when several sources have the same paper. */
 const SOURCES: readonly ExamSource[] = [
-  dataStructures,
-  advancedPython,
-  python,
-  scientificPython,
-  dslsOfMath,
-  functionalProgramming,
-  programmingLanguages,
-  vectorFields,
+  github.dataStructures,
+  github.advancedPython,
+  github.python,
+  github.scientificPython,
+  github.dslsOfMath,
+  github.functionalProgramming,
+  github.programmingLanguages,
+  github.vectorFields,
   coursePages,
   canvas,
   guCanvas,
@@ -52,39 +33,29 @@ const SOURCES: readonly ExamSource[] = [
   teacherPages,
   chalmerstenta,
   ftek,
-  skip,
-  appliedMachineLearning,
+  github.skip,
+  github.appliedMachineLearning,
   indomet,
-  kSection,
-  vSection,
-  kfkbSection,
-  gsSection,
+  drive.kSection,
+  drive.vSection,
+  drive.kfkbSection,
+  drive.gsSection,
   eSection,
 ];
 
-/** A source that suddenly has less than this share of its papers has more likely broken than removed them. */
+/** A source losing more than half of its papers is likely broken rather than pruned. */
 const MIN_KEPT_SHARE = 0.5;
-
-export interface Refresh {
-  papers: SourcedPaper[];
-  /** Why each source that could not be read kept its previous papers. */
-  failures: string[];
-}
-
 const keyOf = ({ code, date, kind }: SourcedPaper) => `${code} ${date} ${kind}`;
 
-/**
- * The papers of every source, by course code and date. The sites are small and run by students, so one that is down or
- * has changed keeps its `previous` papers instead of stopping the others.
- */
-export async function refreshPapers(sources: readonly ExamSource[], previous: readonly SourcedPaper[]): Promise<Refresh> {
+/** Refreshes every source; a broken source keeps its previous papers and reports a failure. */
+export async function refreshPapers(sources: readonly ExamSource[], previous: readonly SourcedPaper[]) {
   const results = await Promise.all(
     sources.map(async ({ name, needs = [], fetchPapers }) => {
       const kept = previous.filter((p) => p.source === name);
-      const missing = needs.filter((variable) => !process.env[variable]);
+      const missing = needs.filter((v) => !process.env[v]);
       if (missing.length > 0) {
         console.warn(`${name}: not read without ${missing.join(" and ")}`);
-        return { papers: kept, failures: [] };
+        return { papers: kept, failures: [] as string[] };
       }
       try {
         const leftOut: unknown[] = [];
@@ -95,36 +66,25 @@ export async function refreshPapers(sources: readonly ExamSource[], previous: re
           throw new Error(`found ${papers.length} papers, and had ${kept.length}`);
         }
         for (const error of leftOut) console.warn(`${name}: went on without a page.`, error);
-        // Nobody knows which papers a page that failed has, so none leave until all pages can be read.
         const read = new Set(papers.map(keyOf));
-        const unread = leftOut.length > 0 ? kept.filter((paper) => !read.has(keyOf(paper))) : [];
-        return { papers: examPapersFileSchema.parse({ papers: [...papers, ...unread] }).papers, failures: [] };
+        const unread = leftOut.length > 0 ? kept.filter((p) => !read.has(keyOf(p))) : [];
+        return { papers: examPapersFileSchema.parse({ papers: [...papers, ...unread] }).papers, failures: [] as string[] };
       } catch (error) {
         return { papers: kept, failures: [`${name}: ${error instanceof Error ? error.message : String(error)}`] };
       }
     }),
   );
   return {
-    // The sort is stable, so papers of the same day stay in the order of `sources`.
     papers: results.flatMap((r) => r.papers).toSorted((a, b) => a.code.localeCompare(b.code) || (a.date ?? "").localeCompare(b.date ?? "")),
     failures: results.flatMap((r) => r.failures),
   };
 }
 
-async function readPrevious(file: string): Promise<SourcedPaper[]> {
-  try {
-    return examPapersFileSchema.parse(JSON.parse(await readFile(file, "utf8"))).papers;
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
-    throw error;
-  }
-}
-
 async function main() {
-  const env = parseEnv();
-  const { papers, failures } = await refreshPapers(SOURCES, await readPrevious(env.OUT_FILE));
-  await mkdir(path.dirname(env.OUT_FILE), { recursive: true });
-  await writeFile(env.OUT_FILE, toJsonLines({}, "papers", papers));
+  const { OUT_FILE } = z.object({ OUT_FILE: z.string().default("data/exams.json") }).parse(process.env);
+  const previous = (await readOptionalJson(OUT_FILE, examPapersFileSchema))?.papers ?? [];
+  const { papers, failures } = await refreshPapers(SOURCES, previous);
+  await writeJsonLines(OUT_FILE, {}, "papers", papers);
   for (const [source, own] of Map.groupBy(papers, (p) => p.source)) {
     console.log(`${source}: ${own.length} papers of ${new Set(own.map((p) => p.code)).size} courses`);
   }

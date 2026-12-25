@@ -1,15 +1,10 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ArrowLeftIcon } from "lucide-react";
-import { cn } from "cn";
-import { useDeferredValue, useMemo, type ReactNode } from "react";
-import { SearchField } from "@/components/search-field";
-import { ToggleItem } from "@/components/toggle-item";
-import { PICKED_TOGGLE } from "@/components/toggle-style";
-import { Button } from "@/components/ui/button";
-import { Toggle } from "@/components/ui/toggle";
-import { ToggleGroup } from "@/components/ui/toggle-group";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useDeferredValue, useMemo, useRef, type ReactNode } from "react";
+import { Tip } from "@/components/ui/overlays";
+import { Button, SearchField } from "@/components/ui/primitives";
+import { Toggle, ToggleGroup, ToggleItem } from "@/components/ui/toggle";
 import { catalogQuery } from "@/data/queries";
 import {
   defaultSortDir,
@@ -21,24 +16,17 @@ import {
   queryNewCourses,
   surveyColumn,
   surveySortKey,
-  type SortDir,
   type SortKey,
 } from "@/domain/catalog";
 import type { Question } from "@/domain/evaluation";
-import { REGULAR_PERIODS, type StudyPeriod } from "@/domain/programme-plans";
-import { useElementSize } from "@/hooks/use-element-size";
-import { useLanguage } from "@/hooks/use-language";
-import { useIsPhone } from "@/hooks/use-media-query";
-import { useMessages } from "@/hooks/use-messages";
-import { useScrollBack } from "@/hooks/use-scroll-back";
+import { REGULAR_PERIODS } from "@/domain/programme-plans";
+import { useElementSize, useIsPhone } from "@/hooks/use-dom";
+import { useLanguage, useMessages } from "@/hooks/use-preferences";
 import { useSearchText } from "@/hooks/use-search-text";
 import { CourseTable } from "./course-table";
 import { inScopeOf, type ListSearch } from "./list-search";
 
 const route = getRouteApi("/");
-
-/** The study periods the list filters on. Summer courses and those outside study periods are few. */
-const PERIOD_FILTERS = REGULAR_PERIODS;
 const DEFAULT_SORT: SortKey = "attemptsPerYear";
 const EXAMINER_SUGGESTIONS = 3;
 /** Typing shows at once. The URL, and the list that follows it, update when typing pauses. */
@@ -52,33 +40,31 @@ export function CourseListPage() {
   const t = useMessages();
   const { data: snapshot } = useSuspenseQuery(catalogQuery(language));
   const { ref: filtersRef, height: filtersHeight } = useElementSize<HTMLDivElement>();
-  const { ref: resultsRef, scrollBack } = useScrollBack<HTMLDivElement>();
+  const resultsRef = useRef<HTMLDivElement>(null);
 
   const { sort = DEFAULT_SORT, dir = "desc", programme, examiner, periods, large, q = "" } = search;
-  // A new list can take long to render on a slow device, so it renders in the background and typing stays quick. The
-  // render that a URL change starts still has the old query, so the memo returns the old list without filtering again.
+  // A new list renders in the background so typing stays responsive while filtering stays memoized.
   const query = useDeferredValue(q);
   const { active, newCourses, ended } = useMemo(() => {
     const filters = { q: query, programme, examiner, periods, large, sort, dir };
     return { ...queryCourses(snapshot.courses, filters), newCourses: queryNewCourses(snapshot.newCourses, filters) };
   }, [snapshot.courses, snapshot.newCourses, query, programme, examiner, periods, large, sort, dir]);
+
   const scoped = Boolean(programme ?? examiner);
   const programmeMatches = scoped ? [] : matchProgrammes(snapshot.listedProgrammes, query);
   const examinerMatches = scoped ? [] : matchExaminers(snapshot.examiners, query, EXAMINER_SUGGESTIONS);
   const survey = surveyColumn(sort, search.survey);
-  // The heading counts the whole scope, whatever the other filters keep.
   const inThisScope = (course: Parameters<typeof inScope>[0]) => inScope(course, { programme, examiner });
   const scopeTotal = snapshot.courses.filter(inThisScope).length + snapshot.newCourses.filter(inThisScope).length;
   const maxAttempts = Math.max(...snapshot.courses.map((c) => c.attemptsPerYear));
-  const coursesIn = (code: string) => snapshot.courses.filter((c) => c.programme === code).length;
 
   // A new filter or sort keeps the filters where they are and starts the list over just below them.
   const updateList = (changes: Partial<ListSearch>, replace = false) => {
-    scrollBack();
+    const top = resultsRef.current ? resultsRef.current.getBoundingClientRect().top + window.scrollY : Infinity;
+    if (window.scrollY > top) window.scrollTo({ top });
     return navigate({ search: (prev) => ({ ...prev, ...changes }), replace, resetScroll: false });
   };
   const searchText = useSearchText(q, (text) => updateList({ q: text || undefined }, true), SEARCH_DELAY_MS);
-  // Enter opens the course or the programme whose code was typed. The search goes to the URL first, so Back returns to it.
   const submitSearch = async () => {
     await searchText.send();
     const match = exactMatch(snapshot, searchText.text);
@@ -86,23 +72,13 @@ export function CourseListPage() {
     if ("course" in match) await navigate({ to: "/course/$code", params: { code: match.course } });
     else await updateList(inScopeOf(match)(search));
   };
-  const clearSearch = () => updateList({ q: undefined });
   const clearScope = () => updateList({ programme: undefined, examiner: undefined });
-  const clearFilters = () => updateList({ periods: undefined, large: undefined });
-  const setPeriods = (values: string[]) => {
-    const picked = PERIOD_FILTERS.filter((p) => values.includes(p));
-    void updateList({ periods: picked.length ? picked : undefined }, true);
-  };
-  const setLarge = (pressed: boolean) => updateList({ large: pressed || undefined }, true);
-  const setSort = (key: SortKey, nextDir: SortDir) => updateList({ sort: key, dir: nextDir }, true);
-  // Picking a question shows it in the survey column and sorts by it. The column keeps it while sorting by another.
   const pickSurvey = (question: Question) => {
     const key = surveySortKey(question);
     void updateList({ sort: key, dir: defaultSortDir(key), survey: question === "overall" ? undefined : question }, true);
   };
-  // Opening the group below the list should not move the page.
-  const toggleEnded = () =>
-    navigate({ search: (prev) => ({ ...prev, ended: search.ended ? undefined : true }), replace: true, resetScroll: false });
+
+  const periodLabel = t.list.runsIn(snapshot.plans.academicYear);
 
   return (
     <div className="flex flex-col gap-4">
@@ -136,15 +112,44 @@ export function CourseListPage() {
               enterKeyHint="search"
             />
           </form>
-          <PeriodFilter periods={periods ?? []} academicYear={snapshot.plans.academicYear} onChange={setPeriods} />
-          <LargeFilter pressed={large ?? false} onChange={setLarge} />
+          <Tip content={periodLabel}>
+            <ToggleGroup
+              type="multiple"
+              variant="outline"
+              joined
+              value={[...(periods ?? [])]}
+              onValueChange={(values) => {
+                const picked = REGULAR_PERIODS.filter((p) => values.includes(p));
+                void updateList({ periods: picked.length ? picked : undefined }, true);
+              }}
+              aria-label={periodLabel}
+            >
+              {REGULAR_PERIODS.map((p) => (
+                <ToggleItem key={p} value={p} className="h-10 px-3">
+                  {p}
+                </ToggleItem>
+              ))}
+            </ToggleGroup>
+          </Tip>
+          <Tip content={t.list.largeHint}>
+            <Toggle
+              variant="outline"
+              pressed={large ?? false}
+              onPressedChange={(pressed) => updateList({ large: pressed || undefined }, true)}
+              // The tooltip's trigger would otherwise put its own state here.
+              data-state={large ? "on" : "off"}
+              className="h-10 px-3"
+            >
+              {t.list.large}
+            </Toggle>
+          </Tip>
         </div>
 
         {programmeMatches.length + examinerMatches.length > 0 && (
           <ul className="flex flex-col gap-1">
             {programmeMatches.map((match) => (
               <Suggestion key={match.code} scope={{ programme: match.code }} name={match.name}>
-                {match.code} · {t.courses(coursesIn(match.code))}
+                {match.code} · {t.courses(snapshot.courses.filter((c) => c.programme === match.code).length)}
               </Suggestion>
             ))}
             {examinerMatches.map((match) => (
@@ -156,21 +161,38 @@ export function CourseListPage() {
         )}
 
         {active.length + newCourses.length + ended.length === 0 ? (
-          <NoMatch
-            onSearchAll={scoped && query ? clearScope : undefined}
-            onClearFilters={periods || large ? clearFilters : undefined}
-            onClearSearch={query ? clearSearch : undefined}
-          />
+          <div className="flex flex-col items-center gap-3 py-10">
+            <p className="text-muted-foreground">{t.list.noMatch}</p>
+            <div className="flex flex-wrap justify-center gap-2">
+              {scoped && query && (
+                <Button variant="outline" onClick={clearScope}>
+                  {t.list.searchAll}
+                </Button>
+              )}
+              {(periods || large) && (
+                <Button variant="outline" onClick={() => updateList({ periods: undefined, large: undefined })}>
+                  {t.list.clearFilters}
+                </Button>
+              )}
+              {query && (
+                <Button variant="outline" onClick={() => updateList({ q: undefined })}>
+                  {t.list.clearSearch}
+                </Button>
+              )}
+            </div>
+          </div>
         ) : (
           <CourseTable
             active={active}
             newCourses={newCourses}
             ended={ended}
             showEnded={search.ended ?? false}
-            onToggleEnded={toggleEnded}
+            onToggleEnded={() =>
+              navigate({ search: (prev) => ({ ...prev, ended: search.ended ? undefined : true }), replace: true, resetScroll: false })
+            }
             sort={sort}
             dir={dir}
-            onSortChange={setSort}
+            onSortChange={(key, nextDir) => updateList({ sort: key, dir: nextDir }, true)}
             survey={survey}
             onPickSurvey={pickSurvey}
             query={query}
@@ -200,14 +222,7 @@ function ScopeHeading({ title, onClear, children }: { title: string; onClear: ()
   );
 }
 
-interface SuggestionProps {
-  scope: Parameters<typeof inScopeOf>[0];
-  name: string;
-  children: ReactNode;
-}
-
-/** A programme or examiner the search matched, which scopes the list. */
-function Suggestion({ scope, name, children }: SuggestionProps) {
+function Suggestion({ scope, name, children }: { scope: Parameters<typeof inScopeOf>[0]; name: string; children: ReactNode }) {
   return (
     <li>
       <Link from="/" to="/" search={inScopeOf(scope)} className="flex items-baseline gap-3 rounded-md border px-3 py-2 hover:bg-muted/50">
@@ -215,82 +230,5 @@ function Suggestion({ scope, name, children }: SuggestionProps) {
         <span className="text-sm text-muted-foreground">{children}</span>
       </Link>
     </li>
-  );
-}
-
-interface PeriodFilterProps {
-  periods: readonly StudyPeriod[];
-  academicYear: string;
-  onChange: (periods: string[]) => void;
-}
-
-/** Keeps the courses that run in any of the picked study periods this year. */
-function PeriodFilter({ periods, academicYear, onChange }: PeriodFilterProps) {
-  const label = useMessages().list.runsIn(academicYear);
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <ToggleGroup type="multiple" variant="outline" spacing={0} value={[...periods]} onValueChange={onChange} aria-label={label}>
-          {PERIOD_FILTERS.map((p) => (
-            <ToggleItem key={p} value={p} className="h-10 px-3">
-              {p}
-            </ToggleItem>
-          ))}
-        </ToggleGroup>
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-/** Keeps the courses with many attempts a year, since the best and worst pass rates otherwise go to courses only a few take. */
-function LargeFilter({ pressed, onChange }: { pressed: boolean; onChange: (pressed: boolean) => void }) {
-  const t = useMessages();
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Toggle
-          variant="outline"
-          pressed={pressed}
-          onPressedChange={onChange}
-          // The tooltip's trigger would otherwise put its own state here.
-          data-state={pressed ? "on" : "off"}
-          className={cn("h-10 px-3", PICKED_TOGGLE)}
-        >
-          {t.list.large}
-        </Toggle>
-      </TooltipTrigger>
-      <TooltipContent>{t.list.largeHint}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-interface NoMatchProps {
-  /** Each clears one thing that narrows the list, and is missing when that thing does not. */
-  onSearchAll?: () => void;
-  onClearFilters?: () => void;
-  onClearSearch?: () => void;
-}
-
-/** Says that nothing matches, with a way out for each thing that narrows the list. */
-function NoMatch({ onSearchAll, onClearFilters, onClearSearch }: NoMatchProps) {
-  const t = useMessages();
-  return (
-    <div className="flex flex-col items-center gap-3 py-10">
-      <p className="text-muted-foreground">{t.list.noMatch}</p>
-      <div className="flex flex-wrap justify-center gap-2">
-        {onSearchAll && <NoMatchButton onClick={onSearchAll}>{t.list.searchAll}</NoMatchButton>}
-        {onClearFilters && <NoMatchButton onClick={onClearFilters}>{t.list.clearFilters}</NoMatchButton>}
-        {onClearSearch && <NoMatchButton onClick={onClearSearch}>{t.list.clearSearch}</NoMatchButton>}
-      </div>
-    </div>
-  );
-}
-
-function NoMatchButton({ onClick, children }: { onClick: () => void; children: string }) {
-  return (
-    <Button variant="outline" onClick={onClick}>
-      {children}
-    </Button>
   );
 }

@@ -8,29 +8,16 @@ import {
   ratingTrend,
   summarizeEvaluations,
   surveyAnswersOf,
-  type EvaluationRound,
 } from "./evaluation.ts";
-
-const round = (
-  academicYear: number,
-  answers: number,
-  means: EvaluationRound["means"],
-  overallAnswers: number[] | null = null,
-): EvaluationRound => ({
-  academicYear,
-  periods: "LP1",
-  respondents: answers * 3,
-  answers,
-  minutes: null,
-  means,
-  answerCounts: overallAnswers ? { overall: overallAnswers } : {},
-});
+import { evalRound } from "./test-fixtures.ts";
 
 describe("summarizeEvaluations", () => {
-  it("pools the overall answers of every round", () => {
-    const rounds = [round(2023, 4, { overall: 2 }, [1, 2, 1, 0, 0]), round(2024, 4, { overall: 4.5 }, [0, 0, 0, 2, 2])];
-    // 1, 2, 2, 3, 4, 4, 5, 5
-    expect(summarizeEvaluations(rounds)).toEqual({
+  it("pools overall answers, ignores rounds without answer counts, and needs at least five answers", () => {
+    const pooled = [
+      evalRound(2023, 4, { overall: 2 }, { overall: [1, 2, 1, 0, 0] }),
+      evalRound(2024, 4, { overall: 4.5 }, { overall: [0, 0, 0, 2, 2] }),
+    ];
+    expect(summarizeEvaluations(pooled)).toEqual({
       mean: 3.25,
       median: 3.5,
       sd: Math.sqrt(1.9375),
@@ -38,71 +25,47 @@ describe("summarizeEvaluations", () => {
       rounds: 2,
       overallAnswers: [1, 2, 1, 2, 2],
     });
-  });
-
-  it("leaves out rounds that do not show the overall answers", () => {
-    const rounds = [round(2023, 50, { overall: 1 }), round(2024, 6, { overall: 4 }, [0, 0, 0, 6, 0])];
-    expect(summarizeEvaluations(rounds)).toEqual({ mean: 4, median: 4, sd: 0, answers: 6, rounds: 1, overallAnswers: [0, 0, 0, 6, 0] });
-  });
-
-  it("gives no rating below five answers", () => {
-    expect(summarizeEvaluations([round(2024, 2, {}, [0, 0, 0, 0, 2]), round(2025, 2, {}, [0, 0, 0, 0, 2])])).toBeNull();
+    expect(
+      summarizeEvaluations([evalRound(2023, 50, { overall: 1 }), evalRound(2024, 6, { overall: 4 }, { overall: [0, 0, 0, 6, 0] })]),
+    ).toEqual({ mean: 4, median: 4, sd: 0, answers: 6, rounds: 1, overallAnswers: [0, 0, 0, 6, 0] });
+    expect(
+      summarizeEvaluations([evalRound(2024, 2, {}, { overall: [0, 0, 0, 0, 2] }), evalRound(2025, 2, {}, { overall: [0, 0, 0, 0, 2] })]),
+    ).toBeNull();
     expect(summarizeEvaluations([])).toBeNull();
   });
 });
 
-describe("surveyAnswersOf", () => {
-  it("pools each question over the rounds and leaves out questions with fewer than five answers", () => {
+describe("surveyAnswersOf & pooledAnswerCounts", () => {
+  it("pools each question over rounds and drops questions with fewer than five answers", () => {
     const rounds = [
-      { ...round(2023, 3, {}), answerCounts: { overall: [0, 0, 1, 1, 1], workload: [0, 0, 1, 1, 1] } },
-      { ...round(2024, 2, {}), answerCounts: { overall: [0, 0, 0, 2, 0], teaching: [0, 0, 0, 2, 0] } },
+      evalRound(2023, 3, {}, { overall: [0, 0, 1, 1, 1], workload: [0, 0, 1, 1, 1] }),
+      evalRound(2024, 2, {}, { overall: [0, 0, 0, 2, 0], workload: [0, 0, 2, 0, 0], teaching: [0, 0, 0, 2, 0] }),
+      evalRound(2025, 40),
     ];
-    expect(surveyAnswersOf(rounds)).toEqual({ overall: [0, 0, 1, 3, 1] });
-  });
-});
-
-describe("ratedRounds", () => {
-  it("keeps the last three academic years up to the newest year with surveys", () => {
-    const rounds = [2021, 2022, 2023, 2024].map((year) => round(year, 4, { overall: 3 }));
-    expect(ratedRounds(rounds, 2024).map((r) => r.academicYear)).toEqual([2022, 2023, 2024]);
-  });
-
-  it("keeps nothing of a course whose surveys are all older", () => {
-    expect(ratedRounds([round(2020, 10, { overall: 4 })], 2024)).toEqual([]);
-  });
-});
-
-describe("ratingTrend", () => {
-  it("pools the overall answers of each academic year, oldest first", () => {
-    const rounds = [
-      round(2024, 4, { overall: 4.5 }, [0, 0, 0, 2, 2]),
-      round(2023, 4, { overall: 2 }, [1, 2, 1, 0, 0]),
-      round(2023, 2, { overall: 5 }, [0, 0, 0, 0, 2]),
-    ];
-    // 2023: 1, 2, 2, 3, 5, 5. 2024 has too few answers.
-    expect(ratingTrend(rounds)).toEqual([[2023, 3]]);
-  });
-
-  it("leaves out years with fewer than five answers", () => {
-    expect(ratingTrend([round(2024, 4, { overall: 4.5 }, [0, 0, 0, 2, 2])])).toEqual([]);
-  });
-});
-
-describe("pooledAnswerCounts", () => {
-  it("adds up the answers to one question over the rounds that show them", () => {
-    const rounds = [
-      { ...round(2023, 3, {}), answerCounts: { workload: [0, 0, 1, 1, 1] } },
-      { ...round(2024, 2, {}), answerCounts: { workload: [0, 0, 2, 0, 0], teaching: [0, 0, 0, 2, 0] } },
-      round(2025, 40, {}),
-    ];
+    expect(surveyAnswersOf(rounds)).toEqual({ overall: [0, 0, 1, 3, 1], workload: [0, 0, 3, 1, 1] });
     expect(pooledAnswerCounts(rounds, "workload")).toEqual([0, 0, 3, 1, 1]);
     expect(pooledAnswerCounts(rounds, "assessment")).toBeNull();
   });
 });
 
-describe("questionMean", () => {
-  it("averages one question over the rounds that asked it, weighted by answers", () => {
-    const rounds = [round(2023, 10, { workload: 4 }), round(2024, 30, { workload: 3 }), round(2025, 99, {})];
+describe("ratedRounds, ratingTrend & questionMean", () => {
+  it("keeps the last three academic years up to the latest survey year", () => {
+    const rounds = [2021, 2022, 2023, 2024].map((year) => evalRound(year, 4, { overall: 3 }));
+    expect(ratedRounds(rounds, 2024).map((r) => r.academicYear)).toEqual([2022, 2023, 2024]);
+    expect(ratedRounds([evalRound(2020, 10, { overall: 4 })], 2024)).toEqual([]);
+  });
+
+  it("pools overall answers per year oldest first and drops years with fewer than five answers", () => {
+    const rounds = [
+      evalRound(2024, 4, { overall: 4.5 }, { overall: [0, 0, 0, 2, 2] }),
+      evalRound(2023, 4, { overall: 2 }, { overall: [1, 2, 1, 0, 0] }),
+      evalRound(2023, 2, { overall: 5 }, { overall: [0, 0, 0, 0, 2] }),
+    ];
+    expect(ratingTrend(rounds)).toEqual([[2023, 3]]);
+  });
+
+  it("averages one question weighted by answers", () => {
+    const rounds = [evalRound(2023, 10, { workload: 4 }), evalRound(2024, 30, { workload: 3 }), evalRound(2025, 99)];
     expect(questionMean(rounds, "workload")).toBe(3.25);
     expect(questionMean(rounds, "teaching")).toBeNull();
   });
@@ -112,22 +75,13 @@ describe("missingQuestions", () => {
   const allMeans = Object.fromEntries(QUESTIONS.map((q) => [q, 4]));
   const { teaching: _, ...withoutTeaching } = allMeans;
 
-  it("finds a question no round of a year has, as when the survey renames it", () => {
-    const rounds = [round(2025, 10, allMeans), round(2026, 10, withoutTeaching), round(2026, 12, withoutTeaching)];
-    expect(missingQuestions(rounds, 0.1)).toEqual([{ academicYear: 2026, question: "teaching", missing: 2, rounds: 2 }]);
-  });
-
-  it("finds every question in a year where no round matched any", () => {
-    const missing = missingQuestions([round(2025, 10, allMeans), round(2026, 10, {})], 0.1);
-    expect(missing.map((m) => m.question)).toEqual([...QUESTIONS]);
-  });
-
-  it("allows a few rounds without a question", () => {
-    const rounds = [...Array.from({ length: 9 }, () => round(2026, 10, allMeans)), round(2026, 10, withoutTeaching)];
-    expect(missingQuestions(rounds, 0.1)).toEqual([]);
-  });
-
-  it("ignores rounds nobody answered", () => {
-    expect(missingQuestions([round(2026, 10, allMeans), round(2026, 0, {})], 0.1)).toEqual([]);
+  it("flags questions missing above threshold while allowing occasional skips and zero-answer rounds", () => {
+    const missing = [evalRound(2025, 10, allMeans), evalRound(2026, 10, withoutTeaching), evalRound(2026, 12, withoutTeaching)];
+    expect(missingQuestions(missing, 0.1)).toEqual([{ academicYear: 2026, question: "teaching", missing: 2, rounds: 2 }]);
+    expect(missingQuestions([evalRound(2025, 10, allMeans), evalRound(2026, 10)], 0.1).map((m) => m.question)).toEqual([...QUESTIONS]);
+    expect(
+      missingQuestions([...Array.from({ length: 9 }, () => evalRound(2026, 10, allMeans)), evalRound(2026, 10, withoutTeaching)], 0.1),
+    ).toEqual([]);
+    expect(missingQuestions([evalRound(2026, 10, allMeans), evalRound(2026, 0)], 0.1)).toEqual([]);
   });
 });

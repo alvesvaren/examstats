@@ -1,48 +1,64 @@
+import { LockIcon, XIcon } from "lucide-react";
 import { useState } from "react";
+import { cn } from "cn";
 import { flip, surveySortKey, type Catalog } from "@/domain/catalog";
-import type { Question } from "@/domain/evaluation";
-import { togglePick, UNSCHEDULED, yearView, type PlannerRound, type PlannerSortKey } from "@/domain/planner";
-import type { PlannerAction, PlannerSearch } from "@/domain/planner-state";
 import type { Clause, PublishedEligibility } from "@/domain/eligibility";
-import type { StudyPick, StudyYear } from "@/domain/programme-plans";
-import { useMessages } from "@/hooks/use-messages";
+import type { Question } from "@/domain/evaluation";
+import {
+  PERIOD_CREDITS,
+  togglePick,
+  UNSCHEDULED,
+  yearView,
+  type Lane,
+  type PlannerAction,
+  type PlannerRound,
+  type PlannerSortKey,
+  type PlanState,
+} from "@/domain/planner";
+import type { StudyYear } from "@/domain/programme-plans";
+import { useMessages } from "@/hooks/use-preferences";
+import type { Messages } from "@/lib/i18n/messages";
 import { AdmissionRule } from "./admission";
 import { CandidateTable } from "./candidate-table";
 import { DegreeRule, PickRule } from "./degree-marks";
-import { PeriodCard } from "./period-card";
 
-interface YearPlannerProps {
-  /** Every year of study of the degree. */
-  years: readonly StudyYear[];
-  /** The year of study to fill. */
-  current: StudyYear;
-  track: string | undefined;
-  search: PlannerSearch;
-  /** The round keys picked in the current year. */
-  pickedKeys: readonly string[];
-  /** The picks of the other years of study. */
-  otherPicks: readonly StudyPick[];
-  /** The course list of the upcoming master's programme the year belongs to, which its new courses link to. */
-  courseList: string | null;
-  /** What admission to the degree's master's programme asks of the first three years, when the guide names courses for it. */
-  admission: { master: string; clauses: readonly Clause[]; names: PublishedEligibility["names"] } | undefined;
-  catalog: Catalog;
-  dispatch: (action: PlannerAction) => void;
+const laneLabel = (lane: Lane, t: Messages) => (lane === UNSCHEDULED ? t.planner.notScheduled : t.periods([lane]));
+
+function laneFill(
+  { fixed, picked, credits }: { fixed: readonly PlannerRound[]; picked: readonly PlannerRound[]; credits: number | null },
+  t: Messages,
+) {
+  if (credits === null) return { text: t.courses(fixed.length + picked.length), overfull: false };
+  const overfull = credits > PERIOD_CREDITS;
+  const pace = overfull ? ` (${t.format.percent(credits / PERIOD_CREDITS)})` : "";
+  return { text: `${t.of(t.format.number(credits), t.credits(PERIOD_CREDITS))}${pace}`, overfull };
 }
 
 /**
  * A year of a programme to fill: the study periods with what every student takes already in them, and the courses
  * of one study period at a time, those every student takes locked among those to choose between.
  */
-export function YearPlanner(props: YearPlannerProps) {
-  const { years, current, track, search, pickedKeys, otherPicks, courseList, admission, catalog, dispatch } = props;
+export function YearPlanner({
+  state,
+  current,
+  admission,
+  catalog,
+  dispatch,
+}: {
+  state: PlanState;
+  current: StudyYear;
+  admission: { master: string; clauses: readonly Clause[]; names: PublishedEligibility["names"] } | undefined;
+  catalog: Catalog;
+  dispatch: (action: PlannerAction) => void;
+}) {
   const t = useMessages();
+  const { search, pickedKeys } = state;
   const view = yearView({
-    years,
+    years: state.years,
     current,
-    track,
+    track: state.track,
     pickedKeys,
-    otherPicks,
+    otherPicks: state.otherPicks,
     period: search.period,
     sort: search.sort,
     dir: search.dir,
@@ -52,10 +68,9 @@ export function YearPlanner(props: YearPlannerProps) {
     admission: admission?.clauses,
   });
   const { candidates, picked, laneCards, lane, sort, dir, survey, listed, planned, pendingCourses, pickRules, degreeRules, offered } = view;
-  const { admissionRules } = view;
   if (!lane) return <p className="text-muted-foreground">{t.planner.noCoursesThisYear}</p>;
 
-  // The active column flips its order. Another column starts in its own default order.
+  const activeCard = laneCards.find((card) => card.lane === lane);
   const sortBy = (key: PlannerSortKey) => dispatch({ type: "view", changes: { sort: key, dir: key === sort ? flip(dir) : undefined } });
   const pickSurvey = (question: Question) =>
     dispatch({
@@ -102,7 +117,7 @@ export function YearPlanner(props: YearPlannerProps) {
               <DegreeRule key={rule.marker} rule={rule} offered={offered} />
             ))}
             {admission &&
-              admissionRules.map((rule) => (
+              view.admissionRules.map((rule) => (
                 <AdmissionRule key={rule.marker} rule={rule} master={admission.master} names={admission.names} />
               ))}
           </div>
@@ -117,10 +132,11 @@ export function YearPlanner(props: YearPlannerProps) {
 
       <CandidateTable
         lane={lane}
-        fill={laneCards.find((card) => card.lane === lane)}
+        title={laneLabel(lane, t)}
+        filled={activeCard && laneFill(activeCard, t)}
         master={admission?.master}
         listed={listed}
-        courseList={courseList}
+        courseList={state.courseList}
         sort={sort}
         dir={dir}
         survey={survey}
@@ -132,22 +148,117 @@ export function YearPlanner(props: YearPlannerProps) {
   );
 }
 
-interface YearTotalProps {
-  /** The credits in the year, in words. */
-  total: string;
-  pickedKeys: readonly string[];
-  onSetPicks: (keys: readonly string[]) => void;
+/** A study period of the year with what is in it, how full it is, and whether two of its courses share lecture times. */
+function PeriodCard({
+  lane,
+  fixed,
+  picked,
+  credits,
+  clashing,
+  active,
+  onFocus,
+  onRemove,
+  className,
+}: {
+  lane: Lane;
+  fixed: readonly PlannerRound[];
+  picked: readonly PlannerRound[];
+  credits: number | null;
+  clashing: boolean;
+  active: boolean;
+  onFocus: () => void;
+  onRemove: (round: PlannerRound) => void;
+  className?: string;
+}) {
+  const t = useMessages();
+  const label = laneLabel(lane, t);
+  const free = credits === null ? 0 : PERIOD_CREDITS - credits;
+  const fill = laneFill({ fixed, picked, credits }, t);
+  const span = (round: PlannerRound) => (
+    <span className="ml-auto shrink-0 text-xs opacity-75">{round.periods.length > 1 && t.periods(round.periods)}</span>
+  );
+  return (
+    <div
+      className={cn(
+        "relative flex flex-col gap-1.5 rounded-xl border-2 p-2.5 transition-colors",
+        active ? "border-primary bg-card shadow-md" : "border-transparent bg-muted/60 hover:bg-muted",
+        className,
+      )}
+    >
+      <button
+        type="button"
+        onClick={onFocus}
+        aria-pressed={active}
+        aria-label={`${label}, ${fill.text}`}
+        className="flex flex-col gap-1 text-left outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
+      >
+        <span className="flex items-baseline justify-between gap-2">
+          <span className="text-lg leading-none font-semibold">{label}</span>
+          <span className={cn("text-right text-xs tabular-nums", fill.overfull ? "font-semibold text-grade-u" : "text-muted-foreground")}>
+            {fill.text}
+          </span>
+        </span>
+        {credits === null ? (
+          <span className="text-xs text-muted-foreground">{t.planner.notScheduledHint}</span>
+        ) : (
+          <span className="h-1.5 overflow-hidden rounded-full bg-border">
+            <span
+              className={cn("block h-full rounded-full", fill.overfull ? "bg-grade-u" : "bg-primary")}
+              style={{ width: `${Math.min(1, credits / PERIOD_CREDITS) * 100}%` }}
+            />
+          </span>
+        )}
+      </button>
+      {fixed.map((round) => (
+        <span key={round.key} className="pointer-events-none flex items-center gap-1.5 text-sm text-muted-foreground">
+          <LockIcon className="size-3 shrink-0" aria-hidden />
+          <span className="truncate">{round.name}</span>
+          {span(round)}
+        </span>
+      ))}
+      {picked.map((round) => (
+        <span
+          key={round.key}
+          className="pointer-events-none flex items-center gap-1.5 rounded-md bg-primary px-1.5 py-0.5 text-sm text-primary-foreground"
+        >
+          <span className="truncate">{round.name}</span>
+          {span(round)}
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onRemove(round);
+            }}
+            aria-label={t.planner.remove(round.name)}
+            className="pointer-events-auto relative z-10 -mr-0.5 shrink-0 opacity-70 after:absolute after:-inset-x-2.5 after:-inset-y-2 hover:opacity-100"
+          >
+            <XIcon className="size-3.5" />
+          </button>
+        </span>
+      ))}
+      {clashing && <span className="pointer-events-none text-xs font-medium text-grade-u">{t.planner.shareLectures}</span>}
+      {free > 0 && (
+        <span className="pointer-events-none rounded-md border border-dashed px-1.5 py-0.5 text-left text-sm text-muted-foreground">
+          {t.planner.roomFor(free)}
+        </span>
+      )}
+    </div>
+  );
 }
 
 /** The credits of the year, with a button that clears its picks, and then one in its place that takes them back. */
-function YearTotal({ total, pickedKeys, onSetPicks }: YearTotalProps) {
+function YearTotal({
+  total,
+  pickedKeys,
+  onSetPicks,
+}: {
+  total: string;
+  pickedKeys: readonly string[];
+  onSetPicks: (keys: readonly string[]) => void;
+}) {
   const t = useMessages();
   const [cleared, setCleared] = useState<readonly string[]>([]);
   const canUndo = pickedKeys.length === 0 && cleared.length > 0;
-  const clear = () => {
-    setCleared(pickedKeys);
-    onSetPicks([]);
-  };
   return (
     <div className="flex flex-wrap items-center gap-x-3 text-muted-foreground">
       <p role="status">
@@ -157,7 +268,13 @@ function YearTotal({ total, pickedKeys, onSetPicks }: YearTotalProps) {
       {(canUndo || pickedKeys.length > 0) && (
         <button
           type="button"
-          onClick={canUndo ? () => onSetPicks(cleared) : clear}
+          onClick={() => {
+            if (canUndo) onSetPicks(cleared);
+            else {
+              setCleared(pickedKeys);
+              onSetPicks([]);
+            }
+          }}
           className="-my-2 py-2 underline underline-offset-2 hover:text-foreground"
         >
           {canUndo ? t.planner.undoClear : t.planner.clearPicks}

@@ -1,19 +1,18 @@
 import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { cn } from "cn";
 import { AverageGradeCell, PassRateCell } from "@/components/course-cells";
 import { GradeBar, GradeChip } from "@/components/grade";
-import { GRADE_STYLE } from "@/components/grade-style";
 import type { CatalogCourse } from "@/domain/catalog";
+import type { Part } from "@/domain/course-stats";
 import { GRADES, attemptsOf, passRateOf, sumCounts } from "@/domain/grades";
 import type { InLanguage } from "@/domain/names";
-import type { Part } from "@/domain/course-stats";
-import { useCanHover } from "@/hooks/use-media-query";
-import { useMessages } from "@/hooks/use-messages";
-import { useRowLink } from "@/hooks/use-row-link";
+import { useCanHover, useRowLink } from "@/hooks/use-dom";
+import { useMessages } from "@/hooks/use-preferences";
 
 const MAX_LISTED = 8;
 
-export function SectionTitle({ children }: { children: React.ReactNode }) {
+export function SectionTitle({ children }: { children: ReactNode }) {
   return <h2 className="mb-3 text-sm font-medium text-muted-foreground">{children}</h2>;
 }
 
@@ -25,11 +24,7 @@ export function GradeBreakdown({ part }: { part: Part }) {
   return (
     <section>
       <SectionTitle>{t.course.allGrades(total)}</SectionTitle>
-      <div className="flex h-6 gap-px overflow-hidden rounded-md">
-        {grades.map((grade) => (
-          <span key={grade} className={GRADE_STYLE[grade].bg} style={{ flexGrow: counts[grade] }} />
-        ))}
-      </div>
+      <GradeBar grades={counts} interactive={false} className="w-full" barClassName="h-6 rounded-md" />
       <ul className="mt-3 flex flex-col-reverse gap-1.5 text-sm tabular-nums">
         {grades.map((grade) => (
           <li key={grade} className="flex items-center gap-2">
@@ -99,7 +94,6 @@ export function OtherInstances({ courses, programmes }: { courses: CatalogCourse
   );
 }
 
-/** The whole row links to the course. */
 function OtherInstance({ course, programmeName }: { course: CatalogCourse; programmeName: string | undefined }) {
   const t = useMessages();
   const canHover = useCanHover();

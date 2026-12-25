@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { accessTo } from "./fetch-text.ts";
+import { accessTo } from "./http.ts";
 
 /** Answers every request as a server does that ends at `url`, where a redirect can lead. */
 const answer = (url: string, status = 200, type = "application/pdf") => {
