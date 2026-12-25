@@ -1,11 +1,11 @@
 import { CheckIcon } from "lucide-react";
+import type { ReactNode } from "react";
 import { cn } from "cn";
-import { Badge } from "@/components/ui/badge";
-import type { pickProgress } from "@/domain/degree";
-import type { ListedRound, MarkedDegreeRule } from "@/domain/planner";
-import type { PlanChoice, PlanRequirement } from "@/domain/programme-plans";
-import { useMessages } from "@/hooks/use-messages";
-import type { Messages } from "@/lib/i18n/en";
+import { Badge } from "@/components/ui/primitives";
+import type { ListedRound, MarkedDegreeRule, PickProgress } from "@/domain/planner";
+import type { PlanChoice, PlanRequirement, Theme } from "@/domain/programme-plans";
+import { useMessages } from "@/hooks/use-preferences";
+import type { Messages } from "@/lib/i18n/messages";
 
 /**
  * One shape per rule of the year, as paths in a 10 by 10 box: a dot, a triangle, a square, a ring and a diamond. Most
@@ -20,17 +20,12 @@ const SHAPES = [
   "M5 0 10 5 5 10 0 5Z",
 ];
 
-interface RuleMarkerProps {
-  /** The rule's place among the year's rules. */
-  marker: number;
-  /** Fades the marker once the plan meets the rule. */
-  done?: boolean;
-  /** What the marker means, for screen readers. The rule beside it says so where there is one. */
-  label?: string;
+export function Met() {
+  return <CheckIcon className="mr-0.5 inline size-[1em] align-[-0.15em]" aria-hidden />;
 }
 
 /** Marks a rule of the year and the courses that count towards it with the same shape. */
-export function RuleMarker({ marker, done = false, label }: RuleMarkerProps) {
+export function RuleMarker({ marker, done = false, label }: { marker: number; done?: boolean; label?: string }) {
   return (
     <svg
       viewBox="0 0 10 10"
@@ -44,6 +39,33 @@ export function RuleMarker({ marker, done = false, label }: RuleMarkerProps) {
   );
 }
 
+/** Shared row for a pick, degree or admission rule with its marker and progress count. */
+export function RuleRow({ marker, done, text, progress }: { marker: ReactNode; done: boolean; text: string; progress?: string }) {
+  return (
+    <p className="flex items-baseline gap-2">
+      {marker}
+      <span>
+        {text}{" "}
+        {progress && (
+          <span className={cn("whitespace-nowrap", done ? "font-medium text-met" : "text-muted-foreground")}>
+            {done && <Met />}
+            {progress}
+          </span>
+        )}
+      </span>
+    </p>
+  );
+}
+
+function ThemeBadge({ theme, done, suffix }: { theme: Theme; done: boolean; suffix?: string }) {
+  const { short, name } = useMessages().planner.themes[theme];
+  return (
+    <Badge variant="outline" title={name} className={cn(done && "opacity-50")}>
+      {suffix ? `${short} ${suffix}` : short}
+    </Badge>
+  );
+}
+
 /** Chalmers' own words when they say more than a label, else a sentence from the numbers, if there are any. */
 function pickText({ text, minCourses, minCredits }: PlanChoice, t: Messages) {
   if (text && !/^compulsory elective$/i.test(text)) return text;
@@ -52,33 +74,27 @@ function pickText({ text, minCourses, minCredits }: PlanChoice, t: Messages) {
   return t.planner.pickSome;
 }
 
-/** "3 of 2 courses" or "7.5 of 15 credits". */
 const progressText = ({ have, need, unit }: { have: number; need: number; unit: "courses" | "credits" }, t: Messages) =>
   t.of(t.format.number(have), unit === "courses" ? t.format.count(need) : t.credits(need));
 
-interface PickRuleProps {
+/** A rule that asks for some of the marked courses, and how far the courses of every year go towards it. */
+export function PickRule({
+  pick,
+  marker,
+  progress: { have, need, unit, done },
+}: {
   pick: PlanChoice;
   marker: number;
-  progress: ReturnType<typeof pickProgress>;
-}
-
-/** A rule that asks for some of the marked courses, and how far the courses of every year go towards it. */
-export function PickRule({ pick, marker, progress }: PickRuleProps) {
+  progress: PickProgress;
+}) {
   const t = useMessages();
-  const { have, need, unit, done } = progress;
   return (
-    <p className="flex items-baseline gap-2">
-      <RuleMarker marker={marker} done={done} />
-      <span>
-        {pickText(pick, t)}{" "}
-        {need !== null && (
-          <span className={cn("whitespace-nowrap", done ? "font-medium text-met" : "text-muted-foreground")}>
-            {done && <CheckIcon className="mr-0.5 inline size-4 align-[-0.2em]" aria-hidden />}
-            {progressText({ have, need, unit }, t)}
-          </span>
-        )}
-      </span>
-    </p>
+    <RuleRow
+      marker={<RuleMarker marker={marker} done={done} />}
+      done={done}
+      text={pickText(pick, t)}
+      progress={need !== null ? progressText({ have, need, unit }, t) : undefined}
+    />
   );
 }
 
@@ -86,8 +102,7 @@ export function PickRule({ pick, marker, progress }: PickRuleProps) {
 function requirementText(requirement: PlanRequirement, offered: ReadonlySet<string>, t: Messages) {
   if (requirement.kind === "theme") return t.planner.themeCredits;
   const [code, ...others] = requirement.courses;
-  if (code && others.length === 0) return t.planner.courseForDegree(code, offered.has(code));
-  return t.planner.someOfMarked(requirement.minCourses);
+  return code && others.length === 0 ? t.planner.courseForDegree(code, offered.has(code)) : t.planner.someOfMarked(requirement.minCourses);
 }
 
 /** A requirement of the whole degree, and how far the compulsory courses and the picks of every year go towards it. */
@@ -95,36 +110,27 @@ export function DegreeRule({ rule, offered }: { rule: MarkedDegreeRule; offered:
   const t = useMessages();
   const { requirement, marker, have, need, unit, done } = rule;
   return (
-    <p className="flex items-baseline gap-2">
-      {requirement.kind === "theme" ? (
-        <Badge variant="outline" title={t.planner.themes[requirement.theme].name} className={cn(done && "opacity-50")}>
-          {t.planner.themes[requirement.theme].short}
-        </Badge>
-      ) : (
-        <RuleMarker marker={marker} done={done} />
-      )}
-      <span>
-        {requirementText(requirement, offered, t)}{" "}
-        <span className={cn("whitespace-nowrap", done ? "font-medium text-met" : "text-muted-foreground")}>
-          {done && <CheckIcon className="mr-0.5 inline size-4 align-[-0.2em]" aria-hidden />}
-          {progressText({ have, need, unit }, t)}
-        </span>
-      </span>
-    </p>
+    <RuleRow
+      marker={
+        requirement.kind === "theme" ? <ThemeBadge theme={requirement.theme} done={done} /> : <RuleMarker marker={marker} done={done} />
+      }
+      done={done}
+      text={requirementText(requirement, offered, t)}
+      progress={progressText({ have, need, unit }, t)}
+    />
   );
-}
-
-interface RoundMarksProps extends Pick<ListedRound, "picks" | "marks" | "admission"> {
-  /** The code of the master's programme whose admission the course counts towards. */
-  master: string | undefined;
 }
 
 /**
  * What a course counts towards, after its name: the marker of each pick and list of courses it is one of, then the
- * credits it gives each theme, then the requirements for admission to the master's programme it meets. Faded once the
- * plan meets the rule.
+ * credits it gives each theme, then the requirements for admission to the master's programme it meets.
  */
-export function RoundMarks({ picks, marks, admission, master }: RoundMarksProps) {
+export function RoundMarks({
+  picks,
+  marks,
+  admission,
+  master,
+}: Pick<ListedRound, "picks" | "marks" | "admission"> & { master: string | undefined }) {
   const t = useMessages();
   const admissionMarks = master ? admission : [];
   if (picks.length + marks.length + admissionMarks.length === 0) return null;
@@ -138,9 +144,7 @@ export function RoundMarks({ picks, marks, admission, master }: RoundMarksProps)
         ))}
         {marks.map(({ requirement, marker, done, amount }) =>
           requirement.kind === "theme" ? (
-            <Badge key={marker} variant="outline" title={t.planner.themes[requirement.theme].name} className={cn(done && "opacity-50")}>
-              {t.planner.themes[requirement.theme].short} {t.credits(amount)}
-            </Badge>
+            <ThemeBadge key={marker} theme={requirement.theme} done={done} suffix={t.credits(amount)} />
           ) : (
             <RuleMarker key={marker} marker={marker} done={done} label={t.planner.oneOfDegree} />
           ),

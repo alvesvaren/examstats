@@ -1,11 +1,10 @@
 import { z } from "zod";
 import { spreadOf, type Frequencies } from "./spread.ts";
 
-/** A rating in one academic year. A tuple, since the list loads thousands of them. */
-export const trendPointSchema = z.tuple([z.number().int(), z.number()]);
+/** Rating in one academic year, as a tuple since the list loads thousands of them. */
+export const trendPointSchema = z.tuple([z.int(), z.number()]);
 export type TrendPoint = z.infer<typeof trendPointSchema>;
 
-/** The standard questions besides the overall impression, which is the rating. */
 export const OTHER_QUESTIONS = [
   "teaching",
   "structure",
@@ -16,54 +15,39 @@ export const OTHER_QUESTIONS = [
   "prerequisites",
   "workload",
 ] as const;
-/** Standard questions in Chalmers course surveys. All use the answer scale below. */
 export const QUESTIONS = ["overall", ...OTHER_QUESTIONS] as const;
 export type OtherQuestion = (typeof OTHER_QUESTIONS)[number];
+export type Question = (typeof QUESTIONS)[number];
 export const isOtherQuestion = (value: string): value is OtherQuestion => (OTHER_QUESTIONS as readonly string[]).includes(value);
 export const isQuestion = (value: string): value is Question => (QUESTIONS as readonly string[]).includes(value);
-export type Question = (typeof QUESTIONS)[number];
 
 export const ANSWER_SCALE = { min: 1, max: 5 } as const;
 const ANSWER_OPTIONS = ANSWER_SCALE.max - ANSWER_SCALE.min + 1;
-
 /** Workload runs from too low to too high, so the middle is best and it stays out of the score. */
 export const BALANCED_WORKLOAD = (ANSWER_SCALE.min + ANSWER_SCALE.max) / 2;
-
-/** Academic years of course surveys that `pnpm evaluations` fetches. The trend shows them all. */
 export const EVALUATION_YEARS = 5;
-
-/** The newest academic years of course surveys that ratings and the course page use. Courses change, so older rounds stay out. */
 export const RATING_YEARS = 3;
+const MIN_SCORE_ANSWERS = 5;
 
-/** Fewer answers than this over all rounds give no rating. */
-export const MIN_SCORE_ANSWERS = 5;
-
-const mean = z.number().min(ANSWER_SCALE.min).max(ANSWER_SCALE.max);
-/** How many gave each answer, lowest first. */
-export const answerCountsSchema = z.array(z.number().int().nonnegative()).length(ANSWER_OPTIONS);
+const questionEnum = z.enum(QUESTIONS);
+const nonNegInt = z.int().nonnegative();
+const answerCountsSchema = z.array(nonNegInt).length(ANSWER_OPTIONS);
+export const surveyAnswersSchema = z.partialRecord(questionEnum, answerCountsSchema);
 
 export const evaluationRoundSchema = z.object({
-  /** Academic year the round started in, so 2024 is 2024/25. */
-  academicYear: z.number().int(),
-  /** Study periods, such as "LP1" or "LP2-LP3". */
+  academicYear: z.int(),
   periods: z.string().nullable(),
-  respondents: z.number().int().nonnegative(),
-  answers: z.number().int().nonnegative(),
-  /** Minutes from the course evaluation meeting. */
+  respondents: nonNegInt,
+  answers: nonNegInt,
   minutes: z.url().nullable(),
-  means: z.partialRecord(z.enum(QUESTIONS), mean),
-  /** How many gave each answer to a question. Missing when the report did not show it. */
-  answerCounts: z.partialRecord(z.enum(QUESTIONS), answerCountsSchema),
+  means: z.partialRecord(questionEnum, z.number().min(ANSWER_SCALE.min).max(ANSWER_SCALE.max)),
+  answerCounts: surveyAnswersSchema,
 });
 
-/** The committed file that `pnpm evaluations` writes and `pnpm snapshot` reads. */
 export const evaluationFileSchema = z.object({
   fetchedAt: z.iso.datetime(),
   rounds: z.array(evaluationRoundSchema.extend({ code: z.string() })),
 });
-
-/** How many gave each answer to the questions with enough answers to score. */
-export const surveyAnswersSchema = z.partialRecord(z.enum(QUESTIONS), answerCountsSchema);
 
 export type SurveyAnswers = z.infer<typeof surveyAnswersSchema>;
 export type EvaluationRound = z.infer<typeof evaluationRoundSchema>;
@@ -73,68 +57,57 @@ export type EvaluationFile = z.infer<typeof evaluationFileSchema>;
 export function questionMean(rounds: readonly EvaluationRound[], question: Question): number | null {
   const asked = rounds.filter((r) => r.means[question] !== undefined && r.answers > 0);
   const answers = asked.reduce((sum, r) => sum + r.answers, 0);
-  if (!answers) return null;
-  return asked.reduce((sum, r) => sum + r.means[question]! * r.answers, 0) / answers;
+  return answers ? asked.reduce((sum, r) => sum + r.means[question]! * r.answers, 0) / answers : null;
 }
 
-/** Answer counts per option, lowest first, as values and counts. */
 export const answerFrequencies = (counts: readonly number[]): Frequencies => counts.map((count, i) => [ANSWER_SCALE.min + i, count]);
-
-/** Mean answer from answer counts, or null when nobody answered. */
 export const meanAnswer = (counts: readonly number[]) => spreadOf(answerFrequencies(counts))?.mean ?? null;
 
-/** How many gave each answer to a question over the rounds that show it, or null when none does. */
+/** Pooled answer counts over rounds that show `question`, or null when none does. */
 export function pooledAnswerCounts(rounds: readonly EvaluationRound[], question: Question): number[] | null {
-  const shown = rounds.map((r) => r.answerCounts[question]).filter((counts) => counts !== undefined);
-  if (!shown.length) return null;
-  return Array.from({ length: ANSWER_OPTIONS }, (_, i) => shown.reduce((sum, counts) => sum + counts[i]!, 0));
+  const shown = rounds.flatMap((r) => (r.answerCounts[question] ? [r.answerCounts[question]] : []));
+  return shown.length ? Array.from({ length: ANSWER_OPTIONS }, (_, i) => shown.reduce((sum, c) => sum + c[i]!, 0)) : null;
 }
 
-/** How many gave each answer to each question over all rounds, leaving out questions too few answered to score. */
-export function surveyAnswersOf(rounds: readonly EvaluationRound[]): SurveyAnswers {
-  const scored = QUESTIONS.flatMap((question) => {
-    const counts = pooledAnswerCounts(rounds, question);
-    const answers = counts?.reduce((sum, count) => sum + count, 0) ?? 0;
-    return counts && answers >= MIN_SCORE_ANSWERS ? [[question, counts] as const] : [];
-  });
-  return Object.fromEntries(scored);
-}
+const scoredSpread = (counts: readonly number[] | null) => {
+  const spread = counts && spreadOf(answerFrequencies(counts));
+  return spread && spread.count >= MIN_SCORE_ANSWERS ? spread : null;
+};
 
-/** The overall impression question over all rounds that show its answers, or null when too few answered. */
+/** Pooled answer counts per question with at least {@link MIN_SCORE_ANSWERS} answers. */
+export const surveyAnswersOf = (rounds: readonly EvaluationRound[]): SurveyAnswers =>
+  Object.fromEntries(
+    QUESTIONS.flatMap((q) => {
+      const counts = pooledAnswerCounts(rounds, q);
+      return scoredSpread(counts) ? [[q, counts!] as const] : [];
+    }),
+  );
+
+/** Overall impression spread over rounds that show its answers, or null when too few answered. */
 export function summarizeEvaluations(rounds: readonly EvaluationRound[]) {
   const overallAnswers = pooledAnswerCounts(rounds, "overall");
-  const spread = overallAnswers && spreadOf(answerFrequencies(overallAnswers));
-  if (!overallAnswers || !spread || spread.count < MIN_SCORE_ANSWERS) return null;
-  const { count, ...stats } = spread;
-  const scored = rounds.filter((r) => r.answerCounts.overall?.some(Boolean)).length;
-  return { ...stats, answers: count, rounds: scored, overallAnswers };
+  const spread = scoredSpread(overallAnswers);
+  if (!overallAnswers || !spread) return null;
+  const { count: answers, ...stats } = spread;
+  return { ...stats, answers, rounds: rounds.filter((r) => r.answerCounts.overall?.some(Boolean)).length, overallAnswers };
 }
 
-/** The rounds of the last {@link RATING_YEARS} academic years up to `latestYear`, the newest year with surveys. */
 export const ratedRounds = (rounds: readonly EvaluationRound[], latestYear: number) =>
   rounds.filter((r) => r.academicYear > latestYear - RATING_YEARS);
 
-/** Mean overall impression per academic year, oldest first. Years with too few answers to score are left out. */
-export function ratingTrend(rounds: readonly EvaluationRound[]): TrendPoint[] {
-  return [...Map.groupBy(rounds, (r) => r.academicYear)]
+/** Mean overall impression per academic year, oldest first, leaving out years with too few answers. */
+export const ratingTrend = (rounds: readonly EvaluationRound[]): TrendPoint[] =>
+  [...Map.groupBy(rounds, (r) => r.academicYear)]
     .flatMap(([year, yearRounds]): TrendPoint[] => {
-      const counts = pooledAnswerCounts(yearRounds, "overall") ?? [];
-      const answers = counts.reduce((sum, count) => sum + count, 0);
-      const rating = meanAnswer(counts);
-      return rating !== null && answers >= MIN_SCORE_ANSWERS ? [[year, rating]] : [];
+      const spread = scoredSpread(pooledAnswerCounts(yearRounds, "overall"));
+      return spread ? [[year, spread.mean]] : [];
     })
     .toSorted(([a], [b]) => a - b);
-}
 
-/** Newest round first, then by study period. */
 export const compareRounds = (a: EvaluationRound, b: EvaluationRound) =>
   b.academicYear - a.academicYear || (b.periods ?? "").localeCompare(a.periods ?? "");
 
-/**
- * Standard questions missing from more than `maxShare` of the answered rounds of an academic year. Every answered
- * round has had every standard question, so a high share means the survey reworded a question and the crawl no
- * longer recognises it.
- */
+/** Standard questions missing from more than `maxShare` of answered rounds in an academic year. */
 export function missingQuestions(rounds: readonly EvaluationRound[], maxShare: number) {
   const answered = Map.groupBy(
     rounds.filter((r) => r.answers > 0),

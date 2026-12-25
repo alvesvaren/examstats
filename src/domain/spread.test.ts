@@ -2,8 +2,7 @@ import { describe, expect, it } from "vitest";
 import { spreadOf } from "./spread.ts";
 
 describe("spreadOf", () => {
-  it("gives mean, median and population standard deviation", () => {
-    // 1, 3, 3, 5: mean 3, deviations 4 + 0 + 0 + 4 over 4 answers.
+  it("computes mean, median (averaging middle pair when even), population SD, and null when empty", () => {
     expect(
       spreadOf([
         [1, 1],
@@ -11,9 +10,6 @@ describe("spreadOf", () => {
         [5, 1],
       ]),
     ).toEqual({ mean: 3, median: 3, sd: Math.sqrt(2), count: 4 });
-  });
-
-  it("averages the two middle values when the count is even", () => {
     expect(
       spreadOf([
         [3, 1],
@@ -27,9 +23,6 @@ describe("spreadOf", () => {
         [5, 3],
       ])?.median,
     ).toBe(4.5);
-  });
-
-  it("is null without values", () => {
     expect(
       spreadOf([
         [3, 0],

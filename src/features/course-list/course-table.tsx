@@ -1,14 +1,13 @@
 import { Link } from "@tanstack/react-router";
+import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { ArrowUpRightIcon, ChevronDownIcon } from "lucide-react";
-import { memo, type CSSProperties, type ReactNode } from "react";
+import { memo, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cn } from "cn";
-import { AverageGradeCell, PassRateCell, StackedCell, SurveyCell, TrendCell } from "@/components/course-cells";
-import { SizeBar } from "@/components/marks";
+import { AverageGradeCell, PassRateCell, SizeBar, StackedCell, SurveyCell, TrendCell } from "@/components/course-cells";
 import { MetricInfo, type Metric } from "@/components/metric-label";
-import { SortHeader } from "@/components/sort-header";
-import { SurveyColumnPicker } from "@/components/survey-column";
-import { Badge } from "@/components/ui/badge";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { SortHeader, SurveyColumnPicker } from "@/components/table-header";
+import { Tip } from "@/components/ui/overlays";
+import { Badge } from "@/components/ui/primitives";
 import {
   defaultSortDir,
   examinerNamed,
@@ -21,34 +20,20 @@ import {
 } from "@/domain/catalog";
 import type { Question } from "@/domain/evaluation";
 import type { InLanguage } from "@/domain/names";
-import { useElementSize } from "@/hooks/use-element-size";
-import { useCanHover } from "@/hooks/use-media-query";
-import { useRowLink } from "@/hooks/use-row-link";
-import { useScrollLeftSync } from "@/hooks/use-scroll-left-sync";
-import { useWindowVirtualList } from "@/hooks/use-window-virtual-list";
-import { useMessages } from "@/hooks/use-messages";
-import type { Messages } from "@/lib/i18n/en";
+import { useCanHover, useRowLink, useSurveyColumn } from "@/hooks/use-dom";
+import { useMessages } from "@/hooks/use-preferences";
 import { inScopeOf } from "./list-search";
 
 /**
  * Below `lg` the table scrolls sideways, and a course's programme sits under its name instead of in a column of its
- * own. A phone then shows the attempts and the pass rate beside the name before anyone scrolls. The minimum width is
- * the fixed columns, the survey column, the gaps, the padding and the narrowest course column. It goes on the header's
- * grid and on the box of rows, which both hold the padding, so their columns line up.
+ * own. The minimum width goes on both header and rows so their columns stay aligned.
  */
 const TABLE_WIDTH = "min-w-[calc(41.25rem_+_var(--survey-column))]";
-/**
- * The survey column is as wide as its header, which changes with the question picked and the language, so its values
- * sit as close to the grade as the other columns sit to each other. `--survey-column` holds its width.
- */
-const GRID = cn(
-  "grid items-center gap-x-4",
-  "grid-cols-[minmax(10rem,1fr)_5rem_4.75rem_4rem_var(--survey-column)_5.5rem_5rem] lg:grid-cols-[minmax(0,1fr)_4.25rem_5rem_5.25rem_4rem_var(--survey-column)_5.5rem_5rem]",
-);
-/** Stays in view while the table scrolls sideways, covering what scrolls under it, with an edge once something has. */
+const GRID =
+  "grid items-center gap-x-4 grid-cols-[minmax(10rem,1fr)_5rem_4.75rem_4rem_var(--survey-column)_5.5rem_5rem] lg:grid-cols-[minmax(0,1fr)_4.25rem_5rem_5.25rem_4rem_var(--survey-column)_5.5rem_5rem]";
 const PINNED =
   "sticky left-0 z-20 -ml-2 self-stretch bg-background pr-2 pl-2 group-data-scrolled/table:shadow-[1px_0_0_var(--color-border)]";
-/** Row heights in pixels. The virtual list places rows by them, and the rows are sized by them. */
+const ROW_LINK = "absolute inset-0 focus-visible:z-30 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 const ROW_HEIGHT = 61;
 const TOGGLE_ROW_HEIGHT = 56;
 
@@ -56,38 +41,61 @@ interface Column {
   key: SortKey;
   metric?: Metric;
   align?: "center" | "end";
-  /** The column of a course survey question, which the reader picks. */
   survey?: boolean;
 }
 
-/** The columns with the course survey question the reader picked, right before the trend of the course's rating. */
-const columnsOf = (survey: Question): Column[] =>
-  BASE_COLUMNS.flatMap((column): Column[] =>
-    column.key === "trend" ? [{ key: surveySortKey(survey), align: "end", survey: true }, column] : [column],
-  );
-
-const BASE_COLUMNS = [
+const columnsOf = (survey: Question): Column[] => [
   { key: "name" },
   { key: "programme", align: "center" },
   { key: "attemptsPerYear", metric: "attemptsPerYear", align: "end" },
   { key: "passRate", metric: "passRate", align: "end" },
   { key: "averageGrade", metric: "averageGrade", align: "end" },
+  { key: surveySortKey(survey), align: "end", survey: true },
   { key: "trend", metric: "trend", align: "end" },
   { key: "lastResult", align: "end" },
-] as const satisfies (Column & { key: keyof Messages["list"]["columns"] })[];
+];
 
 type Item = { kind: "course"; course: CatalogCourse } | { kind: "new"; course: CatalogNewCourse } | { kind: "ended"; count: number };
 
-/** The virtual list's key of an item, unique across its kinds. */
-function itemKey(item: Item | undefined) {
-  if (item?.kind === "course") return item.course.code;
-  if (item?.kind === "new") return `new:${item.course.code ?? item.course.name}`;
-  return "ended";
+const itemKey = (item: Item | undefined) =>
+  item?.kind === "course" ? item.course.code : item?.kind === "new" ? `new:${item.course.code ?? item.course.name}` : "ended";
+
+/** Keeps the sticky header and scrolling body horizontally synced and sets `data-scrolled` / `data-more` attributes. */
+function useHorizontalSync() {
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const written = useRef(0);
+  const onBodyScroll = () => {
+    const body = bodyRef.current;
+    const header = headerRef.current;
+    if (!body || !header) return;
+    header.scrollLeft = body.scrollLeft;
+    written.current = header.scrollLeft;
+    const hasMore = Math.ceil(body.scrollLeft + body.clientWidth) < body.scrollWidth;
+    for (const box of [body, header]) {
+      box.toggleAttribute("data-scrolled", body.scrollLeft > 0);
+      box.toggleAttribute("data-more", hasMore);
+    }
+  };
+  const onHeaderScroll = () => {
+    const body = bodyRef.current;
+    const header = headerRef.current;
+    if (!body || !header || header.scrollLeft === written.current) return;
+    body.scrollLeft = header.scrollLeft;
+  };
+  const onResize = useEffectEvent(onBodyScroll);
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    const observer = new ResizeObserver(() => onResize());
+    for (const box of [body, ...body.children]) observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
+  return { bodyRef, headerRef, onBodyScroll, onHeaderScroll };
 }
 
 interface CourseTableProps {
   active: CatalogCourse[];
-  /** Courses without results, which come after the active courses. */
   newCourses: CatalogNewCourse[];
   ended: CatalogCourse[];
   showEnded: boolean;
@@ -95,42 +103,21 @@ interface CourseTableProps {
   sort: SortKey;
   dir: SortDir;
   onSortChange: (sort: SortKey, dir: SortDir) => void;
-  /** The course survey question the survey column shows. */
   survey: Question;
   onPickSurvey: (question: Question) => void;
-  /** The search, to show which examiner a course matched by. */
   query: string;
   programmes: Record<string, InLanguage>;
   maxAttempts: number;
-  /** Pixels between the top of the viewport and the sticky header, for what sticks above it. */
   stickyTop: number;
 }
 
-export function CourseTable({
-  active,
-  newCourses,
-  ended,
-  showEnded,
-  onToggleEnded,
-  sort,
-  dir,
-  onSortChange,
-  survey,
-  onPickSurvey,
-  query,
-  programmes,
-  maxAttempts,
-  stickyTop,
-}: CourseTableProps) {
+export function CourseTable(props: CourseTableProps) {
+  const { active, newCourses, ended, showEnded, onToggleEnded, sort, dir, onSortChange, survey, onPickSurvey } = props;
+  const { query, programmes, maxAttempts, stickyTop } = props;
   const canHover = useCanHover();
   const t = useMessages();
-  const {
-    leaderRef: bodyRef,
-    followerRef: headerRef,
-    onLeaderScroll,
-    onFollowerScroll,
-  } = useScrollLeftSync<HTMLDivElement, HTMLDivElement>();
-  const { ref: surveyHeaderRef, width: surveyHeaderWidth } = useElementSize<HTMLDivElement>();
+  const { bodyRef, headerRef, onBodyScroll, onHeaderScroll } = useHorizontalSync();
+  const { ref: surveyRef, style: surveyStyle } = useSurveyColumn();
   const items: Item[] = [
     ...active.map((course) => ({ kind: "course" as const, course })),
     ...newCourses.map((course) => ({ kind: "new" as const, course })),
@@ -140,24 +127,21 @@ export function CourseTable({
   const sortBy = (key: SortKey) => onSortChange(key, key === sort ? flip(dir) : defaultSortDir(key));
   const columnLabels: Partial<Record<SortKey, string>> = t.list.columns;
   const labelOf = (column: Column) => (column.survey ? t.survey.questions[survey].short : (columnLabels[column.key] ?? column.key));
-  // The values of the survey column take 3rem.
-  const surveyColumn: CSSProperties & Record<"--survey-column", string> = { "--survey-column": `max(3rem, ${surveyHeaderWidth}px)` };
 
   // A box that scrolls sideways cannot also stick to the page, so the header sits outside it and follows its scroll.
   return (
-    <div style={surveyColumn} className="relative">
+    <div style={surveyStyle} className="relative">
       <div
         ref={headerRef}
-        onScroll={onFollowerScroll}
+        onScroll={onHeaderScroll}
         className="group/table sticky z-30 overflow-hidden border-b bg-background"
         style={{ top: stickyTop }}
       >
         <div className={cn(GRID, TABLE_WIDTH, "px-2 py-2 text-xs text-muted-foreground")}>
           {columnsOf(survey).map((column) => (
             <SortHeader
-              // The survey header keeps its element when the question changes, so its size stays measured.
               key={column.survey ? "survey" : column.key}
-              ref={column.survey ? surveyHeaderRef : undefined}
+              ref={column.survey ? surveyRef : undefined}
               sortKey={column.key}
               label={labelOf(column)}
               sort={sort}
@@ -168,7 +152,6 @@ export function CourseTable({
                 column.align === "center" && "justify-center",
                 column.key === "name" && PINNED,
                 column.key === "programme" && "hidden lg:flex",
-                // Sized by its content, which sets the column's width.
                 column.survey && "w-max justify-self-end",
               )}
             >
@@ -178,7 +161,7 @@ export function CourseTable({
           ))}
         </div>
       </div>
-      <div ref={bodyRef} onScroll={onLeaderScroll} className="group/table peer overflow-x-auto overscroll-x-none">
+      <div ref={bodyRef} onScroll={onBodyScroll} className="group/table peer overflow-x-auto overscroll-x-none">
         <VirtualRows
           items={items}
           survey={survey}
@@ -196,19 +179,36 @@ export function CourseTable({
   );
 }
 
-interface VirtualRowsProps extends Pick<CourseTableProps, "showEnded" | "onToggleEnded" | "programmes" | "maxAttempts"> {
+function VirtualRows({
+  items,
+  survey,
+  query,
+  canHover,
+  showEnded,
+  onToggleEnded,
+  programmes,
+  maxAttempts,
+}: Pick<CourseTableProps, "showEnded" | "onToggleEnded" | "programmes" | "maxAttempts" | "survey" | "query"> & {
   items: Item[];
-  survey: Question;
-  query: string;
   canHover: boolean;
-}
-
-function VirtualRows({ items, survey, query, canHover, showEnded, onToggleEnded, programmes, maxAttempts }: VirtualRowsProps) {
+}) {
   const t = useMessages();
-  const { listRef, virtualizer } = useWindowVirtualList({
+  const listRef = useRef<HTMLDivElement>(null);
+  const [scrollMargin, setScrollMargin] = useState(0);
+  useLayoutEffect(() => {
+    const measure = () => setScrollMargin(listRef.current?.offsetTop ?? 0);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(document.body);
+    return () => observer.disconnect();
+  }, []);
+
+  const virtualizer = useWindowVirtualizer({
     count: items.length,
-    rowHeight: (index) => (items[index]?.kind === "ended" ? TOGGLE_ROW_HEIGHT : ROW_HEIGHT),
+    estimateSize: (index) => (items[index]?.kind === "ended" ? TOGGLE_ROW_HEIGHT : ROW_HEIGHT),
     getItemKey: (index) => itemKey(items[index]),
+    overscan: 8,
+    scrollMargin,
   });
 
   return (
@@ -257,30 +257,18 @@ function VirtualRows({ items, survey, query, canHover, showEnded, onToggleEnded,
   );
 }
 
-interface CourseRowProps {
-  course: CatalogCourse;
-  survey: Question;
-  /** The examiner the search matched the course by, if any. */
-  examiner: string | undefined;
-  /** False on touch screens, where tooltips would swallow taps on the row link. */
-  canHover: boolean;
-  programmeName?: string;
-  maxAttempts: number;
-}
-
-/** Rings the row whose link has keyboard focus, above the cells that cover the link. */
-const ROW_LINK = "absolute inset-0 focus-visible:z-30 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
-
-interface CourseNameProps {
+/** The pinned cell with a course's name. Taps pass through it to the row link below. */
+function CourseName({
+  name,
+  ended = false,
+  details,
+  className,
+}: {
   name: ReactNode;
   ended?: boolean;
-  /** The code, and what else tells the course apart. */
   details: ReactNode;
   className?: string;
-}
-
-/** The pinned cell with a course's name. Taps pass through it to the row link below. */
-function CourseName({ name, ended = false, details, className }: CourseNameProps) {
+}) {
   return (
     <div className={cn(PINNED, "pointer-events-none flex min-w-0 flex-col justify-center gap-0.5 group-hover:bg-row-hover", className)}>
       <span className={cn("line-clamp-2 text-sm leading-tight lg:line-clamp-1 lg:text-base", !ended && "font-medium")}>{name}</span>
@@ -293,10 +281,23 @@ function CourseName({ name, ended = false, details, className }: CourseNameProps
  * The whole row links to the course. Controls inside it sit above the link with `relative z-10`.
  * Memoized because the virtualizer re-renders on every scroll frame and rows carry several tooltips.
  */
-const CourseRow = memo(function CourseRow({ course, survey, examiner, canHover, programmeName, maxAttempts }: CourseRowProps) {
+const CourseRow = memo(function CourseRow({
+  course,
+  survey,
+  examiner,
+  canHover,
+  programmeName,
+  maxAttempts,
+}: {
+  course: CatalogCourse;
+  survey: Question;
+  examiner: string | undefined;
+  canHover: boolean;
+  programmeName?: string;
+  maxAttempts: number;
+}) {
   const t = useMessages();
   const { linkRef, onClick } = useRowLink<HTMLAnchorElement>();
-  const muted = course.ended && "opacity-50";
   return (
     <div
       style={{ height: ROW_HEIGHT }}
@@ -320,7 +321,6 @@ const CourseRow = memo(function CourseRow({ course, survey, examiner, canHover, 
           details={
             <>
               {course.code}
-              {/* Wider screens have a column for it. */}
               {course.programme && <span className="lg:hidden"> · {course.programme}</span>}
               {examiner && ` · ${examiner}`}
             </>
@@ -328,54 +328,29 @@ const CourseRow = memo(function CourseRow({ course, survey, examiner, canHover, 
         />
         <div className="hidden justify-center lg:flex">
           {course.programme && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Badge variant="outline" asChild className="relative z-10">
-                  <Link from="/" to="/" search={inScopeOf({ programme: course.programme })}>
-                    {course.programme}
-                  </Link>
-                </Badge>
-              </TooltipTrigger>
-              <TooltipContent>{programmeName ?? course.programme}</TooltipContent>
-            </Tooltip>
+            <Tip content={programmeName ?? course.programme}>
+              <Badge variant="outline" asChild className="relative z-10">
+                <Link from="/" to="/" search={inScopeOf({ programme: course.programme })}>
+                  {course.programme}
+                </Link>
+              </Badge>
+            </Tip>
           )}
         </div>
-        <div className="flex justify-end">
-          <StackedCell value={t.format.count(course.attemptsPerYear)} className="w-16">
-            <SizeBar value={course.attemptsPerYear} max={maxAttempts} className={cn(muted)} />
-          </StackedCell>
-        </div>
-        <div className="flex justify-end">
-          <PassRateCell grades={course.recentGrades} muted={course.ended} interactive={canHover} />
-        </div>
-        <div className="flex justify-end">
-          <AverageGradeCell grades={course.recentGrades} interactive={canHover} />
-        </div>
-        <div className="flex justify-end">
-          <SurveyCell question={survey} answers={course.surveyAnswers[survey]} muted={course.ended} interactive={canHover} />
-        </div>
-        <div className="flex justify-end">
-          <TrendCell trend={course.trend} delta={course.trendDelta} muted={course.ended} interactive={canHover} />
-        </div>
+        <StackedCell value={t.format.count(course.attemptsPerYear)} className="w-16">
+          <SizeBar value={course.attemptsPerYear} max={maxAttempts} className={cn(course.ended && "opacity-50")} />
+        </StackedCell>
+        <PassRateCell grades={course.recentGrades} muted={course.ended} interactive={canHover} />
+        <AverageGradeCell grades={course.recentGrades} interactive={canHover} />
+        <SurveyCell question={survey} answers={course.surveyAnswers[survey]} muted={course.ended} interactive={canHover} />
+        <TrendCell trend={course.trend} delta={course.trendDelta} muted={course.ended} interactive={canHover} />
         <div className="text-right tabular-nums">{t.format.month(course.lastResult)}</div>
       </div>
     </div>
   );
 });
 
-interface NewCourseRowProps {
-  course: CatalogNewCourse;
-  /** The examiner the search matched the course by, if any. */
-  examiner: string | undefined;
-}
-
-/**
- * A course without results. The whole row links to chalmers.se, since the course has no page here: to its syllabus, or,
- * for a course without a code, to the course list that names it. Where other rows show a code, this row shows the
- * master's programmes whose lists name the course. Below `lg` the note sits right after the course, where the table
- * shows it before scrolling sideways.
- */
-const NewCourseRow = memo(function NewCourseRow({ course, examiner }: NewCourseRowProps) {
+const NewCourseRow = memo(function NewCourseRow({ course, examiner }: { course: CatalogNewCourse; examiner: string | undefined }) {
   const t = useMessages();
   const { code } = course;
   const href = code ? t.chalmers.syllabus(code) : (course.courseList ?? t.chalmers.masters);
@@ -397,7 +372,6 @@ const NewCourseRow = memo(function NewCourseRow({ course, examiner }: NewCourseR
             </>
           }
           details={[code ?? course.masters.join(" · "), examiner].filter(Boolean).join(" · ")}
-          // Such a course has no programme, so its name takes that column too.
           className="lg:col-span-2"
         />
         <span className="col-span-6 text-xs text-muted-foreground lg:text-right">{code ? t.noResultsYet : t.newCourse}</span>

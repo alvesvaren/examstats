@@ -1,20 +1,16 @@
 import type { Language } from "../domain/names.ts";
 import { STUDY_PERIODS, type StudyPeriod } from "../domain/programme-plans.ts";
 
-/** The locale each language formats numbers and dates in. */
-const LOCALES = { en: "en-GB", sv: "sv-SE" } as const satisfies Record<Language, string>;
-
 const EMPTY = "–";
+const opt = (fmt: Intl.NumberFormat) => (value: number | null) => (value === null ? EMPTY : fmt.format(value));
 
 /** Numbers, dates and lists written the way `locale` writes them. Words around them live in the messages. */
 function createFormat(locale: string) {
-  const percent = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 });
-  const count = new Intl.NumberFormat(locale);
-  const grade = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const score = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  const change = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: "exceptZero" });
-  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
-  const credits = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+  const num = (options?: Intl.NumberFormatOptions) => new Intl.NumberFormat(locale, options);
+  const count = num();
+  const change = num({ minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: "exceptZero" });
+  const number = num({ maximumFractionDigits: 2 });
+  const credits = num({ maximumFractionDigits: 1 });
   // A date without a time is midnight UTC, which is the day before in time zones west of it.
   const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   const month = new Intl.DateTimeFormat(locale, { month: "short", year: "numeric", timeZone: "UTC" });
@@ -23,10 +19,10 @@ function createFormat(locale: string) {
   const plural = new Intl.PluralRules(locale);
 
   return {
-    percent: (value: number | null) => (value === null ? EMPTY : percent.format(value)),
+    percent: opt(num({ style: "percent", maximumFractionDigits: 0 })),
     count: (value: number) => count.format(value),
-    grade: (value: number | null) => (value === null ? EMPTY : grade.format(value)),
-    score: (value: number | null) => (value === null ? EMPTY : score.format(value)),
+    grade: opt(num({ minimumFractionDigits: 2, maximumFractionDigits: 2 })),
+    score: opt(num({ minimumFractionDigits: 1, maximumFractionDigits: 1 })),
     /** A score's change, with its sign: "+0.4". */
     change: (value: number) => change.format(value),
     number: (value: number) => number.format(value),
@@ -36,24 +32,21 @@ function createFormat(locale: string) {
     /** A day, month or year, as exact as `isoDate` is: "2026-01-15", "2026-01" or "2026". */
     partialDate: (isoDate: string) => {
       const [, monthPart, dayPart] = isoDate.split("-");
-      if (dayPart) return day.format(new Date(isoDate));
-      return monthPart ? month.format(new Date(isoDate)) : isoDate;
+      return dayPart ? day.format(new Date(isoDate)) : monthPart ? month.format(new Date(isoDate)) : isoDate;
     },
     academicYear: (year: number) => `${year}/${String(year + 1).slice(2)}`,
-    /** "Ana Bove and Moa Johansson". */
     list: (items: readonly string[]) => and.format(items),
-    /** "A or B". */
     either: (items: readonly string[]) => or.format(items),
     /** The items and the words between them, such as ", " and " and ", to render the items as links. */
     listParts: (items: readonly string[]) => and.formatToParts(items),
-    /** Whether `value` takes the singular form of a word. */
     isOne: (value: number) => plural.select(value) === "one",
   };
 }
 
-export type Format = ReturnType<typeof createFormat>;
-
-export const FORMATS: Record<Language, Format> = { en: createFormat(LOCALES.en), sv: createFormat(LOCALES.sv) };
+export const FORMATS: Record<Language, ReturnType<typeof createFormat>> = {
+  en: createFormat("en-GB"),
+  sv: createFormat("sv-SE"),
+};
 
 /**
  * Writes study periods with `labels`: "LP1", "LP3–LP4" for a course that runs over neighbouring study periods, or

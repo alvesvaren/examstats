@@ -1,49 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { compareCopies, dedupe, type Round } from "./evaluations.ts";
+import { evalRound } from "../src/domain/test-fixtures.ts";
+import { dedupe, type Round } from "./evaluations.ts";
 
 const COUNTS = [1, 2, 3, 4, 5];
-
 const round = (overrides: Partial<Round> = {}): Round => ({
   code: "TDA357",
-  academicYear: 2024,
+  ...evalRound(2024, 40),
   periods: "LP2",
   respondents: 100,
-  answers: 40,
-  minutes: null,
-  means: {},
-  answerCounts: {},
   ...overrides,
 });
 
-describe("compareCopies", () => {
-  it("prefers the copy with answer counts for more questions, however few answers it has", () => {
-    const detailed = round({ answers: 10, answerCounts: { overall: COUNTS, teaching: COUNTS } });
-    const plain = round({ answers: 90, answerCounts: { overall: COUNTS } });
-    expect(compareCopies(detailed, plain)).toBeGreaterThan(0);
-    expect(compareCopies(plain, detailed)).toBeLessThan(0);
-  });
-
-  it("falls back to the copy with more answers", () => {
-    expect(compareCopies(round({ answers: 50 }), round({ answers: 40 }))).toBeGreaterThan(0);
-    expect(compareCopies(round(), round())).toBe(0);
-  });
-});
-
 describe("dedupe", () => {
-  it("keeps the best copy of a round that both reports list", () => {
+  it("keeps the copy with more answered questions, then more answers, then first on tie", () => {
     const poor = round({ answers: 60 });
-    const best = round({ answers: 30, answerCounts: { overall: COUNTS } });
-    expect(dedupe([poor, best])).toEqual([best]);
-    expect(dedupe([best, poor])).toEqual([best]);
-  });
-
-  it("keeps the first of two equal copies", () => {
+    const moreAnswers = round({ answers: 90, answerCounts: { overall: COUNTS } });
+    const moreQuestions = round({ answers: 10, answerCounts: { overall: COUNTS, teaching: COUNTS } });
+    expect(dedupe([poor, moreAnswers, moreQuestions])).toEqual([moreQuestions]);
+    expect(dedupe([moreQuestions, moreAnswers, poor])).toEqual([moreQuestions]);
+    expect(dedupe([round({ answers: 40 }), round({ answers: 50 })])).toEqual([round({ answers: 50 })]);
     const first = round({ minutes: "https://example.com/first" });
-    const second = round({ minutes: "https://example.com/second" });
-    expect(dedupe([first, second])).toEqual([first]);
+    expect(dedupe([first, round({ minutes: "https://example.com/second" })])).toEqual([first]);
   });
 
-  it("treats another academic year, other periods and no periods as other rounds, and sorts them by code, year and periods", () => {
+  it("keeps distinct code/year/periods rounds and sorts by code, year, and periods", () => {
     const rounds = [
       round({ code: "TDA357", academicYear: 2024, periods: "LP3" }),
       round({ code: "DAT151", academicYear: 2024, periods: "LP2" }),

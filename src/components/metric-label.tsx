@@ -1,10 +1,9 @@
 import { InfoIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useCanHover } from "@/hooks/use-media-query";
-import { useMessages } from "@/hooks/use-messages";
-import type { Messages } from "@/lib/i18n/en";
+import { Popover, PopoverContent, PopoverTrigger, Tip } from "@/components/ui/overlays";
+import { useCanHover } from "@/hooks/use-dom";
+import { useMessages } from "@/hooks/use-preferences";
+import type { Messages } from "@/lib/i18n/messages";
 
 export type Metric = keyof Messages["metrics"]["help"];
 
@@ -16,25 +15,24 @@ const TRIGGER =
 export function MetricInfo({ metric, name }: { metric: Metric; name: string }) {
   const t = useMessages();
   const canHover = useCanHover();
-  const icon = <InfoIcon className="size-3.5" aria-hidden />;
   const help = t.metrics.help[metric];
+  const trigger = (
+    <button type="button" className={TRIGGER} aria-label={t.metrics.about(name)}>
+      <InfoIcon className="size-3.5" aria-hidden />
+    </button>
+  );
   if (!canHover) {
     return (
       <Popover>
-        <PopoverTrigger className={TRIGGER} aria-label={t.metrics.about(name)}>
-          {icon}
-        </PopoverTrigger>
+        <PopoverTrigger asChild>{trigger}</PopoverTrigger>
         <PopoverContent collisionPadding={8}>{help}</PopoverContent>
       </Popover>
     );
   }
   return (
-    <Tooltip>
-      <TooltipTrigger className={TRIGGER} aria-label={t.metrics.about(name)}>
-        {icon}
-      </TooltipTrigger>
-      <TooltipContent className="max-w-64">{help}</TooltipContent>
-    </Tooltip>
+    <Tip content={help} className="max-w-64">
+      {trigger}
+    </Tip>
   );
 }
 

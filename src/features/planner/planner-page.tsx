@@ -1,38 +1,69 @@
-import { Link } from "@tanstack/react-router";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import { ArrowLeftIcon, PlusIcon, RepeatIcon } from "lucide-react";
-import { FieldSelect } from "@/components/field-select";
-import { ToggleItem } from "@/components/toggle-item";
-import { Button } from "@/components/ui/button";
-import { NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select";
-import { ToggleGroup } from "@/components/ui/toggle-group";
+import { Button, NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/primitives";
+import { ToggleGroup, ToggleItem } from "@/components/ui/toggle";
+import { catalogQuery, eligibilityQuery, plansQuery } from "@/data/queries";
 import { periodsThisYear } from "@/domain/catalog";
 import { admissionTo } from "@/domain/eligibility";
-import { NO_TRACK } from "@/domain/planner-state";
+import { NO_TRACK, plannerCohort, plannerStep, resolvePlanner, withLastProgramme, type PlannerAction } from "@/domain/planner";
 import { academicYearOf, MASTER_START_YEAR } from "@/domain/programme-plans";
-import { useMessages } from "@/hooks/use-messages";
-import { StartChooser, TrackChooser } from "./choosers";
+import { useLanguage, useMessages, usePlannerMemory } from "@/hooks/use-preferences";
 import { AdmissionDetails } from "./admission";
-import { ChalmersLink, CourseListLink, Prerequisites, Specialisations } from "./master-details";
-import { MasterPicker, MastersNotPublished } from "./master-picker";
-import { ProgrammeSearch } from "./programme-search";
-import { usePlanner } from "./use-planner";
+import {
+  ChalmersLink,
+  CourseListLink,
+  MasterPicker,
+  MastersNotPublished,
+  Prerequisites,
+  ProgrammeSearch,
+  Specialisations,
+  StartChooser,
+  TrackChooser,
+} from "./pickers";
 import { YearPlanner } from "./year-planner";
 
+const route = getRouteApi("/planner");
+
 export function PlannerPage() {
+  const search = route.useSearch();
+  const navigate = route.useNavigate();
+  const language = useLanguage();
   const t = useMessages();
-  const { state, catalog, guide, dispatch, openProgramme, rememberProgramme } = usePlanner();
+  const { data: catalog } = useSuspenseQuery(catalogQuery(language));
+  const { memory, remember } = usePlannerMemory();
+  const cohort = plannerCohort(catalog.plans, search, memory);
+  const { data: plans } = useSuspenseQuery(plansQuery(language, cohort.start));
+  const { data: masterPlans } = useSuspenseQuery(plansQuery(language, cohort.masterPlans));
+  const { data: guide } = useSuspenseQuery(eligibilityQuery);
+  const state = resolvePlanner({ search, memory, cohort, plans, masterPlans, names: catalog.programmes });
+
+  const rememberProgramme = (code: string) => remember(withLastProgramme(code));
   if (state.kind === "search") {
-    return <ProgrammeSearch programmes={state.programmes} names={state.names} onOpen={openProgramme} onRemember={rememberProgramme} />;
+    return (
+      <ProgrammeSearch
+        programmes={state.programmes}
+        names={state.names}
+        onRemember={rememberProgramme}
+        onOpen={(code) => {
+          rememberProgramme(code);
+          void navigate({ to: "/planner", search: { programme: code } });
+        }}
+      />
+    );
   }
 
-  const { programme, otherName, cohort, masters, master, masterAccreditation, years, choosingMaster, current } = state;
+  const dispatch = (action: PlannerAction) => {
+    const step = plannerStep(state, action);
+    // The link changes first so the page keeps focus and does not flash its skeleton while memory updates.
+    void navigate({ search: (prev) => ({ ...prev, ...step.search }), replace: true, resetScroll: false }).then(
+      () => step.remember && remember(step.remember),
+    );
+  };
+
+  const { programme, otherName, masters, master, masterAccreditation, years, choosingMaster, current } = state;
   const { tracks, tracksWithoutDegree, track, trackKind, choosingTrack, choosingStart } = state;
-  const startYears = cohort.admitted.toReversed();
-  const chooseMaster = (code: string | undefined) => dispatch({ type: "chooseMaster", master: code });
-  const showStart = (start: number) => dispatch({ type: "showStart", start });
-  const showTrack = (next: string) => dispatch({ type: "showTrack", track: next });
   const plan = { programme: programme.code, masterStart: cohort.masterStart, years, picks: state.picks, track: state.programmeTrack };
-  const admissions = new Map(masters.map((m) => [m.code, admissionTo(guide, m.code, undefined, plan)] as const));
   const admission = master && admissionTo(guide, master.code, state.masterTrack, plan);
   const admissionRules =
     master && admission?.eligibility.kind === "courses"
@@ -82,22 +113,22 @@ export function PlannerPage() {
       </div>
 
       {choosingStart ? (
-        <StartChooser admitted={cohort.admitted} onChoose={showStart} />
+        <StartChooser admitted={cohort.admitted} onChoose={(start) => dispatch({ type: "showStart", start })} />
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-3">
             {cohort.admitted.length > 1 && (
-              <FieldSelect
+              <NativeSelect
                 aria-label={t.planner.startYear}
                 value={String(cohort.start)}
-                onChange={(event) => showStart(Number(event.target.value))}
+                onChange={(event) => dispatch({ type: "showStart", start: Number(event.target.value) })}
               >
-                {startYears.map((year) => (
+                {cohort.admitted.toReversed().map((year) => (
                   <NativeSelectOption key={year} value={String(year)}>
                     {t.planner.started(academicYearOf(year))}
                   </NativeSelectOption>
                 ))}
-              </FieldSelect>
+              </NativeSelect>
             )}
             <div className="flex flex-wrap items-center gap-2">
               <ToggleGroup
@@ -115,7 +146,7 @@ export function PlannerPage() {
               </ToggleGroup>
               {masters.length > 0 &&
                 (master ? (
-                  <Button variant="ghost" onClick={() => chooseMaster(undefined)}>
+                  <Button variant="ghost" onClick={() => dispatch({ type: "chooseMaster", master: undefined })}>
                     <RepeatIcon />
                     {t.planner.changeMaster}
                   </Button>
@@ -132,10 +163,10 @@ export function PlannerPage() {
                 ))}
             </div>
             {tracks.length > 0 && !choosingTrack && (
-              <FieldSelect
+              <NativeSelect
                 aria-label={t.planner.trackLabel(trackKind)}
                 value={track ?? NO_TRACK}
-                onChange={(event) => showTrack(event.target.value)}
+                onChange={(event) => dispatch({ type: "showTrack", track: event.target.value })}
               >
                 <NativeSelectOption value={NO_TRACK}>{t.planner.noTrack(trackKind)}</NativeSelectOption>
                 {tracks
@@ -154,7 +185,7 @@ export function PlannerPage() {
                     ))}
                   </NativeSelectOptGroup>
                 )}
-              </FieldSelect>
+              </NativeSelect>
             )}
           </div>
 
@@ -167,10 +198,10 @@ export function PlannerPage() {
               programme={programme}
               masters={masters}
               accredited={state.accredited}
-              admissions={admissions}
-              names={guide.names}
+              guide={guide}
+              plan={plan}
               catalog={catalog}
-              onChoose={chooseMaster}
+              onChoose={(code) => dispatch({ type: "chooseMaster", master: code })}
             />
           ) : current === undefined ? (
             <p className="text-muted-foreground">{t.planner.noCourses}</p>
@@ -180,21 +211,10 @@ export function PlannerPage() {
               planName={current.plan.name}
               tracks={tracks}
               withoutDegree={tracksWithoutDegree}
-              onChoose={showTrack}
+              onChoose={(next) => dispatch({ type: "showTrack", track: next })}
             />
           ) : (
-            <YearPlanner
-              years={years}
-              current={current}
-              track={track}
-              search={state.search}
-              pickedKeys={state.pickedKeys}
-              otherPicks={state.otherPicks}
-              courseList={state.courseList}
-              admission={admissionRules}
-              catalog={catalog}
-              dispatch={dispatch}
-            />
+            <YearPlanner state={state} current={current} admission={admissionRules} catalog={catalog} dispatch={dispatch} />
           )}
         </>
       )}

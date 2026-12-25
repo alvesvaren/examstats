@@ -22,18 +22,16 @@ export const snapshotQuery = queryOptions({
   queryFn: ({ signal }) => getJson(`${DATA_URL}/index.json`, snapshotSchema, signal),
 });
 
-/** One query per language, so each keeps a stable `select`, which caches its result per snapshot. */
-const perLanguage = <T>(make: (language: Language) => T) => {
-  const queries: Record<Language, T> = { en: make("en"), sv: make("sv") };
-  return (language: Language) => queries[language];
+/** One query per language so each keeps a stable `select`, which caches its result per snapshot. */
+const catalogQueries: Record<Language, ReturnType<typeof makeCatalogQuery>> = {
+  en: makeCatalogQuery("en"),
+  sv: makeCatalogQuery("sv"),
 };
+function makeCatalogQuery(language: Language) {
+  return queryOptions({ ...snapshotQuery, select: (snapshot) => toCatalog(snapshot, language) });
+}
+export const catalogQuery = (language: Language) => catalogQueries[language];
 
-/** The snapshot named in `language`, with search text and sort values computed once. */
-export const catalogQuery = perLanguage((language) =>
-  queryOptions({ ...snapshotQuery, select: (snapshot) => toCatalog(snapshot, language) }),
-);
-
-/** Chalmers' guide to which courses its students need for each master's programme. Only the course planner loads it. */
 export const eligibilityQuery = queryOptions({
   queryKey: ["eligibility"],
   queryFn: ({ signal }) => getJson(`${DATA_URL}/eligibility.json`, publishedEligibilitySchema, signal),
@@ -45,23 +43,19 @@ export const courseQuery = (code: string) =>
     queryFn: ({ signal }) => getJson(`${DATA_URL}/courses/${encodeURIComponent(code)}.json`, courseDetailSchema, signal),
   });
 
-const namedPlansQuery = (language: Language, start: number) =>
+const makePlansQuery = (language: Language, start: number) =>
   queryOptions({
     queryKey: ["plans", start],
     queryFn: ({ signal }) => getJson(`${DATA_URL}/plans/${start}.json`, z.array(publishedPlanSchema), signal),
     select: (plans) => plans.map((plan) => planInLanguage(plan, language)),
   });
 
-/** One query per language and start year, so each keeps a stable `select`. */
-const plansQueries = new Map<string, ReturnType<typeof namedPlansQuery>>();
+const plansQueries = new Map<string, ReturnType<typeof makePlansQuery>>();
 
-/**
- * Every programme as the students who started it in `start` study it, named in `language`. Only the course planner
- * loads them.
- */
+/** Programme plans for a cohort start year, cached per `(language, start)` to preserve `select` identity. */
 export function plansQuery(language: Language, start: number) {
   const key = `${language}.${start}`;
-  const query = plansQueries.get(key) ?? namedPlansQuery(language, start);
-  plansQueries.set(key, query);
+  let query = plansQueries.get(key);
+  if (!query) plansQueries.set(key, (query = makePlansQuery(language, start)));
   return query;
 }
