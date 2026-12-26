@@ -92,6 +92,7 @@ export const en = {
 
   layout: {
     siteHeading: "Chalmers exam results",
+    courses: "Courses",
     planner: "Planner",
     plannerHeading: "Course planner",
     language: "Language",

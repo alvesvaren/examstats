@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { HeadContent, Link, Outlet, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
+import { HeadContent, Link, Outlet, useLocation, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { ArrowUpIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
 import { cn } from "cn";
 import { GradeChip } from "@/components/grade";
@@ -108,33 +108,48 @@ function ScrollToTop() {
   );
 }
 
+/** A link to a part of the site in the header, shaded while the reader is in that part. */
+const sectionClass = (active: boolean) => cn("px-1.5 sm:px-2.5", active ? "bg-muted" : "text-muted-foreground");
+
 export function AppLayout() {
   // The planner link goes back to the programme and year last planned on this device.
   const { memory } = usePlannerMemory();
+  // Every other page belongs to the courses.
+  const onPlanner = useLocation({ select: ({ pathname }) => pathname.startsWith("/planner") });
   const t = useMessages();
   return (
     <div className="mx-auto flex min-h-svh max-w-6xl flex-col px-4">
       <HeadContent />
-      <header className="flex items-center justify-between py-4">
-        <Link to="/" className="flex items-center gap-2.5 font-medium">
-          <span className="flex gap-0.5" aria-hidden>
-            {LOGO_GRADES.map((grade) => (
-              <GradeChip key={grade} grade={grade} />
-            ))}
-          </span>
-          {/* Phones have room for the logo alone. The name still labels the link. */}
-          <span className="sr-only sm:not-sr-only">{t.layout.siteHeading}</span>
-        </Link>
-        <nav className="flex items-center gap-1">
-          <Button variant="ghost" size="sm" asChild>
-            <Link to="/planner" search={memory.last ?? {}} activeOptions={{ includeSearch: false }} activeProps={{ className: "bg-muted" }}>
-              <span className="sm:hidden">{t.layout.planner}</span>
-              <span className="hidden sm:inline">{t.layout.plannerHeading}</span>
-            </Link>
-          </Button>
+      {/* The narrowest screens have no room for all of it on one line. */}
+      <header className="flex flex-wrap items-center justify-between gap-2 py-4">
+        <div className="flex items-center gap-2 sm:gap-6">
+          <Link to="/" className="flex items-center gap-2.5 font-medium">
+            <span className="flex gap-0.5" aria-hidden>
+              {LOGO_GRADES.map((grade) => (
+                <GradeChip key={grade} grade={grade} />
+              ))}
+            </span>
+            {/* Narrow screens have room for the logo alone. The name still labels the link. */}
+            <span className="sr-only md:not-sr-only">{t.layout.siteHeading}</span>
+          </Link>
+          <nav className="flex items-center sm:gap-1">
+            <Button variant="ghost" size="sm" className={sectionClass(!onPlanner)} asChild>
+              <Link to="/" activeOptions={{ exact: true, includeSearch: false }}>
+                {t.layout.courses}
+              </Link>
+            </Button>
+            <Button variant="ghost" size="sm" className={sectionClass(onPlanner)} asChild>
+              <Link to="/planner" search={memory.last ?? {}} activeOptions={{ includeSearch: false }}>
+                <span className="sm:hidden">{t.layout.planner}</span>
+                <span className="hidden sm:inline">{t.layout.plannerHeading}</span>
+              </Link>
+            </Button>
+          </nav>
+        </div>
+        <div className="ml-auto flex items-center gap-1">
           <LanguageSwitcher />
           <ThemePicker />
-        </nav>
+        </div>
       </header>
       <main className="flex-1 pb-16">
         <Outlet />

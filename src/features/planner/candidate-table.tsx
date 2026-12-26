@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRightIcon, CheckIcon, LockIcon, PlusIcon } from "lucide-react";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
 import { cn } from "cn";
 import { PassRateCell, SurveyCell } from "@/components/course-cells";
 import { MetricInfo } from "@/components/metric-label";
@@ -21,15 +21,16 @@ import { laneFill, laneLabel, type LaneFill } from "./lane-words";
 /** Sort headers sit right-aligned over their numbers. */
 const HEADER = "justify-end text-xs text-muted-foreground";
 /**
- * The add button, the course, its pass rate and a course survey question. Phones get narrower numbers, so the name keeps
- * its room. The survey column is at least as wide as its header, which `--survey-column` holds the width of.
+ * The add button, the course, its pass rate and a course survey question. A narrow list gets narrower numbers, so the
+ * name keeps its room. The survey column is at least as wide as its header, which `--survey-column` holds the width of.
  */
 const ROW =
-  "grid grid-cols-[2rem_minmax(0,1fr)_4.25rem_var(--survey-column)] items-center gap-x-2 sm:grid-cols-[2rem_minmax(0,1fr)_5.5rem_minmax(6.5rem,var(--survey-column))] sm:gap-x-3";
-/** Beside both lines of a course. On phones the details below the name take the whole width instead. */
-const BESIDE_COURSE = "row-start-1 sm:row-end-3";
+  "grid grid-cols-[2rem_minmax(0,1fr)_4.25rem_var(--survey-column)] items-center gap-x-2 @xl:grid-cols-[2rem_minmax(0,1fr)_5.5rem_minmax(6.5rem,var(--survey-column))] @xl:gap-x-3";
+/** Beside both lines of a course. In a narrow list the details below the name take the whole width instead. */
+const BESIDE_COURSE = "row-start-1 @xl:row-end-3";
 
 interface CandidateTableProps {
+  ref: Ref<HTMLElement>;
   /** The lane the list shows. */
   lane: Lane;
   /** What the lane holds of the year. */
@@ -53,6 +54,7 @@ interface CandidateTableProps {
  * every student takes, locked.
  */
 export function CandidateTable({
+  ref,
   lane,
   fill,
   master,
@@ -72,16 +74,17 @@ export function CandidateTable({
   // The values of the survey column take 3rem.
   const surveyColumn: CSSProperties & Record<"--survey-column", string> = { "--survey-column": `max(3rem, ${surveyHeaderWidth}px)` };
   return (
-    <section style={surveyColumn}>
-      {/* On phones the study periods scroll away, so this heading sticks and says how full the study period is. */}
-      <div className={cn(ROW, "sticky top-0 z-20 items-end border-b bg-background py-2 sm:static sm:pt-0")}>
+    // The rows follow the width of the list, which is narrow on phones and beside the year on a small window.
+    <section ref={ref} style={surveyColumn} className="@container">
+      {/* On phones the study periods scroll away, so this heading also says how full the study period is. */}
+      <div className={cn(ROW, "sticky top-0 z-20 items-end border-b bg-background py-2")}>
         <h2 className="col-span-2 text-xl font-semibold">
           {laneLabel(lane, t)}{" "}
-          <span className="hidden text-base font-normal text-muted-foreground sm:inline">{t.planner.toChooseFrom(toChoose)}</span>
+          <span className="hidden text-base font-normal text-muted-foreground md:inline">{t.planner.toChooseFrom(toChoose)}</span>
           {filled && (
             <span
               className={cn(
-                "text-sm whitespace-nowrap tabular-nums sm:hidden",
+                "text-sm whitespace-nowrap tabular-nums md:hidden",
                 filled.overfull ? "font-semibold text-grade-u" : "font-normal text-muted-foreground",
               )}
             >
@@ -90,7 +93,7 @@ export function CandidateTable({
           )}
         </h2>
         <SortHeader sortKey="passRate" label={t.list.columns.passRate} sort={sort} dir={dir} onSort={onSort} className={HEADER}>
-          <span className="hidden sm:inline-flex">
+          <span className="hidden @xl:inline-flex">
             <MetricInfo metric="passRate" name={t.list.columns.passRate.toLowerCase()} />
           </span>
         </SortHeader>
@@ -107,7 +110,8 @@ export function CandidateTable({
           <SurveyColumnPicker question={survey} onPick={onPickSurvey} />
         </SortHeader>
       </div>
-      <ul>
+      {/* A new list for each lane and order. The browser would else follow a course to its new place in the list. */}
+      <ul key={`${lane}.${sort}.${dir}`}>
         {listed.map((listedRound) => (
           <Candidate
             key={listedRound.round.key}
@@ -238,7 +242,7 @@ function Candidate(props: CandidateProps) {
           </button>
         )}
       </div>
-      <div className="col-start-2 row-start-1 min-w-0 text-sm leading-snug wrap-break-word sm:self-end sm:text-base">
+      <div className="col-start-2 row-start-1 min-w-0 text-sm leading-snug wrap-break-word @xl:self-end @xl:text-base">
         <span className={cn(!elsewhere && "font-medium")}>
           <CourseLink round={round} courseList={courseList} />
         </span>
@@ -252,7 +256,7 @@ function Candidate(props: CandidateProps) {
           </>
         )}
       </div>
-      <div className="col-start-2 col-end-5 row-start-2 flex min-w-0 flex-col gap-0.5 self-start sm:col-end-3">
+      <div className="col-start-2 col-end-5 row-start-2 flex min-w-0 flex-col gap-0.5 self-start @xl:col-end-3">
         <span className="text-xs text-muted-foreground">{details}</span>
         {warnings.map((warning) => {
           const text = warningText(warning, t);

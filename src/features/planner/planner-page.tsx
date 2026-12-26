@@ -106,6 +106,7 @@ export function PlannerPage() {
                 value={choosingMaster || !current ? "" : String(current.number)}
                 onValueChange={(value) => value && dispatch({ type: "showYear", year: Number(value) })}
                 aria-label={t.planner.yearOfStudy}
+                className="flex-wrap"
               >
                 {years.map(({ number }) => (
                   <ToggleItem key={number} value={String(number)}>
