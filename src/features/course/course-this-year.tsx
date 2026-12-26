@@ -42,7 +42,7 @@ export function CourseThisYear({ placements, plans, programmes: names }: CourseT
   const t = useMessages();
   const { rounds, requirements } = courseYearSummary(placements, t.ruleNames(plans.ruleNames));
   return (
-    <section className="grid gap-x-10 gap-y-3.5 text-sm lg:grid-cols-2">
+    <section className="grid gap-x-10 gap-y-3.5 text-sm md:grid-cols-2 lg:grid-cols-1">
       <div className="flex flex-col gap-1.5">
         <h2 className="text-muted-foreground">
           {rounds.some((r) => r.examiners.length > 0) ? t.course.examiners(plans.academicYear) : plans.academicYear}
