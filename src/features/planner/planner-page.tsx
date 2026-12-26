@@ -11,7 +11,7 @@ import { NO_TRACK } from "@/domain/planner-state";
 import { academicYearOf, MASTER_START_YEAR } from "@/domain/programme-plans";
 import { useMessages } from "@/hooks/use-messages";
 import { StartChooser, TrackChooser } from "./choosers";
-import { AdmissionDetails } from "./admission";
+import { AdmissionRequirements } from "./admission";
 import { ChalmersLink, CourseListLink, Prerequisites, Specialisations } from "./master-details";
 import { MasterPicker, MastersNotPublished } from "./master-picker";
 import { ProgrammeSearch } from "./programme-search";
@@ -65,12 +65,12 @@ export function PlannerPage() {
         )}
         {masterAccreditation && <Specialisations names={masterAccreditation.specialisations} className="text-sm" />}
         {admission && (
-          <AdmissionDetails
+          <AdmissionRequirements
             check={admission}
             guide={guide}
-            programmeName={programme.name}
             masterStart={cohort.masterStart}
             periodsOf={(code) => periodsThisYear(catalog, code)}
+            className="text-sm"
           />
         )}
         {master && master.prerequisites.length > 0 && (

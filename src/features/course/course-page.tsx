@@ -1,22 +1,24 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useCanGoBack, useRouter } from "@tanstack/react-router";
-import { ArrowDownIcon, ArrowLeftIcon, ArrowUpRightIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowUpRightIcon } from "lucide-react";
 import { cn } from "cn";
-import { ToggleDetail, ToggleItem } from "@/components/toggle-item";
+import { GradeBar, GradeTally } from "@/components/grade";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ToggleGroup } from "@/components/ui/toggle-group";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { catalogQuery, courseQuery } from "@/data/queries";
-import { normalize } from "@/domain/names";
-import { latestExam } from "@/domain/course-stats";
+import { latestExam, type Part } from "@/domain/course-stats";
 import { papersOfPart } from "@/domain/exam-papers";
+import { attemptsOf, passRateOf, sumCounts } from "@/domain/grades";
+import { normalize } from "@/domain/names";
 import { roundsThisYear } from "@/domain/programme-plans";
 import { useLanguage } from "@/hooks/use-language";
+import { useCanHover } from "@/hooks/use-media-query";
 import { useMessages } from "@/hooks/use-messages";
-import { GradeBreakdown, OtherInstances, OtherParts } from "./course-sections";
-import { ALL_ROUNDS, CourseSurvey, SURVEY_ID } from "./course-survey";
+import { OtherInstances } from "./course-sections";
+import { CourseSurvey } from "./course-survey";
 import { CourseThisYear } from "./course-this-year";
-import { ExamPapers, PAPERS_ID } from "./exam-papers";
+import { ExamPapers } from "./exam-papers";
 import { ExamTimeline } from "./exam-timeline";
 import { StatStrip } from "./stat-strip";
 
@@ -61,9 +63,9 @@ export function CoursePage() {
   const goBack = () => (canGoBack ? router.history.back() : navigate({ to: "/" }));
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-8">
       <div className={cn("grid grid-cols-1 gap-6 lg:gap-x-10", detail.placements.length > 0 && COLUMNS)}>
-        <header className="flex flex-col gap-6">
+        <header className="flex flex-col gap-5">
           <Button variant="ghost" size="sm" className="-ml-2 self-start" onClick={goBack}>
             <ArrowLeftIcon />
             {t.course.back}
@@ -79,26 +81,17 @@ export function CoursePage() {
               )}
               {credits !== undefined && <span className="tabular-nums">{t.credits(credits)}</span>}
               {course.ended && <Badge variant="secondary">{t.course.ended}</Badge>}
-            </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm/6 text-muted-foreground">
               {detail.hasSyllabus && (
                 <a
                   href={t.chalmers.syllabus(code)}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-0.5 underline-offset-4 hover:text-foreground hover:underline"
+                  className="inline-flex items-center gap-0.5 text-sm underline-offset-4 hover:text-foreground hover:underline"
                 >
                   {t.course.syllabus}
                   <ArrowUpRightIcon className="size-3.5" />
                 </a>
               )}
-              {detail.evaluations.length > 0 && (
-                // The rating counts every round, so the survey opens on all of them.
-                <SectionLink hash={SURVEY_ID} survey={ALL_ROUNDS}>
-                  {t.survey.title}
-                </SectionLink>
-              )}
-              {detail.papers.length > 0 && <SectionLink hash={PAPERS_ID}>{t.papers.count(detail.papers.length)}</SectionLink>}
             </div>
           </div>
         </header>
@@ -114,24 +107,7 @@ export function CoursePage() {
         {part ? (
           <section className="flex flex-col gap-3 lg:col-span-full">
             {detail.parts.length > 1 && (
-              <ToggleGroup
-                type="single"
-                variant="outline"
-                size="sm"
-                value={String(selected)}
-                onValueChange={(value) => value && showPart(Number(value))}
-                className="flex-wrap"
-              >
-                {detail.parts.slice(0, MAX_PART_TABS).map((p, index) => {
-                  const partCredits = moduleCredits.get(p.code);
-                  return (
-                    <ToggleItem key={index} value={String(index)}>
-                      {t.part(p.type)}
-                      {partCredits !== undefined && <ToggleDetail>{t.credits(partCredits)}</ToggleDetail>}
-                    </ToggleItem>
-                  );
-                })}
-              </ToggleGroup>
+              <PartTabs parts={detail.parts} selected={selected} moduleCredits={moduleCredits} onSelect={showPart} />
             )}
             <ExamTimeline
               key={`${code} ${selected}`}
@@ -146,32 +122,68 @@ export function CoursePage() {
         )}
       </div>
 
-      <div className={cn("grid gap-10 pt-2", detail.papers.length > 0 && COLUMNS)}>
-        <ExamPapers key={code} papers={detail.papers} parts={detail.parts} otherInstances={otherInstances} selected={sitting} />
-        <div className={cn("grid content-start gap-10 md:grid-cols-2", detail.papers.length > 0 && "lg:grid-cols-1")}>
-          {part && <GradeBreakdown part={part} />}
-          <OtherParts parts={detail.parts} selected={selected} />
-        </div>
-      </div>
-      <CourseSurvey rounds={detail.evaluations} selected={survey} onSelect={setSurvey} fetchedAt={snapshot.evaluationsFetchedAt} />
+      <CourseSurvey rounds={detail.evaluations} selected={survey} onSelect={setSurvey} />
+      <ExamPapers key={code} papers={detail.papers} parts={detail.parts} selected={sitting} />
       <OtherInstances courses={otherInstances} programmes={snapshot.programmes} />
     </div>
   );
 }
 
-/** Links to a section further down, with a survey round picked if given. It replaces the history entry, so the back button still leaves the course. */
-function SectionLink({ hash, survey, children }: { hash: string; survey?: string; children: string }) {
+interface PartTabsProps {
+  parts: readonly Part[];
+  selected: number;
+  moduleCredits: ReadonlyMap<string, number>;
+  onSelect: (index: number) => void;
+}
+
+/** Tab strip over a course's examination parts, each showing its overall pass rate and grade distribution. */
+function PartTabs({ parts, selected, moduleCredits, onSelect }: PartTabsProps) {
+  const t = useMessages();
+  const canHover = useCanHover();
   return (
-    <Link
-      from={route.id}
-      to="."
-      search={(prev) => ({ ...prev, ...(survey && { survey }) })}
-      hash={hash}
-      replace
-      className="inline-flex items-center gap-0.5 tabular-nums underline-offset-4 hover:text-foreground hover:underline"
-    >
-      {children}
-      <ArrowDownIcon className="size-3.5" />
-    </Link>
+    <div role="tablist" className="flex flex-wrap gap-x-1 gap-y-1 border-b">
+      {parts.slice(0, MAX_PART_TABS).map((p, index) => {
+        const isSelected = index === selected;
+        const partCredits = moduleCredits.get(p.code);
+        const counts = sumCounts(p.sittings.map((s) => s.grades));
+        const total = attemptsOf(counts);
+        const tab = (
+          <button
+            key={index}
+            type="button"
+            role="tab"
+            aria-selected={isSelected}
+            onClick={() => onSelect(index)}
+            className={cn(
+              "-mb-px flex flex-col items-start gap-1 border-b-2 px-3 py-2 text-left text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              isSelected
+                ? "border-foreground font-medium text-foreground"
+                : "border-transparent text-muted-foreground hover:border-border hover:text-foreground",
+            )}
+          >
+            <span className="flex items-baseline gap-1.5">
+              <span>{t.part(p.type)}</span>
+              {partCredits !== undefined && (
+                <span className="text-xs font-normal text-muted-foreground tabular-nums">{t.credits(partCredits)}</span>
+              )}
+            </span>
+            <span className="flex items-center gap-2 text-xs font-normal text-muted-foreground tabular-nums">
+              <span>{t.format.percent(passRateOf(counts))}</span>
+              <GradeBar grades={counts} interactive={false} className={cn("h-1.5 w-14", !isSelected && "opacity-70")} />
+            </span>
+          </button>
+        );
+        if (!canHover) return tab;
+        return (
+          <Tooltip key={index}>
+            <TooltipTrigger asChild>{tab}</TooltipTrigger>
+            <TooltipContent className="flex-col items-start gap-1.5 tabular-nums">
+              <span>{t.course.allGrades(total)}</span>
+              <GradeTally grades={counts} />
+            </TooltipContent>
+          </Tooltip>
+        );
+      })}
+    </div>
   );
 }

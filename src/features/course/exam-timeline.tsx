@@ -190,7 +190,6 @@ export function ExamTimeline({ part, papers, selected, onSelect }: ExamTimelineP
             <GradeChip key={grade} grade={grade} />
           ))}
         </span>
-        <p>{t.course.columnWidth}</p>
         {items.some((item) => daysWithPaper.has(item.date)) && (
           <p className="flex items-center gap-2">
             <span className="w-4 shrink-0 bg-foreground" style={{ height: MARK_HEIGHT }} aria-hidden />

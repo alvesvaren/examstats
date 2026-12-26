@@ -266,8 +266,3 @@ export function gradesOfPaper({ date, kind }: ExamPaper, parts: readonly Part[])
 /** The papers of `part`'s exams. Labs and hand-ins have none, even when their results are from the day of an exam. */
 export const papersOfPart = (papers: readonly ExamPaper[], part: Part) =>
   isExam(part) ? papers.filter(({ kind }) => kind === "exam") : [];
-
-/** The sites `papers` link to, such as "chalmerstenta.se", in the order they first appear. */
-export const hostsOf = (papers: readonly ExamPaper[]) => [
-  ...new Set(papers.map((paper) => new URL(linkOf(paper)).host.replace(/^www\./, ""))),
-];

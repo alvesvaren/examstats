@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import type { ComponentProps } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { HeadContent, Link, Outlet, useLocation, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { ArrowUpIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
 import { cn } from "cn";
@@ -13,6 +14,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { catalogQuery } from "@/data/queries";
 import { LANGUAGES, languageSchema } from "@/domain/names";
 import { setLanguage, useLanguage } from "@/hooks/use-language";
 import { useMessages } from "@/hooks/use-messages";
@@ -116,7 +119,10 @@ export function AppLayout() {
   const { memory } = usePlannerMemory();
   // Every other page belongs to the courses.
   const onPlanner = useLocation({ select: ({ pathname }) => pathname.startsWith("/planner") });
+  const language = useLanguage();
+  const { data: catalog } = useQuery(catalogQuery(language));
   const t = useMessages();
+  const surveysFetched = catalog ? t.layout.fetchedOn(t.format.day(catalog.evaluationsFetchedAt)) : undefined;
   return (
     <div className="mx-auto flex min-h-svh max-w-6xl flex-col px-4">
       <HeadContent />
@@ -158,7 +164,18 @@ export function AppLayout() {
         <p>
           {t.layout.dataFrom} <FooterLink href="https://stats.ftek.se">stats.ftek.se</FooterLink>,{" "}
           <FooterLink href="https://www.chalmers.se">chalmers.se</FooterLink> {t.layout.and}{" "}
-          <FooterLink href={t.chalmers.surveys}>{t.layout.surveys}</FooterLink>
+          {surveysFetched ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <FooterLink href={t.chalmers.surveys}>{t.layout.surveys}</FooterLink>
+              </TooltipTrigger>
+              <TooltipContent>{surveysFetched}</TooltipContent>
+            </Tooltip>
+          ) : (
+            <FooterLink href={t.chalmers.surveys}>{t.layout.surveys}</FooterLink>
+          )}
+          . {t.layout.examsFrom} Canvas, <FooterLink href="https://ftek.se">ftek.se</FooterLink>,{" "}
+          <FooterLink href="https://chalmerstenta.se">chalmerstenta.se</FooterLink>, {t.layout.examContributors}.
         </p>
         <p>
           <FooterLink href="https://github.com/alvesvaren/examstats">GitHub</FooterLink>
@@ -169,12 +186,8 @@ export function AppLayout() {
   );
 }
 
-function FooterLink({ href, children }: { href: string; children: ReactNode }) {
-  return (
-    <a href={href} className="underline underline-offset-4 hover:text-foreground">
-      {children}
-    </a>
-  );
+function FooterLink({ className, ...props }: ComponentProps<"a">) {
+  return <a className={cn("underline underline-offset-4 hover:text-foreground", className)} {...props} />;
 }
 
 export function PageSkeleton() {

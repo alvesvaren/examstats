@@ -1,5 +1,7 @@
-import { CheckIcon, ExternalLinkIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, ExternalLinkIcon, XIcon } from "lucide-react";
+import { Fragment, type ReactNode } from "react";
 import { cn } from "cn";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   coursesOf,
   type AdmissionCheck,
@@ -13,6 +15,7 @@ import type { Language } from "@/domain/names";
 import type { MarkedAdmissionRule } from "@/domain/planner";
 import { academicYearOf, type StudyPeriod } from "@/domain/programme-plans";
 import { useLanguage } from "@/hooks/use-language";
+import { useCanHover } from "@/hooks/use-media-query";
 import { useMessages } from "@/hooks/use-messages";
 import type { Messages } from "@/lib/i18n/en";
 import { RuleMarker, RuleRow } from "./degree-marks";
@@ -20,17 +23,22 @@ import { RuleMarker, RuleRow } from "./degree-marks";
 type Names = PublishedEligibility["names"];
 type CourseLabel = (course: GuideCourse) => string;
 
+/** Course name in `language`: Chalmers' name, or else the guide's. */
+function courseName(course: GuideCourse, names: Names, language: Language, preferredCodes: readonly string[] = course.codes) {
+  const named = [...preferredCodes, ...course.codes].map((code) => names[code]).find((n) => n !== undefined);
+  return named ? (language === "sv" ? named.swedishName : named.name) : course.name;
+}
+
 /**
  * Names a course of the guide in `language`: Chalmers' name, or else the guide's, with the codes of it that `planned`
  * holds, or else every code the guide gives it.
  */
 const courseLabel =
   (names: Names, language: Language, planned: ReadonlySet<string>): CourseLabel =>
-  ({ codes, name }) => {
-    const inPlans = codes.filter((code) => planned.has(code));
-    const shown = inPlans.length > 0 ? inPlans : codes;
-    const named = [...shown, ...codes].map((code) => names[code]).find((n) => n !== undefined);
-    return `${named ? (language === "sv" ? named.swedishName : named.name) : name} (${shown.join("/")})`;
+  (course) => {
+    const inPlans = course.codes.filter((code) => planned.has(code));
+    const shown = inPlans.length > 0 ? inPlans : course.codes;
+    return `${courseName(course, names, language, shown)} (${shown.join("/")})`;
   };
 
 /** A rule in words: a course, "A or B", "A and B", "2 of A; B; C", and the courses of an alternative in brackets. */
@@ -54,6 +62,13 @@ function ruleText(rule: CourseRule, label: CourseLabel, t: Messages): string {
 const plannedCodes = ({ held, late, offered, offeredLate }: Clause) =>
   new Set([...held, ...late, ...offered, ...offeredLate].map((c) => c.code));
 
+/** Groups offered rounds by year of study, formatting their periods. */
+const groupByYear = (rounds: readonly OfferedCourse[], t: Messages) =>
+  [...Map.groupBy(rounds, (r) => r.year)].map(([year, inYear]) => ({
+    year,
+    periods: [...new Set(inYear.map((r) => t.periods(r.periods)))],
+  }));
+
 /** The words for the guide's clauses and courses in the language shown. */
 function useAdmissionWords(names: Names) {
   const t = useMessages();
@@ -65,93 +80,191 @@ function useAdmissionWords(names: Names) {
     course: courseLabel(names, language, new Set()),
     /** Where the plans have some courses: each course's code, and the study periods of its rounds in each year of study. */
     places: (courses: readonly OfferedCourse[]) =>
-      [...Map.groupBy(courses, (c) => c.code)].map(([code, rounds]) =>
-        t.planner.admission.courseIn(
-          code,
-          [...Map.groupBy(rounds, (r) => r.year)].map(([year, inYear]) => ({ year, periods: inYear.map((r) => t.periods(r.periods)) })),
-        ),
-      ),
+      [...Map.groupBy(courses, (c) => c.code)].map(([code, rounds]) => t.planner.admission.courseIn(code, groupByYear(rounds, t))),
   };
 }
-
-/** Whether an eligibility check passes: the compulsory courses suffice, or the plan holds the courses it names. */
-const passes = ({ eligibility }: AdmissionCheck) =>
-  eligibility.kind === "compulsory" || (eligibility.kind === "courses" && eligibility.met);
-
-/** The requirements a check still misses. */
-const missingOf = ({ eligibility }: AdmissionCheck) => (eligibility.kind === "courses" ? eligibility.clauses.filter((c) => !c.met) : []);
 
 /** Whether only a course outside the programme's plans meets a requirement, so no choice within the plan can. */
 const isOutside = (clause: Clause) => clause.reach === "outside";
 
-/**
- * Green once met, red while the plans can meet more, muted when only courses outside them are missing or the planner
- * does not check it.
- */
-const statusClass = (check: AdmissionCheck) =>
-  passes(check) ? "font-medium text-met" : missingOf(check).some((c) => !isOutside(c)) ? "text-grade-u" : "text-muted-foreground";
-
-function Met() {
-  return <CheckIcon className="mr-0.5 inline size-[1em] align-[-0.15em]" aria-hidden />;
+/** When a course runs: its rounds in the student's plans if any, otherwise this year's periods from the catalog. */
+function courseSchedule(course: GuideCourse, clause: Clause, periodsOf: (code: string) => readonly StudyPeriod[], t: Messages) {
+  const rounds = [...clause.held, ...clause.late, ...clause.offered, ...clause.offeredLate].filter((r) => course.codes.includes(r.code));
+  if (rounds.length > 0) return t.planner.admission.whenInPlans(groupByYear(rounds, t));
+  const running = course.codes.map((code) => ({ code, periods: periodsOf(code) })).find(({ periods }) => periods.length > 0);
+  return running ? t.planner.admission.runsIn(running.code, t.periods(running.periods)) : t.planner.admission.notThisYear(course.codes[0]!);
 }
 
-interface AdmissionSummaryProps {
-  check: AdmissionCheck;
+/** A single course code with a tooltip showing its full name and when it runs. */
+function RequirementCode({
+  course,
+  clause,
+  names,
+  periodsOf,
+}: {
+  course: GuideCourse;
+  clause: Clause;
   names: Names;
-  className?: string;
+  periodsOf: (code: string) => readonly StudyPeriod[];
+}) {
+  const t = useMessages();
+  const language = useLanguage();
+  const canHover = useCanHover();
+  const planned = plannedCodes(clause);
+  const inPlans = course.codes.filter((code) => planned.has(code));
+  const shown = inPlans.length > 0 ? inPlans : course.codes;
+  const codeText = shown.join("/");
+  if (!canHover) return <span className="tabular-nums">{codeText}</span>;
+  const name = courseName(course, names, language, shown);
+  const when = courseSchedule(course, clause, periodsOf, t);
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="tabular-nums underline decoration-current/40 decoration-dotted underline-offset-2">{codeText}</span>
+      </TooltipTrigger>
+      <TooltipContent className="flex-col items-start gap-0.5">
+        <span className="font-medium">{name}</span>
+        <span className="text-muted-foreground">{when}</span>
+      </TooltipContent>
+    </Tooltip>
+  );
 }
 
-/** Whether a student's plan meets the entry requirements of a master's programme, in a line for its card. */
-export function AdmissionSummary({ check, names, className }: AdmissionSummaryProps) {
+/** Compact code representation of a clause's rule for the summary line. */
+function RuleCodes({
+  rule,
+  clause,
+  names,
+  periodsOf,
+}: {
+  rule: CourseRule;
+  clause: Clause;
+  names: Names;
+  periodsOf: (code: string) => readonly StudyPeriod[];
+}): ReactNode {
   const t = useMessages();
-  const words = useAdmissionWords(names);
-  const { summary } = t.planner.admission;
-  const { eligibility } = check;
-  const text =
-    eligibility.kind !== "courses"
-      ? summary[eligibility.kind]
-      : eligibility.met
-        ? summary.met
-        : summary.missing(missingOf(check).map((c) => (isOutside(c) ? summary.outside(words.clause(c)) : words.clause(c))));
+  switch (rule.kind) {
+    case "course":
+      return <RequirementCode course={rule} clause={clause} names={names} periodsOf={periodsOf} />;
+    case "any":
+      return rule.of.map((r, i) => (
+        <Fragment key={i}>
+          {i > 0 && " / "}
+          <RuleCodes rule={r} clause={clause} names={names} periodsOf={periodsOf} />
+        </Fragment>
+      ));
+    case "all":
+      return rule.of.map((r, i) => (
+        <Fragment key={i}>
+          {i > 0 && " + "}
+          <RuleCodes rule={r} clause={clause} names={names} periodsOf={periodsOf} />
+        </Fragment>
+      ));
+    case "atLeast":
+      return (
+        <>
+          {t.planner.admission.atLeastShort(rule.count)}{" "}
+          {rule.of.map((r, i) => (
+            <Fragment key={i}>
+              {i > 0 && ", "}
+              <RuleCodes rule={r} clause={clause} names={names} periodsOf={periodsOf} />
+            </Fragment>
+          ))}
+        </>
+      );
+  }
+}
+
+/** Neutral check for met requirements, red cross for missing ones (readable without relying on green/red alone). */
+function ClauseBadge({ clause, names, periodsOf }: { clause: Clause; names: Names; periodsOf: (code: string) => readonly StudyPeriod[] }) {
   return (
-    <span className={cn("block", statusClass(check), className)}>
-      {passes(check) && <Met />}
-      {text}
+    <span className={cn("inline-flex items-center gap-0.5", clause.met ? "text-foreground" : "text-grade-u")}>
+      {clause.met ? (
+        <CheckIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      ) : (
+        <XIcon className="size-3.5 shrink-0" aria-hidden />
+      )}
+      <span>
+        <RuleCodes rule={clause.withinPlans} clause={clause} names={names} periodsOf={periodsOf} />
+      </span>
     </span>
   );
 }
 
-interface AdmissionDetailsProps {
+interface AdmissionRequirementsProps {
   check: AdmissionCheck;
   guide: Pick<PublishedEligibility, "academicYear" | "source" | "names">;
-  /** The programme whose compulsory courses meet the requirements when the guide says they do. */
-  programmeName: string;
   /** The calendar year the student's master's programme starts in. */
   masterStart: number;
   /** The study periods a course runs in this academic year, by its code. */
   periodsOf: (code: string) => readonly StudyPeriod[];
+  className?: string;
 }
 
 /**
- * What admission to the chosen master's programme asks of the student's plan, by Chalmers' eligibility guide: whether
- * the plan meets it, what is missing and where the plans offer it, and when a course counts.
+ * Compact, expandable admission requirements: hidden when compulsory courses suffice, otherwise an expandable
+ * summary of required course codes with check/cross icons and hover tooltips, expanding to a full bullet list with
+ * schedules, late-course warnings, and the eligibility guide link.
  */
-export function AdmissionDetails({ check, guide, programmeName, masterStart, periodsOf }: AdmissionDetailsProps) {
+export function AdmissionRequirements({ check, guide, masterStart, periodsOf, className }: AdmissionRequirementsProps) {
   const t = useMessages();
   const words = t.planner.admission;
   const { clause, course, places } = useAdmissionWords(guide.names);
   const { eligibility, recommended, corrections, fit } = check;
-  const missing = missingOf(check);
-  const inPlans = missing.filter((c) => !isOutside(c));
-  const outside = missing.filter(isOutside);
-  const status = {
-    compulsory: words.compulsory(programmeName),
-    courses: missing.length === 0 ? words.met : inPlans.length > 0 ? words.missing : words.metInPlans,
-    regulations: words.regulations,
-    words: words.words,
-  }[eligibility.kind];
-  /** When each course of a requirement that the plans do not have runs this year, by the first of its codes that does. */
-  const runs = (c: Clause) => {
+
+  if (eligibility.kind === "compulsory" && recommended.length === 0 && corrections.length === 0) return null;
+
+  const guideLink = (
+    <a
+      href={guide.source}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-1 text-foreground underline-offset-4 hover:underline"
+    >
+      {words.guideShort(guide.academicYear)}
+      <ExternalLinkIcon className="size-3" />
+    </a>
+  );
+
+  if (eligibility.kind === "compulsory") {
+    return (
+      <div className={cn("flex max-w-prose flex-col gap-1 text-muted-foreground", className)}>
+        {recommended.length > 0 && <p>{words.recommended(recommended.map(course))}</p>}
+        {corrections.map(({ guide: line, corrected }) => (
+          <p key={line} className="text-xs">
+            {words.corrected(line, corrected)}
+          </p>
+        ))}
+      </div>
+    );
+  }
+
+  if (eligibility.kind === "regulations") {
+    return (
+      <p className={cn("text-muted-foreground", className)}>
+        {words.summary.regulations} <span className="ml-1">{guideLink}</span>
+      </p>
+    );
+  }
+
+  if (eligibility.kind === "words") {
+    return (
+      <details className={cn("group max-w-prose", className)}>
+        <summary className="flex w-fit cursor-pointer list-none items-center gap-1 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+          <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-open:rotate-90" />
+          <span>{words.summary.words}</span>
+        </summary>
+        <div className="mt-1.5 flex flex-col gap-1.5 pl-4 text-muted-foreground">
+          <p className="whitespace-pre-line">{eligibility.text}</p>
+          {fit === "earlier" && <p className="text-xs">{words.guideEarlier(academicYearOf(masterStart))}</p>}
+          <p className="text-xs">{guideLink}</p>
+        </div>
+      </details>
+    );
+  }
+
+  /** When each course of a requirement that the plans do not have runs this year. */
+  const outsideRuns = (c: Clause) => {
     const planned = plannedCodes(c);
     const lines = coursesOf(c.rule)
       .filter(({ codes }) => !codes.some((code) => planned.has(code)))
@@ -162,65 +275,81 @@ export function AdmissionDetails({ check, guide, programmeName, masterStart, per
     return [...new Set(lines)].join(" · ");
   };
 
+  const hasOutside = eligibility.clauses.some((c) => !c.met && isOutside(c));
+  const lateWarnings = eligibility.clauses.flatMap((c) =>
+    c.met
+      ? []
+      : [
+          ...c.late.map((late) => words.late(late.code, t.periods(late.periods))),
+          ...(c.reach === "late" && c.late.length === 0 ? [words.onlyLateShort(places(c.offeredLate))] : []),
+        ],
+  );
+
   return (
-    <section aria-label={words.heading} className="flex max-w-prose flex-col gap-1 text-sm">
-      <p className={statusClass(check)}>
-        {passes(check) && <Met />}
-        {status}
-      </p>
-      {eligibility.kind === "words" && <p className="whitespace-pre-line text-muted-foreground">{eligibility.text}</p>}
-      {inPlans.length > 0 && (
-        <ul className="flex list-disc flex-col gap-1 pl-5">
-          {inPlans.map((c) => (
-            <li key={clause(c)}>
-              {clause(c)}
-              {(c.offered.length > 0 || c.late.length === 0) && (
-                <span className="block text-xs text-muted-foreground">
-                  {c.offered.length > 0 ? words.offeredIn(places(c.offered)) : words.onlyLate(places(c.offeredLate))}
-                </span>
-              )}
-              {c.late.map((late) => (
-                <span key={late.code} className="block text-xs text-grade-u">
-                  {words.late(late.code, t.periods(late.periods))}
-                </span>
-              ))}
-            </li>
+    <div className={cn("flex max-w-prose flex-col gap-1", className)}>
+      <details className="group">
+        <summary className="flex w-fit cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+          <span className="inline-flex items-center gap-1">
+            <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-open:rotate-90" />
+            <span>{words.requires}</span>
+          </span>
+          {eligibility.clauses.map((c, index) => (
+            <ClauseBadge key={index} clause={c} names={guide.names} periodsOf={periodsOf} />
           ))}
-        </ul>
-      )}
-      {outside.length > 0 && (
-        <div className="flex flex-col gap-1">
-          <p>{words.outside}</p>
-          <ul className="flex list-disc flex-col gap-1 pl-5">
-            {outside.map((c) => (
-              <li key={clause(c)}>
-                {clause(c)}
-                <span className="block text-xs text-muted-foreground">{runs(c)}</span>
-              </li>
-            ))}
+        </summary>
+        <div className="mt-1.5 flex flex-col gap-1.5 pl-4">
+          <ul className="flex flex-col gap-1.5">
+            {eligibility.clauses.map((c, index) => {
+              const schedule = c.met
+                ? c.held.length > 0
+                  ? places(c.held).join(" · ")
+                  : null
+                : isOutside(c)
+                  ? `${words.outside} · ${outsideRuns(c)}`
+                  : c.offered.length > 0
+                    ? words.offeredIn(places(c.offered))
+                    : c.offeredLate.length > 0
+                      ? words.onlyLateShort(places(c.offeredLate))
+                      : null;
+              return (
+                <li key={index} className="flex items-start gap-1.5">
+                  {c.met ? (
+                    <CheckIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                  ) : (
+                    <XIcon className="mt-0.5 size-3.5 shrink-0 text-grade-u" aria-hidden />
+                  )}
+                  <span className="min-w-0">
+                    <span className={cn(c.met ? "text-muted-foreground" : "text-foreground")}>{clause(c)}</span>
+                    {schedule && <span className="block text-xs text-muted-foreground">{schedule}</span>}
+                    {c.late.map((late) => (
+                      <span key={late.code} className="block text-xs text-grade-u">
+                        {words.late(late.code, t.periods(late.periods))}
+                      </span>
+                    ))}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
-          <p className="text-xs text-muted-foreground">{words.outsideHint}</p>
+          {hasOutside && <p className="text-xs text-muted-foreground">{words.outsideHint}</p>}
+          {recommended.length > 0 && <p className="text-xs text-muted-foreground">{words.recommended(recommended.map(course))}</p>}
+          {corrections.map(({ guide: line, corrected }) => (
+            <p key={line} className="text-xs text-muted-foreground">
+              {words.corrected(line, corrected)}
+            </p>
+          ))}
+          {fit === "earlier" && <p className="text-xs text-muted-foreground">{words.guideEarlier(academicYearOf(masterStart))}</p>}
+          <p className="text-xs text-muted-foreground">{guideLink}</p>
+        </div>
+      </details>
+      {lateWarnings.length > 0 && (
+        <div className="flex flex-col gap-0.5 pl-4 text-xs text-grade-u">
+          {lateWarnings.map((warning) => (
+            <p key={warning}>{warning}</p>
+          ))}
         </div>
       )}
-      {recommended.length > 0 && <p className="text-muted-foreground">{words.recommended(recommended.map(course))}</p>}
-      {corrections.map(({ guide: line, corrected }) => (
-        <p key={line} className="text-xs text-muted-foreground">
-          {words.corrected(line, corrected)}
-        </p>
-      ))}
-      <p className="text-xs text-muted-foreground">
-        {words.deadline} {fit === "earlier" && words.guideEarlier(academicYearOf(masterStart))}{" "}
-        <a
-          href={guide.source}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1 text-foreground underline-offset-4 hover:underline"
-        >
-          {words.guide(guide.academicYear)}
-          <ExternalLinkIcon className="size-3" />
-        </a>
-      </p>
-    </section>
+    </div>
   );
 }
 
@@ -229,10 +358,11 @@ interface AdmissionRuleProps {
   /** The master's programme's code. */
   master: string;
   names: Names;
+  onHighlight?: (active: boolean) => void;
 }
 
 /** A requirement for admission to the master's programme as a rule of the year, and how far the plan goes towards it. */
-export function AdmissionRule({ rule, master, names }: AdmissionRuleProps) {
+export function AdmissionRule({ rule, master, names, onHighlight }: AdmissionRuleProps) {
   const t = useMessages();
   const words = t.planner.admission.rule;
   const { clause } = useAdmissionWords(names);
@@ -251,6 +381,7 @@ export function AdmissionRule({ rule, master, names }: AdmissionRuleProps) {
       text={text}
       progress={t.of(t.format.number(have), t.format.count(need))}
       done={met}
+      onHighlight={onHighlight}
     />
   );
 }

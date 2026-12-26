@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Part } from "./course-stats.ts";
-import { gradesOfPaper, hostsOf, papersByCourse, papersOf, papersOfPart, type ExamPaper } from "./exam-papers.ts";
+import { gradesOfPaper, papersByCourse, papersOf, papersOfPart, type ExamPaper } from "./exam-papers.ts";
 
 const paper = (date: string | null, overrides: Partial<ExamPaper> = {}): ExamPaper => ({
   date,
@@ -203,12 +203,5 @@ describe("papersOfPart", () => {
     const papers = [exam, paper("2019-01-15", { kind: "quiz" })];
     expect(papersOfPart(papers, part("Tentamen", "2019-01-15", 7))).toEqual([exam]);
     expect(papersOfPart(papers, part("Laboration", "2019-01-15", 1))).toEqual([]);
-  });
-});
-
-describe("hostsOf", () => {
-  it("names each site once, without www", () => {
-    const papers = ["https://a.example/1.pdf", "https://www.b.example/2.pdf", "https://a.example/3.pdf"];
-    expect(hostsOf(papers.map((url) => paper(null, { paper: url })))).toEqual(["a.example", "b.example"]);
   });
 });

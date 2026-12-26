@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { LockIcon } from "lucide-react";
 import { useState } from "react";
 import { cn } from "cn";
@@ -6,9 +5,8 @@ import { GradeBar } from "@/components/grade";
 import { ToggleDetail, ToggleItem } from "@/components/toggle-item";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup } from "@/components/ui/toggle-group";
-import type { CatalogCourse } from "@/domain/catalog";
 import type { Part } from "@/domain/course-stats";
-import { gradesOfPaper, hostsOf, linkOf, PAPER_KINDS, type ExamPaper, type PaperKind } from "@/domain/exam-papers";
+import { gradesOfPaper, linkOf, PAPER_KINDS, type ExamPaper, type PaperKind } from "@/domain/exam-papers";
 import { attemptsOf, passRateOf, type GradeCounts } from "@/domain/grades";
 import { useMessages } from "@/hooks/use-messages";
 import { SectionTitle } from "./course-sections";
@@ -23,44 +21,25 @@ interface ExamPapersProps {
   /** Newest first. */
   papers: readonly ExamPaper[];
   parts: readonly Part[];
-  /** The same course under other codes. A course that changed code has its older exams there. */
-  otherInstances: readonly CatalogCourse[];
   /** The day of the exam picked in the timeline. */
   selected: string | undefined;
 }
 
-/** Where the course page's header links to. */
-export const PAPERS_ID = "papers";
-
-/** Old exams of the course, and links to the other codes of the course that have some. */
-export function ExamPapers({ papers, parts, otherInstances, selected }: ExamPapersProps) {
+/** Old exams of the course, newest first, with how each exam went. */
+export function ExamPapers({ papers, parts, selected }: ExamPapersProps) {
   const t = useMessages();
-  const withPapers = otherInstances.filter((course) => course.paperCount > 0);
-  if (!papers.length && !withPapers.length) return null;
+  if (!papers.length) return null;
   return (
-    <section id={PAPERS_ID} className="scroll-mt-6">
-      <SectionTitle>{t.papers.title}</SectionTitle>
-      {papers.length > 0 && <PaperList papers={papers} parts={parts} selected={selected} />}
-      {withPapers.length > 0 && (
-        <p className={cn("flex flex-wrap gap-x-3 gap-y-1 text-sm", papers.length > 0 && "mt-3")}>
-          <span className="text-muted-foreground">{t.papers.otherCodes}</span>
-          {withPapers.map((course) => (
-            <Link
-              key={course.code}
-              to="/course/$code"
-              params={{ code: course.code }}
-              className="tabular-nums underline underline-offset-4 hover:text-muted-foreground"
-            >
-              {t.papers.countOf(course.code, course.paperCount)}
-            </Link>
-          ))}
-        </p>
-      )}
+    <section>
+      <SectionTitle>
+        {t.papers.title} <span className="font-normal text-muted-foreground tabular-nums">({t.papers.countShort(papers.length)})</span>
+      </SectionTitle>
+      <PaperList papers={papers} parts={parts} selected={selected} />
     </section>
   );
 }
 
-type PaperListProps = Pick<ExamPapersProps, "papers" | "parts" | "selected">;
+type PaperListProps = ExamPapersProps;
 
 /** Links to papers and their solutions on other sites, with how each exam went. Quizzes have a list of their own. */
 function PaperList({ papers, parts, selected }: PaperListProps) {
@@ -89,9 +68,8 @@ function PaperList({ papers, parts, selected }: PaperListProps) {
         </ToggleGroup>
       )}
       <PaperTable key={kind} papers={byKind.get(kind) ?? []} parts={parts} selected={selected} />
-      <p className="mt-3 text-xs text-muted-foreground">{t.papers.source(hostsOf(papers))}</p>
       {papers.some((paper) => paper.needsLogin) && (
-        <p className="mt-1 text-xs text-muted-foreground">
+        <p className="mt-2 text-xs text-muted-foreground">
           <LockIcon className="mr-1 inline size-3 align-[-0.125em]" aria-hidden />
           {t.papers.loginNote}
         </p>

@@ -69,12 +69,16 @@ export type SurveyAnswers = z.infer<typeof surveyAnswersSchema>;
 export type EvaluationRound = z.infer<typeof evaluationRoundSchema>;
 export type EvaluationFile = z.infer<typeof evaluationFileSchema>;
 
-/** Mean of one question over several rounds, weighted by answers, or null when no round asked it. */
+/** Recency weight for a round's academic year: 3 for the newest year, 2 for the year before, 1 for older (50% / 33% / 17% across 3 equal years). */
+const recencyWeight = (academicYear: number, newestYear: number) => Math.max(1, RATING_YEARS - (newestYear - academicYear));
+
+/** Mean of one question over several rounds, weighted by answers and recency, or null when no round asked it. */
 export function questionMean(rounds: readonly EvaluationRound[], question: Question): number | null {
   const asked = rounds.filter((r) => r.means[question] !== undefined && r.answers > 0);
-  const answers = asked.reduce((sum, r) => sum + r.answers, 0);
-  if (!answers) return null;
-  return asked.reduce((sum, r) => sum + r.means[question]! * r.answers, 0) / answers;
+  if (!asked.length) return null;
+  const newestYear = Math.max(...asked.map((r) => r.academicYear));
+  const totalWeight = asked.reduce((sum, r) => sum + r.answers * recencyWeight(r.academicYear, newestYear), 0);
+  return asked.reduce((sum, r) => sum + r.means[question]! * r.answers * recencyWeight(r.academicYear, newestYear), 0) / totalWeight;
 }
 
 /** Answer counts per option, lowest first, as values and counts. */
@@ -83,17 +87,34 @@ export const answerFrequencies = (counts: readonly number[]): Frequencies => cou
 /** Mean answer from answer counts, or null when nobody answered. */
 export const meanAnswer = (counts: readonly number[]) => spreadOf(answerFrequencies(counts))?.mean ?? null;
 
-/** How many gave each answer to a question over the rounds that show it, or null when none does. */
+/**
+ * Recency-weighted answer counts for a question over the rounds that show it, or null when none does.
+ * Rounds from a single academic year keep their raw counts; multiple years weight by {@link recencyWeight}.
+ */
 export function pooledAnswerCounts(rounds: readonly EvaluationRound[], question: Question): number[] | null {
-  const shown = rounds.map((r) => r.answerCounts[question]).filter((counts) => counts !== undefined);
+  const shown = rounds.flatMap((r) => {
+    const counts = r.answerCounts[question];
+    return counts ? [{ academicYear: r.academicYear, counts }] : [];
+  });
   if (!shown.length) return null;
-  return Array.from({ length: ANSWER_OPTIONS }, (_, i) => shown.reduce((sum, counts) => sum + counts[i]!, 0));
+  const newestYear = Math.max(...shown.map((r) => r.academicYear));
+  const isSingleYear = shown.every((r) => r.academicYear === newestYear);
+  return Array.from({ length: ANSWER_OPTIONS }, (_, i) =>
+    shown.reduce((sum, { academicYear, counts }) => sum + counts[i]! * (isSingleYear ? 1 : recencyWeight(academicYear, newestYear)), 0),
+  );
+}
+
+/** Unweighted number of answers for a question over the rounds that show its answer counts. */
+function rawAnswerCount(rounds: readonly EvaluationRound[], question: Question) {
+  return rounds.reduce((sum, r) => sum + (r.answerCounts[question]?.reduce((a, b) => a + b, 0) ?? 0), 0);
 }
 
 function scoredSpread(rounds: readonly EvaluationRound[], question: Question) {
+  const rawCount = rawAnswerCount(rounds, question);
+  if (rawCount < MIN_SCORE_ANSWERS) return null;
   const counts = pooledAnswerCounts(rounds, question);
   const spread = counts && spreadOf(answerFrequencies(counts));
-  return counts && spread && spread.count >= MIN_SCORE_ANSWERS ? { counts, spread } : null;
+  return counts && spread ? { counts, spread, rawCount } : null;
 }
 
 /** How many gave each answer to each question over all rounds, leaving out questions too few answered to score. */
@@ -110,9 +131,9 @@ export function surveyAnswersOf(rounds: readonly EvaluationRound[]): SurveyAnswe
 export function summarizeEvaluations(rounds: readonly EvaluationRound[]) {
   const scored = scoredSpread(rounds, "overall");
   if (!scored) return null;
-  const { count, ...stats } = scored.spread;
+  const { count: _, ...stats } = scored.spread;
   const scoredRounds = rounds.filter((r) => r.answerCounts.overall?.some(Boolean)).length;
-  return { ...stats, answers: count, rounds: scoredRounds, overallAnswers: scored.counts };
+  return { ...stats, answers: scored.rawCount, rounds: scoredRounds, overallAnswers: scored.counts };
 }
 
 /** The rounds of the last {@link RATING_YEARS} academic years up to `latestYear`, the newest year with surveys. */
