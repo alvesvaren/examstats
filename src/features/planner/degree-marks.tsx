@@ -76,14 +76,8 @@ export function RuleRow({ icon, text, progress, done, onHighlight }: RuleRowProp
         done && "text-muted-foreground",
       )}
     >
-      <span
-        aria-hidden
-        className={cn(
-          "mt-0.5 grid size-4 shrink-0 place-items-center rounded-[4px] border",
-          done ? "border-met bg-met text-white dark:text-black" : "border-muted-foreground/50",
-        )}
-      >
-        {done && <CheckIcon className="size-3 stroke-[3]" />}
+      <span aria-hidden className="mt-0.5 grid size-4 shrink-0 place-items-center">
+        {done ? <CheckIcon className="size-4 text-met" /> : <span className="size-3 rounded-full border border-muted-foreground/35" />}
       </span>
       <span className="flex min-w-0 flex-1 items-start gap-1.5 leading-snug">
         <span className="mt-1 inline-flex shrink-0">{icon}</span>
