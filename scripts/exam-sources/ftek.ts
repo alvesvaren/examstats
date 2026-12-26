@@ -5,9 +5,10 @@
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import type { SourcedPaper } from "../../src/domain/exam-papers.ts";
-import { fetchText } from "./fetch-text.ts";
+import { fetchText } from "../http.ts";
+import { readMost } from "../map-concurrent.ts";
+import { decodeHtml } from "../plain-text.ts";
 import { knownDate } from "./file-name.ts";
-import { readMost } from "./read-most.ts";
 import type { ExamSource } from "./source.ts";
 
 const BASE_URL = "https://ftek.se";
@@ -46,9 +47,9 @@ function toFile([, href = "", code = "", path = ""]: RegExpExecArray): CourseFil
   return [
     {
       code: code.toUpperCase(),
-      date: knownDate(year!, month, day?.padStart(2, "0")),
+      date: knownDate(year!, month, day),
       kind: quiz || paper?.toUpperCase() === "D" || /(^|\/)dugg/i.test(path) ? "quiz" : "exam",
-      url: new URL(href.replaceAll("&amp;", "&").replaceAll("&#039;", "'"), BASE_URL).href,
+      url: new URL(decodeHtml(href), BASE_URL).href,
       hasPaper: Boolean(paper) || !solution,
       hasSolution: Boolean(solution),
     },

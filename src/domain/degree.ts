@@ -1,4 +1,12 @@
-import { plannedCourses, tenths, type PlanChoice, type PlanCourse, type PlanRequirement, type ProgrammePlan } from "./programme-plans.ts";
+import {
+  allCourses,
+  plannedCourses,
+  tenths,
+  type PlanChoice,
+  type PlanCourse,
+  type PlanRequirement,
+  type ProgrammePlan,
+} from "./programme-plans.ts";
 
 /**
  * How far the courses of a whole plan go towards a choice of `programme` that asks for some of its courses, in courses
@@ -6,7 +14,11 @@ import { plannedCourses, tenths, type PlanChoice, type PlanCourse, type PlanRequ
  * outside the choice.
  */
 export function pickProgress(pick: PlanChoice, programme: ProgrammePlan, courses: readonly PlanCourse[]) {
-  const members = new Set(programme.years.flatMap((y) => y.courses.filter((c) => c.choices.includes(pick.id)).map((c) => c.code)));
+  const members = new Set(
+    allCourses(programme)
+      .filter((c) => c.choices.includes(pick.id))
+      .map((c) => c.code),
+  );
   const mine = courses.filter((c) => members.has(c.code));
   const inCourses = pick.minCourses !== null;
   const have = inCourses ? mine.length : tenths(mine.reduce((sum, r) => sum + r.credits, 0));
@@ -34,10 +46,6 @@ export function requirementProgress(requirement: PlanRequirement, courses: reado
  */
 export const openRequirements = (plans: readonly ProgrammePlan[], track?: string) =>
   plans.flatMap((plan) => plan.requirements.filter((r) => !requirementProgress(r, plannedCourses([plan], [], track)).done));
-
-/** An id of a degree requirement within a plan, for lists. */
-export const requirementKey = (requirement: PlanRequirement) =>
-  requirement.kind === "theme" ? requirement.theme : requirement.courses.join();
 
 /** A degree requirement the student has to choose courses for, with how far the whole plan goes towards it. */
 export interface DegreeRuleProgress extends ReturnType<typeof requirementProgress> {

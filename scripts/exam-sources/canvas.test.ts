@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { examFilesOf, examPagesOfText, itemsOfModules, linksOfText, papersWithAccess, sharedCoursesOf } from "./canvas.ts";
+import { examPagesOfText, itemsOfModules, sharedCoursesOf } from "./canvas.ts";
 import { pairFiles } from "./file-name.ts";
+import { examFilesOf, linksOfText, papersWithAccess } from "./page-links.ts";
 
 const SITE = "https://canvas.chalmers.se";
 const fileUrl = (id: number, course = 41345) => `${SITE}/courses/${course}/files/${id}`;

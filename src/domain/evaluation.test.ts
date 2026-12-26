@@ -10,21 +10,21 @@ import {
   surveyAnswersOf,
   type EvaluationRound,
 } from "./evaluation.ts";
+import { evalRound } from "./test-fixtures.ts";
 
 const round = (
   academicYear: number,
   answers: number,
   means: EvaluationRound["means"],
   overallAnswers: number[] | null = null,
-): EvaluationRound => ({
-  academicYear,
-  periods: "LP1",
-  respondents: answers * 3,
-  answers,
-  minutes: null,
-  means,
-  answerCounts: overallAnswers ? { overall: overallAnswers } : {},
-});
+): EvaluationRound =>
+  evalRound({
+    academicYear,
+    respondents: answers * 3,
+    answers,
+    means,
+    answerCounts: overallAnswers ? { overall: overallAnswers } : {},
+  });
 
 describe("summarizeEvaluations", () => {
   it("pools the overall answers of every round", () => {

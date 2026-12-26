@@ -21,11 +21,14 @@ export interface ExamFile {
   variant?: string;
 }
 
+const pad = (value: string) => (/^\d$/.test(value) ? `0${value}` : value);
+
 /** The part of a date that can be true: "2025-02-30" is only "2025-02", and "2025-13-01" only "2025". */
 export function knownDate(year: string, month = "", day = ""): string {
-  if (!/^(0[1-9]|1[0-2])$/.test(month)) return year;
-  const date = `${year}-${month}-${day}`;
-  return z.iso.date().safeParse(date).success ? date : `${year}-${month}`;
+  const paddedMonth = pad(month);
+  if (!/^(0[1-9]|1[0-2])$/.test(paddedMonth)) return year;
+  const date = `${year}-${paddedMonth}-${pad(day)}`;
+  return z.iso.date().safeParse(date).success ? date : `${year}-${paddedMonth}`;
 }
 
 /** Whole names and abbreviations only, since "marked" and "separate" also start like months. */
@@ -43,74 +46,59 @@ const MONTHS = [
   "nov(?:ember)?",
   "dec(?:ember)?",
 ];
+const MONTH_RES = MONTHS.map((month) => new RegExp(`^${month}`));
+const MONTH_NAMES = MONTHS.join("|");
 /** A month or a course code stands alone or right after a word for an exam or its solutions, as in "tentaokt21" and "solutionstmv138". */
 const AFTER_WORD = "(?<![a-zåäö](?<!tent|tenta|tentamen|exam|svar|lösning|lösningar|solution|solutions))";
-const NAMED_MONTH = `${AFTER_WORD}(${MONTHS.join("|")})(?![a-zåäö])`;
+const NAMED_MONTH = `${AFTER_WORD}(?<mn>${MONTH_NAMES})(?![a-zåäö])`;
 /** A number between a word and a space is no day, as in "tenta1 mars 2023", but "tenta5juni2018" has one. */
-const DAY_BEFORE_NAME = "(?<!\\d)((?<![a-zåäö])\\d\\d?|\\d\\d?(?=[a-z]))";
-const SWEDISH_MONTH = "(?<![a-zåäö])(januari|februari|mars|maj|juni|juli|augusti|oktober)";
-const ANY_MONTH = new RegExp(NAMED_MONTH, "g");
-const MONTH = "(0[1-9]|1[0-2])";
-const DAY = "(0[1-9]|[12]\\d|3[01])";
-const YEAR = "(20\\d\\d)";
+const DAY_BEFORE_NAME = "(?<!\\d)(?<d>(?<![a-zåäö])\\d\\d?|\\d\\d?(?=[a-z]))";
+const SWEDISH_MONTH = "(?<![a-zåäö])(?<mn>januari|februari|mars|maj|juni|juli|augusti|oktober)";
+const ANY_MONTH = new RegExp(`${AFTER_WORD}(?:${MONTH_NAMES})(?![a-zåäö])`, "g");
+const MONTH = "(?<m>0[1-9]|1[0-2])";
+const DAY = "(?<d>0[1-9]|[12]\\d|3[01])";
+const YEAR = "(?<y>20\\d\\d)";
 const pattern = (text: string) => new RegExp(`(?<!\\d)${text}(?!\\d)`);
 
 /** A month with only the last two digits of its year, as in "29 oktober 26". */
-const MONTHS_WITH_YEAR = new RegExp(`(?<![a-zåäö])(?:${MONTHS.join("|")}) ?\\d\\d(?![\\d.:]|-\\d\\d)`, "g");
+const MONTHS_WITH_YEAR = new RegExp(`(?<![a-zåäö])(?:${MONTH_NAMES}) ?\\d\\d(?![\\d.:]|-\\d\\d)`, "g");
 
-const twoDigits = (number: string) => number.padStart(2, "0");
-const monthNumber = (name: string) => twoDigits(String(MONTHS.findIndex((month) => new RegExp(`^${month}`).test(name)) + 1));
+const monthNumber = (name: string) => String(MONTH_RES.findIndex((regex) => regex.test(name)) + 1);
 
-/** The ways to write a date, the least ambiguous first of those that say as much, each with how to read its groups. */
-const DATES: readonly (readonly [RegExp, (...groups: string[]) => string])[] = [
-  [pattern(`${YEAR}[-_. ]?${MONTH}[-_. ]?${DAY}`), (year, month, day) => knownDate(year, month, day)],
-  [pattern(`${YEAR}\\.${DAY}\\.${MONTH}`), (year, day, month) => knownDate(year, month, day)],
-  [pattern(`${YEAR}[-_](0?[1-9]|1[0-2])[-_](\\d\\d?)`), (year, month, day) => knownDate(year, twoDigits(month), twoDigits(day))],
-  [pattern(`(\\d\\d?)/(\\d\\d?)[-/ ]${YEAR}`), (day, month, year) => knownDate(year, twoDigits(month), twoDigits(day))],
-  [pattern(`${DAY}[-_. ]?${MONTH}[-_. ]?${YEAR}`), (day, month, year) => knownDate(year, month, day)],
-  [pattern(`([1-9])${MONTH}${YEAR}`), (day, month, year) => knownDate(year, month, twoDigits(day))],
-  [pattern(`${MONTH}[-_]${DAY}[-_]${YEAR}`), (month, day, year) => knownDate(year, month, day)],
-  [
-    pattern(`${NAMED_MONTH}[-_ ]?(\\d\\d?)(?:st|nd|rd|th)?[-_, ]{1,3}${YEAR}`),
-    (month, day, year) => knownDate(year, monthNumber(month), twoDigits(day)),
-  ],
-  [
-    new RegExp(`${DAY_BEFORE_NAME}[-_ ]?(${MONTHS.join("|")}),?[-_ ]?${YEAR}(?!\\d)`),
-    (day, month, year) => knownDate(year, monthNumber(month), twoDigits(day)),
-  ],
-  [
-    new RegExp(`(?<!\\d)${YEAR}[-_ ]?(${MONTHS.join("|")})(?![a-zåäö])[-_ ]?(\\d\\d?)?(?!\\d)`),
-    (year, month, day = "") => knownDate(year, monthNumber(month), twoDigits(day)),
-  ],
-  [pattern(`${YEAR}[-_ ]${MONTH}`), (year, month) => knownDate(year, month)],
+/** The ways to write a date, the least ambiguous first of those that say as much, using named groups (`y`/`yy`, `m`/`mn`, `d`). */
+const DATES: readonly RegExp[] = [
+  pattern(`${YEAR}[-_. ]?${MONTH}[-_. ]?${DAY}`),
+  pattern(`${YEAR}\\.${DAY}\\.${MONTH}`),
+  pattern(`${YEAR}[-_](?<m>0?[1-9]|1[0-2])[-_](?<d>\\d\\d?)`),
+  pattern(`(?<d>\\d\\d?)/(?<m>\\d\\d?)[-/ ]${YEAR}`),
+  pattern(`${DAY}[-_. ]?${MONTH}[-_. ]?${YEAR}`),
+  pattern(`(?<d>[1-9])${MONTH}${YEAR}`),
+  pattern(`${MONTH}[-_]${DAY}[-_]${YEAR}`),
+  pattern(`${NAMED_MONTH}[-_ ]?(?<d>\\d\\d?)(?:st|nd|rd|th)?[-_, ]{1,3}${YEAR}`),
+  new RegExp(`${DAY_BEFORE_NAME}[-_ ]?(?<mn>${MONTH_NAMES}),?[-_ ]?${YEAR}(?!\\d)`),
+  new RegExp(`(?<!\\d)${YEAR}[-_ ]?(?<mn>${MONTH_NAMES})(?![a-zåäö])[-_ ]?(?<d>\\d\\d?)?(?!\\d)`),
+  pattern(`${YEAR}[-_ ]${MONTH}`),
   // Dots are for dates with the day first.
-  [pattern(`${DAY}\\.${MONTH}\\.(\\d\\d)`), (day, month, year) => knownDate(`20${year}`, month, day)],
+  pattern(`${DAY}\\.${MONTH}\\.(?<yy>\\d\\d)`),
   // The same separator twice, since "2012-10" is no day in 2020.
-  [pattern(`(\\d\\d)([-_. ]?)${MONTH}\\2${DAY}`), (year, _separator, month, day) => knownDate(`20${year}`, month, day)],
-  [pattern(`${DAY}([-_. ]?)${MONTH}\\2(\\d\\d)`), (day, _separator, month, year) => knownDate(`20${year}`, month, day)],
-  [pattern(`${YEAR}${MONTH}`), (year, month) => knownDate(year, month)],
-  [pattern(`${NAMED_MONTH}[-_ ]?${YEAR}`), (month, year) => knownDate(year, monthNumber(month))],
-  [pattern(`${NAMED_MONTH}(\\d\\d)`), (month, year) => knownDate(`20${year}`, monthNumber(month))],
-  [
-    new RegExp(`${DAY_BEFORE_NAME}[-_ ]?(${MONTHS.join("|")})[-_ ]?(\\d\\d)(?![\\d.:]|-\\d\\d)`),
-    (day, month, year) => knownDate(`20${year}`, monthNumber(month), twoDigits(day)),
-  ],
+  pattern(`(?<yy>\\d\\d)(?<sep>[-_. ]?)${MONTH}\\k<sep>${DAY}`),
+  pattern(`${DAY}(?<sep>[-_. ]?)${MONTH}\\k<sep>(?<yy>\\d\\d)`),
+  pattern(`${YEAR}${MONTH}`),
+  pattern(`${NAMED_MONTH}[-_ ]?${YEAR}`),
+  pattern(`${NAMED_MONTH}(?<yy>\\d\\d)`),
+  new RegExp(`${DAY_BEFORE_NAME}[-_ ]?(?<mn>${MONTH_NAMES})[-_ ]?(?<yy>\\d\\d)(?![\\d.:]|-\\d\\d)`),
   // An English month before a number can also be a day.
-  [pattern(`${SWEDISH_MONTH} (\\d\\d)(?![.:])`), (month, year) => knownDate(`20${year}`, monthNumber(month))],
+  pattern(`${SWEDISH_MONTH} (?<yy>\\d\\d)(?![.:])`),
   // Beside a Swedish word for the exam or its solutions, a two-digit number after it is a year.
-  [
-    new RegExp(
-      `(?!.*(?<!\\d)20\\d\\d(?!\\d))(?=.*(?:tent|svar|l(?:ö|oe?)s|facit|(?<![a-z])tes(?![a-z])))^.*${NAMED_MONTH}[-_ ](1[5-9]|2\\d)(?![\\d.:/])`,
-    ),
-    (month, year) => knownDate(`20${year}`, monthNumber(month)),
-  ],
+  new RegExp(
+    `(?!.*(?<!\\d)20\\d\\d(?!\\d))(?=.*(?:tent|svar|l(?:ö|oe?)s|facit|(?<![a-z])tes(?![a-z])))^.*${NAMED_MONTH}[-_ ](?<yy>1[5-9]|2\\d)(?![\\d.:/])`,
+  ),
   // "Tentamen_2508" is of August 2025. From 2021 on, four such digits are no year.
-  [
-    /(?:tenta(?:men)?|exam|lös[a-zåäö]*|solutions?|facit)[-_ ]?(2[1-9])(0[1-9]|1[0-2])(?!\d)/,
-    (year, month) => knownDate(`20${year}`, month),
-  ],
-  [pattern(YEAR), (year) => knownDate(year)],
+  /(?:tenta(?:men)?|exam|lös[a-zåäö]*|solutions?|facit)[-_ ]?(?<yy>2[1-9])(?<m>0[1-9]|1[0-2])(?!\d)/,
+  pattern(YEAR),
 ];
+
+const readDateGroups = ({ y, yy, m, mn, d }: Record<string, string | undefined>) => knownDate(y ?? `20${yy}`, mn ? monthNumber(mn) : m, d);
 
 const EXTENSION = /(\.(pdf|docx?|png|html?))+$/;
 /** Any other kind of file, such as a recording of a teacher who solves an exam. */
@@ -221,9 +209,9 @@ const MAX_SHORT_NAME = 4;
 /** The dates that `text` can be read as, up to today and with those that say the most first. */
 function datesIn(text: string): string[] {
   const today = new Date().toISOString();
-  return DATES.flatMap(([regex, read]) => {
-    const match = regex.exec(text);
-    const date = match && read(...match.slice(1));
+  return DATES.flatMap((regex) => {
+    const groups = regex.exec(text)?.groups;
+    const date = groups && readDateGroups(groups);
     return date && date <= today ? [date] : [];
   }).toSorted((a, b) => b.length - a.length);
 }

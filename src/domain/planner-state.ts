@@ -9,30 +9,33 @@ import {
   studyYears,
   trackKind,
   tracksOf,
+  yearCourses,
   type ProgrammePlan,
   type PublishedPlanInfo,
   type StudyPick,
   type StudyYear,
 } from "./programme-plans.ts";
 
+const opt = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
+
 /** The planner's part of the URL. It is what a shared link holds. */
 export const plannerSearchSchema = z.object({
-  programme: z.string().optional().catch(undefined),
+  programme: opt(z.string()),
   /** The year the student started the programme in, as the first calendar year of that academic year, such as 2024. */
-  start: z.number().int().optional().catch(undefined),
+  start: opt(z.int()),
   /** The year of study, counted on into the master's programme. */
-  year: z.number().int().positive().optional().catch(undefined),
+  year: opt(z.int().positive()),
   /** The master's programme after the programme, as its code. */
-  master: z.string().optional().catch(undefined),
-  track: z.string().optional().catch(undefined),
+  master: opt(z.string()),
+  track: opt(z.string()),
   /** The study period whose courses are listed, or the courses without one. */
-  period: z.enum(LANES).optional().catch(undefined),
-  sort: z.enum(PLANNER_SORT_KEYS).optional().catch(undefined),
-  dir: z.enum(["asc", "desc"]).optional().catch(undefined),
+  period: opt(z.enum(LANES)),
+  sort: opt(z.enum(PLANNER_SORT_KEYS)),
+  dir: opt(z.enum(["asc", "desc"])),
   /** The course survey question the survey column shows, when not the overall impression. */
-  survey: z.enum(OTHER_QUESTIONS).optional().catch(undefined),
+  survey: opt(z.enum(OTHER_QUESTIONS)),
   /** Round keys of the courses added to the year, such as "TDA357.LP2". */
-  picked: z.array(z.string()).optional().catch(undefined),
+  picked: opt(z.array(z.string())),
 });
 export type PlannerSearch = z.infer<typeof plannerSearchSchema>;
 
@@ -47,8 +50,8 @@ const plannerMemorySchema = z.object({
   last: z
     .object({
       programme: z.string(),
-      start: z.number().int().optional(),
-      year: z.number().int().positive().optional(),
+      start: z.int().optional(),
+      year: z.int().positive().optional(),
       track: z.string().optional(),
     })
     .optional(),
@@ -57,7 +60,7 @@ const plannerMemorySchema = z.object({
   /** Master's programme codes by programme code. */
   masters: z.record(z.string(), z.string()).default({}),
   /** Start years by programme code. */
-  starts: z.record(z.string(), z.number().int()).default({}),
+  starts: z.record(z.string(), z.int()).default({}),
   /** The track chosen in each plan, by the plan's code, so a master's programme keeps it in both its years. `NO_TRACK` is a choice of none. */
   tracks: z.record(z.string(), z.string()).default({}),
 });
@@ -86,28 +89,33 @@ const otherPicks = (memory: PlannerMemory, years: readonly StudyYear[], current:
       (rememberedPicks(memory, plan.code, year) ?? []).map((key) => ({ number, programme: plan.code, year, key })),
     );
 
-/** The memory after a year's picks changed. A year without picks is forgotten. */
-function withPicks(memory: PlannerMemory, programme: string, year: number, keys: readonly string[]): PlannerMemory {
-  const { [planKey(programme, year)]: _, ...others } = memory.picks;
-  return { ...memory, picks: keys.length ? { ...others, [planKey(programme, year)]: [...keys] } : others };
+function setEntry<T>(record: Readonly<Record<string, T>>, key: string, value: T | undefined): Record<string, T> {
+  const { [key]: _, ...others } = record;
+  return value === undefined ? others : { ...others, [key]: value };
 }
 
+/** The memory after a year's picks changed. A year without picks is forgotten. */
+const withPicks = (memory: PlannerMemory, programme: string, year: number, keys: readonly string[]): PlannerMemory => ({
+  ...memory,
+  picks: setEntry(memory.picks, planKey(programme, year), keys.length ? [...keys] : undefined),
+});
+
 /** The memory after the master's programme that follows `programme` changed. Choosing none forgets it but keeps its picks. */
-function withMaster(memory: PlannerMemory, programme: string, master: string | undefined): PlannerMemory {
-  const { [programme]: _, ...others } = memory.masters;
-  return { ...memory, masters: master ? { ...others, [programme]: master } : others };
-}
+const withMaster = (memory: PlannerMemory, programme: string, master: string | undefined): PlannerMemory => ({
+  ...memory,
+  masters: setEntry(memory.masters, programme, master),
+});
 
 /** The memory after the start year of `programme` changed. */
 const withStart = (memory: PlannerMemory, programme: string, start: number): PlannerMemory => ({
   ...memory,
-  starts: { ...memory.starts, [programme]: start },
+  starts: setEntry(memory.starts, programme, start),
 });
 
 /** The memory after the track chosen in `plan` changed. */
 const withTrack = (memory: PlannerMemory, plan: string, track: string): PlannerMemory => ({
   ...memory,
-  tracks: { ...memory.tracks, [plan]: track },
+  tracks: setEntry(memory.tracks, plan, track),
 });
 
 /** The first of `wanted` that is a choice for a year with `tracks`: one of them, or none. Undefined when none of them is. */
@@ -155,7 +163,7 @@ export function resolvePlanner({ search, memory, cohort, plans, masterPlans, nam
   // Without a master's programme, its first year shows the choice of one.
   const choosingMaster = !master && masters.length > 0 && search.year === MASTER_START_YEAR;
   const current = years.find((y) => y.number === search.year) ?? years[0];
-  const tracks = choosingMaster ? [] : tracksOf(current?.plan.years.find((y) => y.year === current.year)?.courses ?? []);
+  const tracks = choosingMaster || !current ? [] : tracksOf(yearCourses(current.plan, current.year));
   // A track in the URL is a shared plan and wins. Without one, it is the one this device chose in the plan, which a
   // master's programme keeps in both its years. Without either, the student chooses one, or none.
   const trackChoice = current && chosenTrack(tracks, search.track, memory.tracks[current.plan.code]);
@@ -250,30 +258,30 @@ export function plannerStep(state: PlanState, action: PlannerAction): PlannerSte
     ...view,
   });
   // The picks and the track remembered for a year of study, which the URL takes along when the year is shown.
-  const picksIn = (shownYears: readonly StudyYear[], number: number) => {
-    const year = shownYears.find((y) => y.number === number);
-    return year && rememberedPicks(memory, year.plan.code, year.year);
-  };
-  const trackIn = (shownYears: readonly StudyYear[], number: number) => {
-    const year = shownYears.find((y) => y.number === number);
-    return year && memory.tracks[year.plan.code];
+  const goTo = (
+    shownYears: readonly StudyYear[],
+    year: number,
+    master: string | undefined,
+    update: (m: PlannerMemory) => PlannerMemory = (m) => m,
+  ): PlannerStep => {
+    const found = shownYears.find((y) => y.number === year);
+    const nextTrack = found && memory.tracks[found.plan.code];
+    return {
+      search: {
+        start,
+        year,
+        master,
+        track: nextTrack,
+        period: undefined,
+        picked: found && rememberedPicks(memory, found.plan.code, found.year),
+      },
+      remember: (m) => ({ ...update(m), last: shown({ year, track: nextTrack || undefined }) }),
+    };
   };
 
   switch (action.type) {
-    case "showYear": {
-      const nextTrack = trackIn(years, action.year);
-      return {
-        search: {
-          start,
-          year: action.year,
-          master: state.master?.code,
-          track: nextTrack,
-          period: undefined,
-          picked: picksIn(years, action.year),
-        },
-        remember: (m) => ({ ...m, last: shown({ year: action.year, track: nextTrack || undefined }) }),
-      };
-    }
+    case "showYear":
+      return goTo(years, action.year, state.master?.code);
     case "showTrack": {
       if (!current) return { search: {} };
       return {
@@ -286,21 +294,7 @@ export function plannerStep(state: PlanState, action: PlannerAction): PlannerSte
         programme,
         state.masters.find((p) => p.code === action.master),
       );
-      const nextTrack = trackIn(chosen, MASTER_START_YEAR);
-      return {
-        search: {
-          start,
-          year: MASTER_START_YEAR,
-          master: action.master,
-          track: nextTrack,
-          period: undefined,
-          picked: picksIn(chosen, MASTER_START_YEAR),
-        },
-        remember: (m) => ({
-          ...withMaster(m, programme.code, action.master),
-          last: shown({ year: MASTER_START_YEAR, track: nextTrack || undefined }),
-        }),
-      };
+      return goTo(chosen, MASTER_START_YEAR, action.master, (m) => withMaster(m, programme.code, action.master));
     }
     case "showStart":
       return {

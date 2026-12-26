@@ -32,7 +32,6 @@ export function PlannerPage() {
   const showStart = (start: number) => dispatch({ type: "showStart", start });
   const showTrack = (next: string) => dispatch({ type: "showTrack", track: next });
   const plan = { programme: programme.code, masterStart: cohort.masterStart, years, picks: state.picks, track: state.programmeTrack };
-  const admissions = new Map(masters.map((m) => [m.code, admissionTo(guide, m.code, undefined, plan)] as const));
   const admission = master && admissionTo(guide, master.code, state.masterTrack, plan);
   const admissionRules =
     master && admission?.eligibility.kind === "courses"
@@ -168,8 +167,8 @@ export function PlannerPage() {
               programme={programme}
               masters={masters}
               accredited={state.accredited}
-              admissions={admissions}
-              names={guide.names}
+              guide={guide}
+              plan={plan}
               catalog={catalog}
               onChoose={chooseMaster}
             />

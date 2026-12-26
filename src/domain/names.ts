@@ -49,6 +49,12 @@ export const normalize = (text: string) =>
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
 
+/** Normalized words of `query`, split on whitespace. */
+export const words = (query: string) => normalize(query).split(/\s+/).filter(Boolean);
+
+/** Orders named items by Swedish collation. */
+export const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, "sv");
+
 /** A programme's name in the language not shown, or undefined when Chalmers names it the same in both languages. */
 export function otherNameOf(names: Readonly<Record<string, InLanguage>>, code: string) {
   const named = names[code];

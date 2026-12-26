@@ -1,15 +1,22 @@
 import { z } from "zod";
 import { spreadOf, type Frequencies } from "./spread.ts";
 
-const count = z.number().int().nonnegative();
+const count = z.int().nonnegative();
 
 /** Display order everywhere: fail first, then passing grades from lowest to highest. */
 export const GRADES = ["U", "3", "4", "5", "G", "VG", "TG"] as const;
 export type Grade = (typeof GRADES)[number];
 
-// Built from GRADES because object keys like "3" sort before "U", so the schema cannot hold the order.
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Object.fromEntries loses the keys, and GRADES maps every one.
-export const gradeCountsSchema = z.object(Object.fromEntries(GRADES.map((grade) => [grade, count])) as Record<Grade, typeof count>);
+// Built alongside GRADES because numeric keys like "3" iterate before "U", so GRADES holds display order.
+export const gradeCountsSchema = z.object({
+  U: count,
+  "3": count,
+  "4": count,
+  "5": count,
+  G: count,
+  VG: count,
+  TG: count,
+} satisfies Record<Grade, typeof count>);
 
 export type GradeCounts = z.infer<typeof gradeCountsSchema>;
 export const FAIL_GRADE = "U" satisfies Grade;
@@ -36,10 +43,10 @@ export function passRateOf(counts: GradeCounts): number | null {
   return attempts ? passesOf(counts) / attempts : null;
 }
 
-/** Mean, median and spread of grades 3 to 5, or null when the counts have no numeric grades. */
 /** How many got each of grades 3 to 5. */
 const gradeFrequencies = (counts: GradeCounts): Frequencies => NUMERIC_GRADES.map((grade) => [Number(grade), counts[grade]]);
 
+/** Mean, median and spread of grades 3 to 5, or null when the counts have no numeric grades. */
 export const gradeSpreadOf = (counts: GradeCounts) => spreadOf(gradeFrequencies(counts));
 
 export const averageGradeOf = (counts: GradeCounts) => gradeSpreadOf(counts)?.mean ?? null;

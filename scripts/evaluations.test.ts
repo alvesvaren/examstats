@@ -1,17 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { evalRound } from "../src/domain/test-fixtures.ts";
 import { compareCopies, dedupe, type Round } from "./evaluations.ts";
 
 const COUNTS = [1, 2, 3, 4, 5];
 
 const round = (overrides: Partial<Round> = {}): Round => ({
   code: "TDA357",
-  academicYear: 2024,
-  periods: "LP2",
-  respondents: 100,
-  answers: 40,
-  minutes: null,
-  means: {},
-  answerCounts: {},
+  ...evalRound({ periods: "LP2", respondents: 100, answers: 40 }),
   ...overrides,
 });
 

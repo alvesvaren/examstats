@@ -2,8 +2,9 @@ import { compareSortValues, defaultSortDir, sortValueOf, surveyColumn, type Cata
 import { degreeRulesOf, marksOf, pickProgress, type DegreeRuleProgress } from "./degree.ts";
 import { APPLICATION_YEAR, countsTowards, type Clause } from "./eligibility.ts";
 import { OTHER_QUESTIONS, type OtherQuestion } from "./evaluation.ts";
-import { normalize, type InLanguage } from "./names.ts";
+import { byName, normalize, words, type InLanguage } from "./names.ts";
 import {
+  allCourses,
   isElective,
   plannedCourses,
   planYear,
@@ -108,9 +109,7 @@ export function roundsIn(
   dir: SortDir = defaultSortDir(sort),
 ): PlannerRound[] {
   const value = (round: PlannerRound) => (round.stats ? sortValueOf(round.stats, sort) : null);
-  return rounds
-    .filter((r) => inLane(r, lane))
-    .toSorted((a, b) => compareSortValues(value(a), value(b), dir) || a.name.localeCompare(b.name, "sv"));
+  return rounds.filter((r) => inLane(r, lane)).toSorted((a, b) => compareSortValues(value(a), value(b), dir) || byName(a, b));
 }
 
 /** The picks after adding `round`, or after removing it when it is one. A course has one round in a plan, so adding another round of it moves it. */
@@ -337,7 +336,7 @@ export function yearView({
     /** What admission to the master's programme asks of the first three years, in those years. */
     admissionRules,
     /** The codes of every course any year of the degree's plans offers. */
-    offered: new Set(plans.flatMap((p) => p.years.flatMap((y) => y.courses.map((c) => c.code)))),
+    offered: new Set(plans.flatMap((p) => allCourses(p).map((c) => c.code))),
   };
 }
 
@@ -346,7 +345,7 @@ export function yearView({
  * student of it takes, and how many courses it offers to choose.
  */
 export function masterSummary(master: ProgrammePlan) {
-  const courses = [...new Map(master.years.flatMap((y) => y.courses).map((c) => [c.code, c])).values()];
+  const courses = [...new Map(allCourses(master).map((c) => [c.code, c])).values()];
   const compulsory = plannedCourses([master], []);
   return {
     tracks: tracksOf(courses),
@@ -385,11 +384,11 @@ export function searchProgrammes<P extends Pick<ProgrammePlan, "code" | "name">>
   names: Readonly<Record<string, InLanguage>>,
   query: string,
 ): P[] {
-  const words = normalize(query).split(/\s+/).filter(Boolean);
+  const terms = words(query);
   return programmes
     .filter((p) => {
       const text = normalize(`${p.code} ${p.name} ${names[p.code]?.otherName ?? ""}`);
-      return words.every((word) => text.includes(word));
+      return terms.every((word) => text.includes(word));
     })
-    .toSorted((a, b) => a.name.localeCompare(b.name, "sv"));
+    .toSorted(byName);
 }

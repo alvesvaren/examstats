@@ -17,9 +17,6 @@ import { useMessages } from "@/hooks/use-messages";
 import { useRowLink } from "@/hooks/use-row-link";
 import { SectionTitle } from "./course-sections";
 
-/** The questions the breakdown lists. Workload follows on its own, since its middle is best. */
-const BREAKDOWN = OTHER_QUESTIONS.filter((question) => question !== "workload");
-
 const QUESTION_GRID = "grid grid-cols-[minmax(0,1fr)_2rem_5rem] items-center gap-x-3";
 
 const periodsLabel = (periods: string | null) => periods?.replace("-", "–") ?? "";
@@ -98,13 +95,9 @@ function SurveySummary({ rounds }: { rounds: readonly EvaluationRound[] }) {
         .filter(Boolean)
         .join(", ")
     : t.survey.rounds(rounds.length);
-  const workload = questionMean(rounds, "workload");
-  const workloadCounts = pooledAnswerCounts(rounds, "workload");
-  const breakdown = BREAKDOWN.flatMap((question) => {
+  const breakdown = OTHER_QUESTIONS.flatMap((question) => {
     const mean = questionMean(rounds, question);
-    return mean === null
-      ? []
-      : [{ question, label: t.survey.questions[question].label, mean, counts: pooledAnswerCounts(rounds, question) }];
+    return mean === null ? [] : [{ question, mean, counts: pooledAnswerCounts(rounds, question) }];
   });
 
   return (
@@ -143,23 +136,20 @@ function SurveySummary({ rounds }: { rounds: readonly EvaluationRound[] }) {
         )}
       </div>
       <ul className="flex flex-col gap-1.5 border-t pt-4 text-sm">
-        {breakdown.map(({ question, label, mean, counts }) => (
-          <li key={question} className={QUESTION_GRID}>
-            <span className="truncate">{label}</span>
-            <span className="text-right tabular-nums">{format.score(mean)}</span>
-            {counts && <DistributionMark frequencies={answerFrequencies(counts)} {...ANSWER_SCALE} className="w-full" />}
-          </li>
-        ))}
-        {workload !== null && (
-          <li className={cn(QUESTION_GRID, "mt-1 border-t pt-2")}>
-            <span className="flex flex-col">
-              {t.survey.questions.workload.label}
-              <span className="text-xs text-muted-foreground">{t.survey.workloadScale}</span>
-            </span>
-            <span className="text-right tabular-nums">{format.score(workload)}</span>
-            {workloadCounts && <DistributionMark frequencies={answerFrequencies(workloadCounts)} {...ANSWER_SCALE} className="w-full" />}
-          </li>
-        )}
+        {breakdown.map(({ question, mean, counts }) => {
+          // Workload sits separated at the bottom because its middle is best.
+          const isWorkload = question === "workload";
+          return (
+            <li key={question} className={cn(QUESTION_GRID, isWorkload && "mt-1 border-t pt-2")}>
+              <span className={isWorkload ? "flex flex-col" : "truncate"}>
+                {t.survey.questions[question].label}
+                {isWorkload && <span className="text-xs text-muted-foreground">{t.survey.workloadScale}</span>}
+              </span>
+              <span className="text-right tabular-nums">{format.score(mean)}</span>
+              {counts && <DistributionMark frequencies={answerFrequencies(counts)} {...ANSWER_SCALE} className="w-full" />}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

@@ -1,7 +1,8 @@
 /** Reads the exams that teachers link to on their own course pages, in files named by date. */
 import type { SourcedPaper } from "../../src/domain/exam-papers.ts";
-import { fetchText } from "./fetch-text.ts";
+import { fetchText } from "../http.ts";
 import { pairFiles, readFileName } from "./file-name.ts";
+import { withoutComments } from "./page-links.ts";
 import type { ExamSource } from "./source.ts";
 
 /**
@@ -29,13 +30,12 @@ const COURSES: readonly CoursePage[] = [
   { codes: ["DAT017"], page: MACHINE_ORIENTED_PROGRAMMING, together: /MOP-(DAT017|Hemtentamen-(?!2021-06-04).*-L)/ },
   { codes: ["DAT390"], page: MACHINE_ORIENTED_PROGRAMMING, together: /MOP-(DAT390|Hemtentamen-(?!2020-03-16|2021-06-04).*-L)/ },
 ];
-const COMMENT = /<!--.*?-->/gs;
 const LINK = /href="([^"]*?)([^"/]+\.pdf)"/g;
 
 /** The exams that `html` links to. A teacher comments out the ones that should not show. */
 export const papersOfPage = (html: string, { codes, page, together }: CoursePage): Omit<SourcedPaper, "source">[] =>
   pairFiles(
-    [...html.replaceAll(COMMENT, "").matchAll(LINK)].flatMap(([, folder = "", name = ""]) => {
+    [...withoutComments(html).matchAll(LINK)].flatMap(([, folder = "", name = ""]) => {
       const fileName = decodeURIComponent(name);
       const file = !together || together.test(fileName) ? readFileName([fileName]) : null;
       const both = together && { hasPaper: true, hasSolution: true };

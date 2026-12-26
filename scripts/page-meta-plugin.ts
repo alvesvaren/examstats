@@ -3,7 +3,6 @@
  * and run no JavaScript, so the build writes one `course/<code>.html` per course, which Vercel serves at
  * `/course/<code>`. Unknown paths still fall back to `index.html`.
  */
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Plugin } from "vite";
 import { z } from "zod";
@@ -17,6 +16,7 @@ import {
   pageTitle,
   SITE_NAME,
 } from "../src/lib/page-meta.ts";
+import { readOptionalJson } from "./io.ts";
 
 /** Open Graph wants absolute URLs. Vercel names the deployment's domains at build time. */
 const env = z
@@ -106,10 +106,8 @@ export function pageMeta(): Plugin {
           throw new Error("page-meta: index.html is missing the home page tags");
         }
         const snapshotFile = path.join(publicDir, "data", "index.json");
-        const json = await readFile(snapshotFile, "utf8").catch(() => {
-          throw new Error(`page-meta: ${snapshotFile} is missing. Run pnpm snapshot before building.`);
-        });
-        const snapshot = snapshotSchema.parse(JSON.parse(json));
+        const snapshot = await readOptionalJson(snapshotFile, snapshotSchema);
+        if (!snapshot) throw new Error(`page-meta: ${snapshotFile} is missing. Run pnpm snapshot before building.`);
         const { source } = index;
         const version = Date.parse(snapshot.generatedAt).toString(36);
         for (const course of snapshot.courses) {

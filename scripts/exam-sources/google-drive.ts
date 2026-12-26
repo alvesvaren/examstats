@@ -3,7 +3,7 @@
  * through the Drive API. The page of a folder lists only its first 50 files.
  */
 import { z } from "zod";
-import { fetchText } from "./fetch-text.ts";
+import { fetchJson } from "../http.ts";
 import { examFilesIn, pairFiles, type LinkedFile } from "./file-name.ts";
 import type { ExamSource } from "./source.ts";
 
@@ -49,10 +49,9 @@ async function itemsOf(id: string): Promise<DriveItem[]> {
       includeItemsFromAllDrives: "true",
       ...(pageToken && { pageToken }),
     });
-    const text = await fetchText(`https://www.googleapis.com/drive/v3/files?${query.toString()}`, {
+    const page = await fetchJson(`https://www.googleapis.com/drive/v3/files?${query.toString()}`, pageSchema, {
       headers: { "x-goog-api-key": process.env.GOOGLE_API_KEY ?? "" },
     });
-    const page = pageSchema.parse(JSON.parse(text));
     items.push(...page.files.map(({ mimeType, ...file }) => ({ ...file, type: mimeType })));
     pageToken = page.nextPageToken;
   } while (pageToken);

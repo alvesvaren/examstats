@@ -5,6 +5,7 @@
 import { PNG } from "pngjs";
 import { z } from "zod";
 import { ANSWER_SCALE, QUESTIONS, type EvaluationRound, type Question } from "../src/domain/evaluation.ts";
+import { decodeHtml } from "./plain-text.ts";
 
 /** Question text in Swedish and English surveys. Teachers' own questions match none of these and are left out. */
 const QUESTION_TEXT: Record<Question, RegExp> = {
@@ -20,17 +21,9 @@ const QUESTION_TEXT: Record<Question, RegExp> = {
 };
 
 const DECIMALS = 100;
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-
-export const decode = (html: string) =>
-  html.replace(/&(#x?[\da-f]+|\w+);/gi, (match, entity: string) => {
-    if (entity[0] !== "#") return ENTITIES[entity.toLowerCase()] ?? match;
-    const hex = entity[1]?.toLowerCase() === "x";
-    return String.fromCodePoint(Number.parseInt(entity.slice(hex ? 2 : 1), hex ? 16 : 10));
-  });
 
 const textOf = (html: string) =>
-  decode(html.replace(/<[^>]*>/g, " "))
+  decodeHtml(html.replace(/<[^>]*>/g, " "))
     .replace(/\s+/g, " ")
     .trim();
 
@@ -54,7 +47,7 @@ export function parseSearchForm(html: string) {
     const options = item.CategoryTree.matchAll(/tag="(\d+)"[^>]*\/>\s*<label[^>]*>([^<]*)<\/label>/g);
     return {
       name: `hfCategory${item.ID}`,
-      options: [...options].map(([, id, label]): Category => ({ id: Number(id), label: decode(label!).trim() })),
+      options: [...options].map(([, id, label]): Category => ({ id: Number(id), label: decodeHtml(label!).trim() })),
     };
   };
   return { sessionKey, programmes: field("Program som kurs ingår i"), years: field("Läsår") };
@@ -64,7 +57,7 @@ export function parseSearchForm(html: string) {
 export function parseSurveyRows(html: string) {
   return [...html.matchAll(/<th class="srtbl-rh[^"]*">([^<]*)<\/th>(.*?)<\/tr>/g)].flatMap(([, title, cells]) => {
     const id = cells!.match(/showReport\('(\d+)\|-'\)/)?.[1];
-    return id ? [{ id: Number(id), title: decode(title!).trim() }] : [];
+    return id ? [{ id: Number(id), title: decodeHtml(title!).trim() }] : [];
   });
 }
 
@@ -107,7 +100,7 @@ export function parseReport(html: string) {
     const chart = [...chunks[index - 1]!.matchAll(/<img class="srchart"[^>]*src="images\/loading\.gif(\?k=[^"]+)"/g)].at(-1)?.[1];
     if (chart) charts[key] = chart;
   }
-  return { respondents: Number(respondents), answers: Number(answers), minutes: minutes ? decode(minutes) : null, means, charts };
+  return { respondents: Number(respondents), answers: Number(answers), minutes: minutes ? decodeHtml(minutes) : null, means, charts };
 }
 
 /** Chart images are this wide. The bar positions below hold at this width. */

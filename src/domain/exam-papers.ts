@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isExam, type Part } from "./course-stats.ts";
+import { DAY_MS, isExam, type Part } from "./course-stats.ts";
 import { attemptsOf } from "./grades.ts";
 
 /** Links come from other sites, so only web addresses pass. */
@@ -109,7 +109,7 @@ interface ExamDay {
   students: number;
 }
 
-const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86_400_000;
+const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / DAY_MS;
 const monthOf = ({ date }: ExamDay) => Number(date.slice(5, 7));
 const middleOf = (numbers: readonly number[]) => numbers.toSorted((a, b) => a - b)[Math.floor(numbers.length / 2)] ?? 0;
 const largestOf = (days: readonly ExamDay[]) => days.toSorted((a, b) => b.students - a.students)[0];
@@ -134,15 +134,17 @@ function examDays(parts: readonly Part[]) {
   };
 }
 
+type ExamDaysInfo = ReturnType<typeof examDays>;
+
 /**
  * `paper` with the day that the results have for the exam of its number in its year, or else with the year that the exam
  * must have been in. Null when that would be a guess. Teachers write a study year as "2023" or "2023/2024", and only the
  * month of the regular exam tells what either means.
  */
-function onDayOfSitting({ sitting, ...paper }: ExamPaper, parts: readonly Part[]): ExamPaper | null {
-  if (!sitting || !paper.date) return paper;
+function onDayOfSitting({ sitting, ...paper }: ExamPaper, info: ExamDaysInfo | undefined): ExamPaper | null {
+  if (!sitting || !paper.date || !info) return paper;
   const { number, isStudyYear } = sitting;
-  const { days, usualMonth, usualStudents, usualWait } = examDays(parts);
+  const { days, usualMonth, usualStudents, usualWait } = info;
   const next = yearAfter(paper.date);
   if (!usualMonth) return number === 1 && !isStudyYear ? paper : null;
   const isAutumn = usualMonth > 7;
@@ -239,16 +241,18 @@ function merged(same: readonly ExamPaper[]): ExamPaper {
  * an exam, the first one with both the paper and solutions wins. When none has both, each link comes from the first that
  * has it. A link that needs a login only shows when no source has an open one.
  */
-export const papersOf = (papers: readonly ExamPaper[], parts: readonly Part[]): ExamPaper[] =>
-  byExam(
+export function papersOf(papers: readonly ExamPaper[], parts: readonly Part[]): ExamPaper[] {
+  const info = papers.some((paper) => paper.sitting && paper.date) ? examDays(parts) : undefined;
+  return byExam(
     withDays(
-      papers.flatMap((paper) => onDayOfSitting(paper, parts) ?? []),
+      papers.flatMap((paper) => onDayOfSitting(paper, info) ?? []),
       parts,
     ),
     parts,
   )
     .map(merged)
     .toSorted((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || a.kind.localeCompare(b.kind));
+}
 
 /**
  * The grades of the exam a paper was given at, or null when the results have no exam that day. Labs and hand-ins

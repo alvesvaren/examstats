@@ -1,34 +1,19 @@
 import { describe, expect, it } from "vitest";
-import type { DatedPlan, PlanCourse } from "./programme-plans.ts";
+import type { PlanCourse } from "./programme-plans.ts";
+import { datedPlan, planCourse } from "./test-fixtures.ts";
 import { upcomingMasters, type UpcomingMastersFile } from "./upcoming-masters.ts";
 
-const course = (code: string, name: string, overrides: Partial<PlanCourse> = {}): PlanCourse => ({
-  code,
-  name,
-  credits: 7.5,
-  periods: ["LP1"],
-  periodCredits: [7.5],
-  rule: "V",
-  track: null,
-  block: "A",
-  choices: [],
-  themes: [],
-  examiners: ["Ada Lovelace"],
-  modules: [{ code: "0101", credits: 7.5 }],
-  seats: 80,
-  ...overrides,
-});
+const course = (code: string, name: string, overrides: Partial<PlanCourse> = {}): PlanCourse =>
+  planCourse(code, {
+    name,
+    block: "A",
+    examiners: ["Ada Lovelace"],
+    modules: [{ code: "0101", credits: 7.5 }],
+    seats: 80,
+    ...overrides,
+  });
 
-const plan = (code: string, courses: PlanCourse[]): DatedPlan => ({
-  academicYear: "2026/2027",
-  code,
-  name: `${code} name`,
-  choices: [],
-  requirements: [],
-  masters: [],
-  prerequisites: [],
-  years: [{ year: 1, courses }],
-});
+const plan = (code: string, courses: PlanCourse[]) => datedPlan(code, "2026/2027", { 1: courses }, { name: `${code} name` });
 
 const current = [
   plan("MPALG", [

@@ -1,8 +1,8 @@
 import { InfoIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Catalog } from "@/domain/catalog";
-import type { AdmissionCheck, PublishedEligibility } from "@/domain/eligibility";
-import { otherNameOf } from "@/domain/names";
+import { admissionTo, type AdmissionCheck, type AdmissionInput, type PublishedEligibility } from "@/domain/eligibility";
+import { byName, otherNameOf } from "@/domain/names";
 import { masterSummary, type Accreditation } from "@/domain/planner";
 import { academicYearOf, trackKind, type ProgrammePlan, type UpcomingMasters } from "@/domain/programme-plans";
 import { useMessages } from "@/hooks/use-messages";
@@ -15,27 +15,24 @@ interface MasterPickerProps {
   masters: readonly ProgrammePlan[];
   /** What each master's programme needs to complete the degree, by code. */
   accredited: ReadonlyMap<string, Accreditation>;
-  /** What admission to each master's programme asks of the student's plan, by code, where Chalmers' guide says. */
-  admissions: ReadonlyMap<string, AdmissionCheck | undefined>;
-  /** Names of the courses the guide names. */
-  names: PublishedEligibility["names"];
+  /** Chalmers' eligibility guide, checked against `plan` for each master's programme. */
+  guide: PublishedEligibility;
+  plan: AdmissionInput;
   catalog: Catalog;
   onChoose: (code: string) => void;
 }
 
 /** The master's programmes a programme leads on to, each in short, to choose the fourth and fifth year from. */
-export function MasterPicker({ programme, masters, accredited, admissions, names, catalog, onChoose }: MasterPickerProps) {
+export function MasterPicker({ programme, masters, accredited, guide, plan, catalog, onChoose }: MasterPickerProps) {
   const t = useMessages();
-  const options = masters
-    .toSorted((a, b) => a.name.localeCompare(b.name, "sv"))
-    .map((master) => ({
-      master,
-      summary: masterSummary(master),
-      otherName: otherNameOf(catalog.programmes, master.code),
-      accreditation: accredited.get(master.code) ?? { specialisations: [], courseList: null },
-      admission: admissions.get(master.code),
-      names,
-    }));
+  const options = masters.toSorted(byName).map((master) => ({
+    master,
+    summary: masterSummary(master),
+    otherName: otherNameOf(catalog.programmes, master.code),
+    accreditation: accredited.get(master.code) ?? { specialisations: [], courseList: null },
+    admission: admissionTo(guide, master.code, undefined, plan),
+    names: guide.names,
+  }));
 
   return (
     <section className="flex flex-col gap-3">

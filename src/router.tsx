@@ -20,20 +20,22 @@ const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: AppLayout,
 });
 
+const opt = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
+
 const listSearchSchema = z.object({
-  q: z.string().optional().catch(undefined),
-  programme: z.string().optional().catch(undefined),
+  q: opt(z.string()),
+  programme: opt(z.string()),
   /** An examiner's name, as the plans write it. */
-  examiner: z.string().optional().catch(undefined),
+  examiner: opt(z.string()),
   /** Study periods this year that listed courses run in. */
-  periods: z.array(z.enum(STUDY_PERIODS)).optional().catch(undefined),
+  periods: opt(z.array(z.enum(STUDY_PERIODS))),
   /** Only courses with many attempts a year. */
-  large: z.boolean().optional().catch(undefined),
-  sort: z.enum(SORT_KEYS).optional().catch(undefined),
-  dir: z.enum(["asc", "desc"]).optional().catch(undefined),
+  large: opt(z.boolean()),
+  sort: opt(z.enum(SORT_KEYS)),
+  dir: opt(z.enum(["asc", "desc"])),
   /** The course survey question the survey column shows, when not the overall impression. */
-  survey: z.enum(OTHER_QUESTIONS).optional().catch(undefined),
-  ended: z.boolean().optional().catch(undefined),
+  survey: opt(z.enum(OTHER_QUESTIONS)),
+  ended: opt(z.boolean()),
 });
 
 const listRoute = createRoute({
@@ -45,11 +47,11 @@ const listRoute = createRoute({
 });
 
 const courseSearchSchema = z.object({
-  part: z.number().int().nonnegative().optional().catch(undefined),
+  part: opt(z.int().nonnegative()),
   /** A round key such as "2025-LP3". Coerced because the router reads a bare year as a number. */
-  survey: z.coerce.string().optional().catch(undefined),
+  survey: opt(z.coerce.string()),
   /** The day of the exam picked in the timeline. */
-  sitting: z.iso.date().optional().catch(undefined),
+  sitting: opt(z.iso.date()),
 });
 
 const courseRoute = createRoute({

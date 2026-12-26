@@ -1,8 +1,8 @@
 /** Reads the pages about their own courses that teachers of physics and mathematics have on the servers of their departments. */
 import { setTimeout as sleep } from "node:timers/promises";
-import { examFilesOf, linksOfText, papersWithAccess } from "./canvas.ts";
-import { fetchText, accessTo } from "./fetch-text.ts";
-import { readMost } from "./read-most.ts";
+import { accessTo, fetchText } from "../http.ts";
+import { readMost } from "../map-concurrent.ts";
+import { examFilesOf, linksOfText, papersWithAccess } from "./page-links.ts";
 import type { ExamSource } from "./source.ts";
 
 const CONCURRENCY = 2;

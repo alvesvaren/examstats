@@ -9,8 +9,6 @@
  * newest academic year chalmers.se offers each course in.
  * A weekly GitHub Action runs it and commits the files when they change. The only code that knows that API.
  */
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { z } from "zod";
 import {
   academicYearOf,
@@ -29,8 +27,9 @@ import {
   type Theme,
 } from "../src/domain/programme-plans.ts";
 import type { NamesFile } from "../src/domain/names.ts";
-import { toJsonLines } from "./json-lines.ts";
-import { mapConcurrent } from "./map-concurrent.ts";
+import { HEADERS, retry, TIMEOUT_MS } from "./http.ts";
+import { writeJsonLines } from "./io.ts";
+import { mapConcurrent, readMost } from "./map-concurrent.ts";
 import { paragraphsOf } from "./plain-text.ts";
 
 /** Plans for the next academic year replace the current ones in July, ahead of course registration. */
@@ -66,15 +65,12 @@ const RETRIES = 6;
 const RETRY_DELAY_MS = 5_000;
 /** Enough of an error response to tell an API error from a firewall page in the log. */
 const ERROR_BODY_LENGTH = 200;
-const HEADERS = { "User-Agent": "u345 course stats (+https://github.com/alvesvaren/examstats)" };
 /** Larger than the number of programmes in a year, so one page lists them all. */
 const LIST_SIZE = 1000;
 /** Fewer programmes than this means the API answered with something other than the full list. */
 const MIN_PROGRAMMES = 40;
 /** Fewer course names than this means the API answered with something other than every course since 2021/2022. */
 const MIN_COURSE_NAMES = 1500;
-/** More failed syllabi than this means the API is down or changed, and the file keeps its last good contents. */
-const MAX_FAILED_SHARE = 0.02;
 
 const PERIOD_CODES: Record<string, StudyPeriod> = { LP1: "LP1", LP2: "LP2", LP3: "LP3", LP4: "LP4", LP5: "Summer" };
 const periodOf = (code: string | null) => PERIOD_CODES[code ?? ""] ?? "Other";
@@ -187,20 +183,25 @@ export const courseSchema = z.object({
 
 async function get<T>(apiUrl: string, endpoint: string, variables: object, schema: z.ZodType<T>): Promise<T> {
   const url = `${apiUrl}/${endpoint}/?variables=${encodeURIComponent(JSON.stringify(variables))}`;
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const response = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(60_000) });
-      if (!response.ok) {
-        const body = (await response.text()).slice(0, ERROR_BODY_LENGTH);
-        throw new Error(`${response.status} ${response.statusText}: ${body}`);
-      }
-      return schema.parse(await response.json());
-    } catch (error) {
-      if (attempt >= RETRIES) throw new Error(`GET ${url} failed`, { cause: error });
-      const delay = RETRY_DELAY_MS * 2 ** (attempt - 1);
-      console.warn(`GET ${url} failed, retrying in ${delay / 1000} s: ${error instanceof Error ? error.message : String(error)}`);
-      await new Promise((resolve) => setTimeout(resolve, delay));
-    }
+  try {
+    return await retry(
+      async () => {
+        const response = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(TIMEOUT_MS) });
+        if (!response.ok) {
+          const body = (await response.text()).slice(0, ERROR_BODY_LENGTH);
+          throw new Error(`${response.status} ${response.statusText}: ${body}`);
+        }
+        return schema.parse(await response.json());
+      },
+      {
+        attempts: RETRIES,
+        delay: (attempt) => RETRY_DELAY_MS * 2 ** (attempt - 1),
+        onRetry: (error, delay) =>
+          console.warn(`GET ${url} failed, retrying in ${delay / 1000} s: ${error instanceof Error ? error.message : String(error)}`),
+      },
+    );
+  } catch (error) {
+    throw new Error(`GET ${url} failed`, { cause: error });
   }
 }
 
@@ -441,19 +442,14 @@ async function main() {
   const current = plans.filter((p) => p.academicYear === env.ACADEMIC_YEAR);
   const codes = [...new Set(current.flatMap((p) => p.years.flatMap((y) => y.courses.map((c) => c.code))))].toSorted();
   console.log(`Fetching ${codes.length} course syllabi for their examiners and seats`);
-  let failed = 0;
   const rounds = new Map(
-    await mapConcurrent(codes, env.CONCURRENCY, async (code): Promise<[string, SyllabusRound[]]> => {
-      try {
-        return [code, await roundsOf(env, code)];
-      } catch (error) {
-        failed++;
-        console.warn(`${code}: ${error instanceof Error ? error.message : String(error)}`);
-        return [code, []];
-      }
-    }),
+    await readMost(
+      codes,
+      env.CONCURRENCY,
+      (error) => console.warn(error instanceof Error ? error.message : String(error)),
+      async (code): Promise<[string, SyllabusRound[]]> => [code, await roundsOf(env, code)],
+    ),
   );
-  if (failed > codes.length * MAX_FAILED_SHARE) throw new Error(`${failed} of ${codes.length} syllabi failed`);
 
   const file: ProgrammePlansFile = {
     academicYear: env.ACADEMIC_YEAR,
@@ -475,14 +471,12 @@ async function main() {
       })),
     })),
   };
-  await mkdir(path.dirname(env.OUT_FILE), { recursive: true });
   const { programmes: lines, ...head } = file;
-  await writeFile(env.OUT_FILE, toJsonLines(head, "programmes", lines));
+  await writeJsonLines(env.OUT_FILE, head, "programmes", lines);
   console.log(`Wrote ${file.programmes.length} programme plans to ${env.OUT_FILE}`);
 
   const { courses, ...namesHead } = await names;
-  await mkdir(path.dirname(env.NAMES_FILE), { recursive: true });
-  await writeFile(env.NAMES_FILE, toJsonLines(namesHead, "courses", courses));
+  await writeJsonLines(env.NAMES_FILE, namesHead, "courses", courses);
   console.log(
     `Wrote the names of ${courses.length} courses and ${Object.keys(namesHead.programmes).length} programmes to ${env.NAMES_FILE}`,
   );

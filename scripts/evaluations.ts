@@ -5,8 +5,6 @@
  * Reports render one at a time in one session. The site keys charts by render time, so reports rendered at once can
  * serve each other's charts. Charts need no session, so they download several at a time while later reports render.
  */
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { z } from "zod";
 import { EVALUATION_YEARS, missingQuestions, QUESTIONS, type EvaluationFile, type Question } from "../src/domain/evaluation.ts";
 import {
@@ -18,7 +16,8 @@ import {
   parseTitle,
   type Category,
 } from "./evaluation-pages.ts";
-import { toJsonLines } from "./json-lines.ts";
+import { HEADERS as BASE_HEADERS, retry, TIMEOUT_MS } from "./http.ts";
+import { writeJsonLines } from "./io.ts";
 
 const parseEnv = () =>
   z
@@ -41,8 +40,8 @@ const CHART_CONCURRENCY = 6;
 /** Rounds whose charts may still be downloading while the next report renders, so no chart key waits long. */
 const PIPELINE_DEPTH = 3;
 const HEADERS = {
+  ...BASE_HEADERS,
   "Accept-Language": "sv-SE,sv;q=0.9,en;q=0.8",
-  "User-Agent": "u345 course stats (+https://github.com/alvesvaren/examstats)",
 };
 /** More failed surveys than this means the site is down, and the file keeps its last good contents. */
 const MAX_SKIPPED_SHARE = 0.02;
@@ -79,7 +78,7 @@ class Session {
         method: body ? "POST" : "GET",
         body,
         redirect: "manual",
-        signal: AbortSignal.timeout(60_000),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
         headers: { ...HEADERS, Cookie: [...this.cookies].map(([name, value]) => `${name}=${value}`).join("; ") },
       });
       for (const cookie of response.headers.getSetCookie()) {
@@ -134,8 +133,6 @@ async function openReport(baseUrl: string, reportId: number) {
 const chunk = <T>(items: readonly T[], size: number) =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 /** Runs at most `limit` calls at once. A finished call hands its slot straight to the next waiting one. */
 function limiter(limit: number) {
   let active = 0;
@@ -156,18 +153,15 @@ function limiter(limit: number) {
 const chartSlot = limiter(CHART_CONCURRENCY);
 
 /** Downloads a chart without a session, since any request may fetch any chart by its address. */
-async function fetchChart(baseUrl: string, url: string): Promise<Buffer> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const response = await fetch(new URL(url, baseUrl), { headers: HEADERS, signal: AbortSignal.timeout(60_000) });
+const fetchChart = (baseUrl: string, url: string): Promise<Buffer> =>
+  retry(
+    async () => {
+      const response = await fetch(new URL(url, baseUrl), { headers: HEADERS, signal: AbortSignal.timeout(TIMEOUT_MS) });
       if (!response.ok || response.headers.get("content-type") !== "image/png") throw new Error(`${response.status} for ${url}`);
       return Buffer.from(await response.arrayBuffer());
-    } catch (error) {
-      if (attempt >= RETRIES) throw error;
-      await sleep(attempt * RETRY_DELAY_MS);
-    }
-  }
-}
+    },
+    { attempts: RETRIES, delay: (attempt) => attempt * RETRY_DELAY_MS },
+  );
 
 type Rendered = Awaited<ReturnType<Awaited<ReturnType<typeof openReport>>["report"]>>;
 
@@ -205,18 +199,15 @@ async function crawlReport(env: Env, reportId: number): Promise<Round[]> {
   });
   console.log(`Report ${reportId}: ${surveys.length} surveys`);
 
-  const fetchRound = async (surveyId: number) => {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await report.report(surveyId);
-      } catch (error) {
-        if (attempt >= RETRIES) throw error;
-        // Sessions expire during long crawls, so retry in a fresh one.
-        await sleep(attempt * RETRY_DELAY_MS);
+  const fetchRound = (surveyId: number) =>
+    retry(() => report.report(surveyId), {
+      attempts: RETRIES,
+      delay: (attempt) => attempt * RETRY_DELAY_MS,
+      // Sessions expire during long crawls, so retry in a fresh one.
+      onRetry: async () => {
         report = await openReport(env.EVAL_URL, reportId);
-      }
-    }
-  };
+      },
+    });
 
   const rounds: Round[] = [];
   // Charts of a few earlier rounds download while the next report renders.
@@ -270,8 +261,7 @@ async function main() {
     );
     throw new Error(`Unrecognised standard questions. Check QUESTION_TEXT in scripts/evaluation-pages.ts.\n${lines.join("\n")}`);
   }
-  await mkdir(path.dirname(env.OUT_FILE), { recursive: true });
-  await writeFile(env.OUT_FILE, toJsonLines({ fetchedAt: new Date().toISOString() }, "rounds", rounds));
+  await writeJsonLines(env.OUT_FILE, { fetchedAt: new Date().toISOString() }, "rounds", rounds);
   console.log(`Wrote ${rounds.length} rounds for ${new Set(rounds.map((r) => r.code)).size} courses to ${env.OUT_FILE}`);
   for (const question of QUESTIONS) {
     const withCounts = rounds.filter((r) => r.answerCounts[question]).length;

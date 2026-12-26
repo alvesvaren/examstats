@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { namedSchema, normalize } from "./names.ts";
-import { REGULAR_PERIODS, startYearOf, takes, type StudyPeriod, type StudyPick, type StudyYear } from "./programme-plans.ts";
+import { REGULAR_PERIODS, startYearOf, takes, yearCourses, type StudyPeriod, type StudyPick, type StudyYear } from "./programme-plans.ts";
 
 /** A course the guide names, by its codes, any of which counts, since a course often had other codes before. */
 export const guideCourseSchema = z.object({
@@ -27,7 +27,7 @@ export const courseRuleSchema: z.ZodType<CourseRule> = z.lazy(() =>
     guideCourseSchema.extend({ kind: z.literal("course") }),
     z.object({ kind: z.literal("all"), of: z.array(courseRuleSchema).min(2) }),
     z.object({ kind: z.literal("any"), of: z.array(courseRuleSchema).min(2) }),
-    z.object({ kind: z.literal("atLeast"), count: z.number().int().positive(), of: z.array(courseRuleSchema).min(2) }),
+    z.object({ kind: z.literal("atLeast"), count: z.int().positive(), of: z.array(courseRuleSchema).min(2) }),
   ]),
 );
 
@@ -182,11 +182,11 @@ export function meets(rule: CourseRule, held: Held): boolean {
  * when `held` does not meet the rule.
  */
 export function narrowTo(rule: CourseRule, held: Held): CourseRule | undefined {
-  if (!meets(rule, held)) return undefined;
-  if (rule.kind === "course") return rule;
+  if (rule.kind === "course") return holds(rule, held) ? rule : undefined;
   const kept = rule.of.flatMap((r) => narrowTo(r, held) ?? []);
-  if (rule.kind === "all") return { ...rule, of: kept };
+  if (rule.kind === "all") return kept.length === rule.of.length ? { ...rule, of: kept } : undefined;
   const count = rule.kind === "any" ? 1 : rule.count;
+  if (kept.length < count) return undefined;
   if (kept.length === 1) return kept[0];
   if (kept.length === count) return { kind: "all", of: kept };
   return { ...rule, of: kept };
@@ -205,7 +205,7 @@ export function firstYears(years: readonly StudyYear[], picks: readonly StudyPic
   const courses = years
     .filter(({ number }) => number <= APPLICATION_YEAR)
     .flatMap(({ number, plan, year }) =>
-      (plan.years.find((y) => y.year === year)?.courses ?? []).map((course) => ({
+      yearCourses(plan, year).map((course) => ({
         offered: { code: course.code, name: course.name, year: number, periods: course.periods },
         taken: takes(course, { plan: plan.code, year }, picks, track),
       })),
@@ -214,7 +214,8 @@ export function firstYears(years: readonly StudyYear[], picks: readonly StudyPic
 }
 
 /** Whether a course on its own meets one of the courses a rule names in time. */
-export const countsTowards = (rule: CourseRule, course: HeldCourse) => coursesOf(rule).some((c) => holds(c, heldByDeadline([course])));
+export const countsTowards = (rule: CourseRule, course: HeldCourse) =>
+  coursesOf(rule).some((c) => c.codes.includes(course.code) && endsWithin(course, c.registration ? REGULAR_PERIODS : COMPLETED_IN_TIME));
 
 /** One of the requirements the guide joins with "samt", or the whole rule when it joins none. */
 export interface Clause {
@@ -264,8 +265,12 @@ export function eligibilityOf(
   const anyTime = { completed: everyCode, registered: everyCode };
   const terms = admission.rule.kind === "all" ? admission.rule.of : [admission.rule];
   const clauses = terms.map((rule): Clause => {
-    const met = meets(rule, inTime);
+    const narrowed = narrowTo(rule, inTime);
+    const met = narrowed !== undefined;
+    const fromPlans = narrowed ?? narrowTo(rule, inPlans);
+    const fromAnyTime = fromPlans ?? narrowTo(rule, anyTime);
     const held = taken.filter((course) => countsTowards(rule, course));
+    const offeredInTime = met ? [] : offered.filter((course) => countsTowards(rule, course));
     const [have, need] = rule.kind === "atLeast" ? [rule.of.filter((r) => meets(r, inTime)).length, rule.count] : [Number(met), 1];
     return {
       rule,
@@ -274,10 +279,10 @@ export function eligibilityOf(
       need,
       held,
       late: taken.filter((course) => names(rule, course) && !held.includes(course)),
-      offered: met ? [] : offered.filter((course) => countsTowards(rule, course)),
-      offeredLate: met ? [] : offered.filter((course) => names(rule, course) && !countsTowards(rule, course)),
-      reach: meets(rule, inPlans) ? "plans" : meets(rule, anyTime) ? "late" : "outside",
-      withinPlans: narrowTo(rule, inTime) ?? narrowTo(rule, inPlans) ?? narrowTo(rule, anyTime) ?? rule,
+      offered: offeredInTime,
+      offeredLate: met ? [] : offered.filter((course) => names(rule, course) && !offeredInTime.includes(course)),
+      reach: fromPlans ? "plans" : fromAnyTime ? "late" : "outside",
+      withinPlans: fromAnyTime ?? rule,
     };
   });
   return { kind: "courses", met: clauses.every((c) => c.met), clauses };

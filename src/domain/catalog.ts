@@ -8,7 +8,7 @@ import {
   type TrendPoint,
 } from "./evaluation.ts";
 import { averageGradeOf, passRateOf } from "./grades.ts";
-import { inLanguage, normalize, type InLanguage, type Language } from "./names.ts";
+import { byName, inLanguage, normalize, words, type InLanguage, type Language } from "./names.ts";
 import type { StudyPeriod, UpcomingMasters } from "./programme-plans.ts";
 import type { CourseSummary, NewCourse, Snapshot } from "./snapshot.ts";
 
@@ -61,8 +61,6 @@ const searchParts = (query: string) =>
     .split(SEARCH_SEPARATOR)
     .map((part) => part.trim())
     .filter(Boolean);
-
-const words = (query: string) => normalize(query).split(/\s+/).filter(Boolean);
 
 /** Last year's rating minus the mean of the years before it, or null without history. */
 export function trendDelta(trend: readonly TrendPoint[]): number | null {
@@ -143,7 +141,7 @@ function examinersOf(courses: readonly Pick<CourseSummary, "examiners">[]) {
     ),
   ]
     .map(([name, rounds]) => ({ name, courses: rounds.length }))
-    .toSorted((a, b) => a.name.localeCompare(b.name, "sv"));
+    .toSorted(byName);
 }
 export type Examiner = ReturnType<typeof examinersOf>[number];
 export type Catalog = ReturnType<typeof toCatalog>;
@@ -232,10 +230,7 @@ export function queryCourses(courses: readonly CatalogCourse[], query: CourseQue
  * part of the search first.
  */
 export const queryNewCourses = (courses: readonly CatalogNewCourse[], query: CourseQuery) =>
-  exactCodesFirst(
-    courses.filter(matcherOf(query)).toSorted((a, b) => a.name.localeCompare(b.name, "sv")),
-    query.q,
-  );
+  exactCodesFirst(courses.filter(matcherOf(query)).toSorted(byName), query.q);
 
 /**
  * The one course or programme whose code is the whole of `query`, which Enter in the search opens. A course without

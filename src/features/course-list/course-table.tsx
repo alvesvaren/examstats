@@ -357,23 +357,13 @@ const CourseRow = memo(function CourseRow({ course, survey, examiner, canHover, 
             </Tooltip>
           )}
         </div>
-        <div className="flex justify-end">
-          <StackedCell value={t.format.count(course.attemptsPerYear)} className="w-16">
-            <SizeBar value={course.attemptsPerYear} max={maxAttempts} className={cn(muted)} />
-          </StackedCell>
-        </div>
-        <div className="flex justify-end">
-          <PassRateCell grades={course.recentGrades} muted={course.ended} interactive={canHover} />
-        </div>
-        <div className="flex justify-end">
-          <AverageGradeCell grades={course.recentGrades} interactive={canHover} />
-        </div>
-        <div className="flex justify-end">
-          <SurveyCell question={survey} answers={course.surveyAnswers[survey]} muted={course.ended} interactive={canHover} />
-        </div>
-        <div className="flex justify-end">
-          <TrendCell trend={course.trend} delta={course.trendDelta} muted={course.ended} interactive={canHover} />
-        </div>
+        <StackedCell value={t.format.count(course.attemptsPerYear)} className="w-16">
+          <SizeBar value={course.attemptsPerYear} max={maxAttempts} className={cn(muted)} />
+        </StackedCell>
+        <PassRateCell grades={course.recentGrades} muted={course.ended} interactive={canHover} />
+        <AverageGradeCell grades={course.recentGrades} interactive={canHover} />
+        <SurveyCell question={survey} answers={course.surveyAnswers[survey]} muted={course.ended} interactive={canHover} />
+        <TrendCell trend={course.trend} delta={course.trendDelta} muted={course.ended} interactive={canHover} />
         <div className="text-right tabular-nums">{t.format.month(course.lastResult)}</div>
       </div>
     </div>

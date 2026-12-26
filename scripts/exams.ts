@@ -3,8 +3,6 @@
  * date. It never downloads the papers, since their authors hold the copyright. A weekly GitHub Action runs it and commits
  * the file when the links change, and `pnpm snapshot` reads it.
  */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { z } from "zod";
 import { examPapersFileSchema, type SourcedPaper } from "../src/domain/exam-papers.ts";
 import { canvas, guCanvas } from "./exam-sources/canvas.ts";
@@ -30,7 +28,7 @@ import { gsSection, kfkbSection, kSection, vSection } from "./exam-sources/googl
 import { indomet } from "./exam-sources/indomet.ts";
 import type { ExamSource } from "./exam-sources/source.ts";
 import { teacherPages } from "./exam-sources/teacher-pages.ts";
-import { toJsonLines } from "./json-lines.ts";
+import { readOptionalJson, writeJsonLines } from "./io.ts";
 
 const parseEnv = () => z.object({ OUT_FILE: z.string().default("data/exams.json") }).parse(process.env);
 
@@ -111,20 +109,11 @@ export async function refreshPapers(sources: readonly ExamSource[], previous: re
   };
 }
 
-async function readPrevious(file: string): Promise<SourcedPaper[]> {
-  try {
-    return examPapersFileSchema.parse(JSON.parse(await readFile(file, "utf8"))).papers;
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
-    throw error;
-  }
-}
-
 async function main() {
   const env = parseEnv();
-  const { papers, failures } = await refreshPapers(SOURCES, await readPrevious(env.OUT_FILE));
-  await mkdir(path.dirname(env.OUT_FILE), { recursive: true });
-  await writeFile(env.OUT_FILE, toJsonLines({}, "papers", papers));
+  const previous = (await readOptionalJson(env.OUT_FILE, examPapersFileSchema))?.papers ?? [];
+  const { papers, failures } = await refreshPapers(SOURCES, previous);
+  await writeJsonLines(env.OUT_FILE, {}, "papers", papers);
   for (const [source, own] of Map.groupBy(papers, (p) => p.source)) {
     console.log(`${source}: ${own.length} papers of ${new Set(own.map((p) => p.code)).size} courses`);
   }

@@ -140,7 +140,7 @@ export function TrendCell({ trend, delta, muted, interactive = true }: TrendCell
   const [first] = trend;
   const last = trend.at(-1);
   if (!first || !last || delta === null) return emptyCell("w-22");
-  const style = "flex w-22 items-center justify-end gap-1.5 tabular-nums";
+  const style = "ml-auto flex w-22 items-center justify-end gap-1.5 tabular-nums";
   const content = (
     <>
       <span>{t.format.change(delta)}</span>

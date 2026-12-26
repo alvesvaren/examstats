@@ -3,10 +3,10 @@
  * each course page is a table of dates with a link to the paper and one to the solutions.
  */
 import type { SourcedPaper } from "../../src/domain/exam-papers.ts";
+import { fetchText } from "../http.ts";
+import { readMost } from "../map-concurrent.ts";
 import { underTheirCourse } from "./covers.ts";
-import { fetchText } from "./fetch-text.ts";
 import { knownDate } from "./file-name.ts";
-import { readMost } from "./read-most.ts";
 import type { ExamSource } from "./source.ts";
 
 /** The site has moved between domains before, so this is the only place that names it. */

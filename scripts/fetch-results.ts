@@ -3,13 +3,12 @@
  * A nightly GitHub Action runs it and commits the file when the results change, and `pnpm snapshot` reads it.
  * The file holds no timestamp, so unchanged results give an unchanged file.
  */
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { z } from "zod";
 import { partsOf } from "../src/domain/course-stats.ts";
 import { gradeCountsSchema } from "../src/domain/grades.ts";
 import type { Part, ResultsFile } from "../src/domain/course-stats.ts";
-import { toJsonLines } from "./json-lines.ts";
+import { fetchJson } from "./http.ts";
+import { writeJsonLines } from "./io.ts";
 import { mapConcurrent } from "./map-concurrent.ts";
 
 const parseEnv = () =>
@@ -22,7 +21,6 @@ const parseEnv = () =>
     .parse(process.env);
 
 const PAGE_SIZE = 1000;
-const RETRIES = 3;
 /** The source writes "-" for a missing programme, and for some programmes' long names. */
 const NO_PROGRAMME = "-";
 
@@ -40,19 +38,6 @@ const upstreamResultSchema = gradeCountsSchema.extend({
 });
 export const upstreamResultsSchema = z.array(upstreamResultSchema);
 type UpstreamCourse = z.infer<typeof upstreamCourseSchema>;
-
-async function fetchJson<T>(url: string, schema: z.ZodType<T>): Promise<T> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
-      if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-      return schema.parse(await response.json());
-    } catch (error) {
-      if (attempt >= RETRIES) throw new Error(`GET ${url} failed`, { cause: error });
-      await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
-    }
-  }
-}
 
 /** Pages start at 0, not 1 as the upstream API docs suggest. */
 async function listCourses(apiUrl: string) {
@@ -101,8 +86,7 @@ async function main() {
   }));
   const programmes = toProgrammes(upstream);
 
-  await mkdir(path.dirname(env.OUT_FILE), { recursive: true });
-  await writeFile(env.OUT_FILE, toJsonLines({ programmes }, "courses", courses));
+  await writeJsonLines(env.OUT_FILE, { programmes }, "courses", courses);
   console.log(`Wrote ${courses.length} courses and ${Object.keys(programmes).length} programmes to ${env.OUT_FILE}`);
 }
 

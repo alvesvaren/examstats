@@ -18,7 +18,7 @@ import {
   readVectorFieldsPath,
 } from "./exam-sources/github.ts";
 import * as indomet from "./exam-sources/indomet.ts";
-import { readMost } from "./exam-sources/read-most.ts";
+import { readMost } from "./map-concurrent.ts";
 import { examFilesOf } from "./exam-sources/google-drive.ts";
 import type { ExamSource } from "./exam-sources/source.ts";
 import { refreshPapers } from "./exams.ts";
