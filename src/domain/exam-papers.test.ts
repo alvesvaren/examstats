@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Part } from "./course-stats.ts";
-import { gradesOfPaper, papersByCourse, papersOf, papersOfPart, type ExamPaper } from "./exam-papers.ts";
+import { directPaperUrl, gradesOfPaper, papersByCourse, papersOf, papersOfPart, type ExamPaper } from "./exam-papers.ts";
 
 const paper = (date: string | null, overrides: Partial<ExamPaper> = {}): ExamPaper => ({
   date,
@@ -182,6 +182,52 @@ describe("papersOf", () => {
   it("takes the first source when none of them has solutions", () => {
     const first = paper("2019-01-15");
     expect(papersOf([first, paper("2019-01-15", { paper: "https://b.example/exam.pdf" })], [])).toEqual([first]);
+  });
+
+  it("rewrites viewer links to direct file addresses", () => {
+    const canvas = "https://canvas.chalmers.se/courses/40888/files/5064621";
+    const dropbox = "https://www.dropbox.com/s/abc/sol.pdf?dl=0";
+    expect(papersOf([paper("2026-10-20", { paper: canvas, solution: dropbox })], [])).toEqual([
+      paper("2026-10-20", {
+        paper: `${canvas}/download?download_frd=1`,
+        solution: "https://www.dropbox.com/s/abc/sol.pdf?raw=1",
+      }),
+    ]);
+  });
+});
+
+describe("directPaperUrl", () => {
+  it("points Canvas file links at their direct download address", () => {
+    expect(directPaperUrl("https://canvas.chalmers.se/courses/40888/files/5064621")).toBe(
+      "https://canvas.chalmers.se/courses/40888/files/5064621/download?download_frd=1",
+    );
+    expect(directPaperUrl("https://canvas.gu.se/courses/69258/files/7028846")).toBe(
+      "https://canvas.gu.se/courses/69258/files/7028846/download?download_frd=1",
+    );
+  });
+
+  it("points Dropbox PDF links at raw inline files and keeps Word documents in the viewer", () => {
+    expect(directPaperUrl("https://www.dropbox.com/s/abc123/tenta.pdf?dl=0")).toBe("https://www.dropbox.com/s/abc123/tenta.pdf?raw=1");
+    expect(directPaperUrl("https://www.dropbox.com/scl/fo/a/b/exam.pdf?rlkey=k&dl=0")).toBe(
+      "https://www.dropbox.com/scl/fo/a/b/exam.pdf?rlkey=k&raw=1",
+    );
+    const docx = "https://www.dropbox.com/scl/fo/a/b/sol.docx?rlkey=k&dl=0";
+    expect(directPaperUrl(docx)).toBe(docx);
+  });
+
+  it("points GitHub PDF links at the raw file and keeps rendered text files on blob", () => {
+    expect(directPaperUrl("https://github.com/skipgu/past-exams/blob/HEAD/exams/DAT246/Exam.pdf")).toBe(
+      "https://github.com/skipgu/past-exams/raw/HEAD/exams/DAT246/Exam.pdf",
+    );
+    const md = "https://github.com/Micket/pycourse/blob/HEAD/previous_exams/exam_2024-08/exam_2024-08.md";
+    expect(directPaperUrl(md)).toBe(md);
+  });
+
+  it("leaves already-direct links and Google Drive links untouched", () => {
+    const direct = "https://ftek.se/wp-content/uploads/vbl-documents/tma970/Tentor/exam.pdf";
+    const drive = "https://drive.google.com/file/d/1iGExxhQccSJEerrUEVZfDTJrXo9NuAGZ/view";
+    expect(directPaperUrl(direct)).toBe(direct);
+    expect(directPaperUrl(drive)).toBe(drive);
   });
 });
 
