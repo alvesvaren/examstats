@@ -14,41 +14,25 @@ import {
   toCatalogNewCourse,
   trendDelta,
 } from "./catalog.ts";
-import { emptyCounts } from "./grades.ts";
 import type { TrendPoint } from "./evaluation.ts";
 import type { UpcomingMasters } from "./programme-plans.ts";
 import type { CourseSummary, NewCourse } from "./snapshot.ts";
+import { catalogCourse, grades } from "./test-fixtures.ts";
 
-const row = (code: string, name: string, extra: Partial<CourseSummary> = {}) =>
-  toCatalogCourse({
-    code,
-    name,
-    swedishName: name,
-    programme: null,
-    recentGrades: emptyCounts(),
-    attemptsPerYear: 0,
-    lastResult: null,
-    ended: false,
-    trend: [],
-    surveyAnswers: {},
-    periods: [],
-    examiners: [],
-    paperCount: 0,
-    ...extra,
-  });
+const row = (code: string, name: string, extra: Partial<CourseSummary> = {}) => catalogCourse(code, { name, ...extra });
 
 const courses = [
   row("TMV165", "Linjär algebra", {
     programme: "TKMAS",
     attemptsPerYear: 50,
-    recentGrades: { ...emptyCounts(), U: 1, "3": 1 },
+    recentGrades: grades({ U: 1, "3": 1 }),
     periods: ["LP1"],
     examiners: ["Åsa Lindqvist"],
   }),
   row("TMA970", "Inledande matematisk analys", {
     programme: "TKTFY",
     attemptsPerYear: 350,
-    recentGrades: { ...emptyCounts(), U: 53, "4": 47 },
+    recentGrades: grades({ U: 53, "4": 47 }),
   }),
   row("TDA357", "Databases", {
     swedishName: "Databaser",
@@ -137,7 +121,7 @@ const codes = (query: Parameters<typeof queryCourses>[1]) => queryCourses(course
 
 describe("queryCourses ties", () => {
   it("lists courses with the same value by size, the largest first, in both directions", () => {
-    const passedAll = { ...emptyCounts(), "5": 10 };
+    const passedAll = grades({ "5": 10 });
     const tied = [
       row("AAA001", "Small", { recentGrades: passedAll, attemptsPerYear: 3 }),
       row("AAA002", "Large", { recentGrades: passedAll, attemptsPerYear: 300 }),

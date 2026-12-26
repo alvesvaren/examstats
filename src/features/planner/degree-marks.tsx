@@ -1,9 +1,10 @@
 import { CheckIcon } from "lucide-react";
+import type { ReactNode } from "react";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import type { pickProgress } from "@/domain/degree";
 import type { ListedRound, MarkedDegreeRule } from "@/domain/planner";
-import type { PlanChoice, PlanRequirement } from "@/domain/programme-plans";
+import type { PlanChoice, PlanRequirement, Theme } from "@/domain/programme-plans";
 import { useMessages } from "@/hooks/use-messages";
 import type { Messages } from "@/lib/i18n/en";
 
@@ -56,6 +57,41 @@ function pickText({ text, minCourses, minCredits }: PlanChoice, t: Messages) {
 const progressText = ({ have, need, unit }: { have: number; need: number; unit: "courses" | "credits" }, t: Messages) =>
   t.of(t.format.number(have), unit === "courses" ? t.format.count(need) : t.credits(need));
 
+interface RuleRowProps {
+  icon: ReactNode;
+  text: string;
+  progress?: string;
+  done: boolean;
+}
+
+/** One rule of the year: its marker or badge, what it asks for, and how far the plan goes towards it. */
+export function RuleRow({ icon, text, progress, done }: RuleRowProps) {
+  return (
+    <p className="flex items-baseline gap-2">
+      {icon}
+      <span>
+        {text}{" "}
+        {progress && (
+          <span className={cn("whitespace-nowrap", done ? "font-medium text-met" : "text-muted-foreground")}>
+            {done && <CheckIcon className="mr-0.5 inline size-4 align-[-0.2em]" aria-hidden />}
+            {progress}
+          </span>
+        )}
+      </span>
+    </p>
+  );
+}
+
+function ThemeBadge({ theme, done, amount }: { theme: Theme; done: boolean; amount?: number }) {
+  const t = useMessages();
+  const { name, short } = t.planner.themes[theme];
+  return (
+    <Badge variant="outline" title={name} className={cn(done && "opacity-50")}>
+      {amount === undefined ? short : `${short} ${t.credits(amount)}`}
+    </Badge>
+  );
+}
+
 interface PickRuleProps {
   pick: PlanChoice;
   marker: number;
@@ -67,18 +103,12 @@ export function PickRule({ pick, marker, progress }: PickRuleProps) {
   const t = useMessages();
   const { have, need, unit, done } = progress;
   return (
-    <p className="flex items-baseline gap-2">
-      <RuleMarker marker={marker} done={done} />
-      <span>
-        {pickText(pick, t)}{" "}
-        {need !== null && (
-          <span className={cn("whitespace-nowrap", done ? "font-medium text-met" : "text-muted-foreground")}>
-            {done && <CheckIcon className="mr-0.5 inline size-4 align-[-0.2em]" aria-hidden />}
-            {progressText({ have, need, unit }, t)}
-          </span>
-        )}
-      </span>
-    </p>
+    <RuleRow
+      icon={<RuleMarker marker={marker} done={done} />}
+      text={pickText(pick, t)}
+      progress={need !== null ? progressText({ have, need, unit }, t) : undefined}
+      done={done}
+    />
   );
 }
 
@@ -95,22 +125,14 @@ export function DegreeRule({ rule, offered }: { rule: MarkedDegreeRule; offered:
   const t = useMessages();
   const { requirement, marker, have, need, unit, done } = rule;
   return (
-    <p className="flex items-baseline gap-2">
-      {requirement.kind === "theme" ? (
-        <Badge variant="outline" title={t.planner.themes[requirement.theme].name} className={cn(done && "opacity-50")}>
-          {t.planner.themes[requirement.theme].short}
-        </Badge>
-      ) : (
-        <RuleMarker marker={marker} done={done} />
-      )}
-      <span>
-        {requirementText(requirement, offered, t)}{" "}
-        <span className={cn("whitespace-nowrap", done ? "font-medium text-met" : "text-muted-foreground")}>
-          {done && <CheckIcon className="mr-0.5 inline size-4 align-[-0.2em]" aria-hidden />}
-          {progressText({ have, need, unit }, t)}
-        </span>
-      </span>
-    </p>
+    <RuleRow
+      icon={
+        requirement.kind === "theme" ? <ThemeBadge theme={requirement.theme} done={done} /> : <RuleMarker marker={marker} done={done} />
+      }
+      text={requirementText(requirement, offered, t)}
+      progress={progressText({ have, need, unit }, t)}
+      done={done}
+    />
   );
 }
 
@@ -138,9 +160,7 @@ export function RoundMarks({ picks, marks, admission, master }: RoundMarksProps)
         ))}
         {marks.map(({ requirement, marker, done, amount }) =>
           requirement.kind === "theme" ? (
-            <Badge key={marker} variant="outline" title={t.planner.themes[requirement.theme].name} className={cn(done && "opacity-50")}>
-              {t.planner.themes[requirement.theme].short} {t.credits(amount)}
-            </Badge>
+            <ThemeBadge key={marker} theme={requirement.theme} done={done} amount={amount} />
           ) : (
             <RuleMarker key={marker} marker={marker} done={done} label={t.planner.oneOfDegree} />
           ),

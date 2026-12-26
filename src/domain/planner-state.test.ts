@@ -10,46 +10,8 @@ import {
   type PlannerMemory,
   type PlannerSearch,
 } from "./planner-state.ts";
-import {
-  planCourseSchema,
-  programmePlanSchema,
-  publishedPlanInfoSchema,
-  upcomingMastersSchema,
-  type PlanCourse,
-  type ProgrammePlan,
-} from "./programme-plans.ts";
-
-/** A 7.5 credit elective in LP1, unless `overrides` say otherwise. */
-const course = (code: string, overrides: Partial<PlanCourse> = {}): PlanCourse =>
-  planCourseSchema.parse({
-    code,
-    name: `${code} name`,
-    credits: 7.5,
-    periods: ["LP1"],
-    periodCredits: [7.5],
-    rule: "V",
-    track: null,
-    block: null,
-    choices: [],
-    themes: [],
-    examiners: [],
-    modules: [],
-    seats: null,
-    ...overrides,
-  });
-
-/** A plan with the courses of each year, by year. */
-const plan = (code: string, years: Record<number, PlanCourse[]>, overrides: Partial<ProgrammePlan> = {}): ProgrammePlan =>
-  programmePlanSchema.parse({
-    code,
-    name: code,
-    choices: [],
-    requirements: [],
-    masters: [],
-    prerequisites: [],
-    years: Object.entries(years).map(([year, courses]) => ({ year: Number(year), courses })),
-    ...overrides,
-  });
+import { publishedPlanInfoSchema, upcomingMastersSchema } from "./programme-plans.ts";
+import { planCourse as course, planOf as plan } from "./test-fixtures.ts";
 
 describe("parsePlannerMemory", () => {
   it("reads back what was stored", () => {

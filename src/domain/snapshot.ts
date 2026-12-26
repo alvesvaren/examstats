@@ -6,8 +6,6 @@ import { partSchema } from "./course-stats.ts";
 import { namedSchema } from "./names.ts";
 import { coursePlacementSchema, publishedPlanInfoSchema, STUDY_PERIODS } from "./programme-plans.ts";
 
-const isoDate = z.iso.date();
-
 export const courseDetailSchema = z.object({
   code: z.string(),
   /** Main part first, then the rest by attempts. */
@@ -27,8 +25,8 @@ export const courseSummarySchema = namedSchema.extend({
   programme: z.string().nullable(),
   /** Grades on the main part over the recent academic years. Pass rate and average grade derive from these. */
   recentGrades: gradeCountsSchema,
-  attemptsPerYear: z.number().int(),
-  lastResult: isoDate.nullable(),
+  attemptsPerYear: z.int(),
+  lastResult: z.iso.date().nullable(),
   ended: z.boolean(),
   /** Mean overall impression in the course surveys per academic year, oldest first, as `[academicYear, rating]`. */
   trend: z.array(trendPointSchema),
@@ -39,7 +37,7 @@ export const courseSummarySchema = namedSchema.extend({
   /** Examiners of the course's rounds this academic year. Empty when no plan has it. */
   examiners: z.array(z.string()),
   /** How many old exams the course page links to. */
-  paperCount: z.number().int(),
+  paperCount: z.int(),
 });
 
 /**

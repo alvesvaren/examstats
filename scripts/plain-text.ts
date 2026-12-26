@@ -4,6 +4,7 @@ const ENTITIES: Record<string, string> = {
   lt: "<",
   gt: ">",
   quot: '"',
+  apos: "'",
   aring: "å",
   auml: "ä",
   ouml: "ö",
@@ -24,16 +25,22 @@ const WINDOWS_1252: Record<string, string> = {
 };
 const WINDOWS_1252_CHARS = new RegExp(`[${Object.keys(WINDOWS_1252).join("")}]`, "g");
 
+/** Decodes named, decimal, and hex HTML entities in `html`. */
+export const decodeHtml = (html: string) =>
+  html.replace(/&(#x?[\da-f]+|\w+);/gi, (match, entity: string) => {
+    if (entity[0] !== "#") return ENTITIES[entity] ?? ENTITIES[entity.toLowerCase()] ?? match;
+    const hex = entity[1]?.toLowerCase() === "x";
+    return String.fromCodePoint(Number.parseInt(entity.slice(hex ? 2 : 1), hex ? 16 : 10));
+  });
+
 /** The paragraphs of a text that may hold HTML, one per line or block, with tags dropped and spaces collapsed. */
 export function paragraphsOf(text: string): string[] {
-  return text
-    .replace(/<br\s*\/?>|<\/(?:div|p|li)>/gi, "\n")
-    .replace(/<[^>]*>/g, "")
-    .replace(/&(\w+|#\d+);/g, (entity, name: string) =>
-      name.startsWith("#") ? String.fromCodePoint(Number(name.slice(1))) : (ENTITIES[name] ?? entity),
-    )
+  return decodeHtml(text.replace(/<br\s*\/?>|<\/(?:div|p|li)>/gi, "\n").replace(/<[^>]*>/g, ""))
     .replace(WINDOWS_1252_CHARS, (char) => WINDOWS_1252[char] ?? char)
     .split("\n")
     .map((line) => line.replace(/\s+/g, " ").trim())
     .filter(Boolean);
 }
+
+/** Plain text of an HTML fragment with tags removed and spaces collapsed. */
+export const textOf = (html: string) => paragraphsOf(html).join(" ");

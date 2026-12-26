@@ -11,6 +11,7 @@ import {
 import { papersByCourse, papersOf, type ExamPapersFile, type SharedExamsFile } from "../src/domain/exam-papers.ts";
 import { nameOf, type NamesFile } from "../src/domain/names.ts";
 import {
+  allCourses,
   cohortPlans,
   courseThisYear,
   isThesis,
@@ -98,7 +99,7 @@ export function buildSnapshot(
   }
 
   const withResults = new Set(results.courses.map((c) => c.code));
-  const plannedNames = new Map(currentPlans.flatMap((p) => p.years.flatMap((y) => y.courses.map((c) => [c.code, c.name] as const))));
+  const plannedNames = new Map(currentPlans.flatMap((p) => allCourses(p).map((c) => [c.code, c.name] as const)));
   const plannedNew: NewCourse[] = [...placements]
     .filter(([code]) => !withResults.has(code))
     .map(([code, coursePlacements]) => ({
@@ -112,9 +113,9 @@ export function buildSnapshot(
   const listedNew: NewCourse[] = [
     ...Map.groupBy(
       (upcoming?.plans ?? []).flatMap((plan) =>
-        plan.years.flatMap((year) =>
-          year.courses.filter((c) => c.pending && !isThesis(c)).map((course) => ({ master: plan.code, course })),
-        ),
+        allCourses(plan)
+          .filter((c) => c.pending && !isThesis(c))
+          .map((course) => ({ master: plan.code, course })),
       ),
       (entry) => entry.course.code,
     ).values(),

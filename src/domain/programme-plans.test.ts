@@ -14,40 +14,16 @@ import {
   type PlanCourse,
   type ProgrammePlan,
 } from "./programme-plans.ts";
+import { datedPlan, planCourse as course, planOf } from "./test-fixtures.ts";
 
 const RULE_NAMES = { O: "Compulsory courses", V: "Elective courses", X: "Diploma thesis" };
-
-/** A plan entry of 7.5 credits in LP1, split evenly when `overrides` spread it over more study periods. */
-const course = (code: string, overrides: Partial<PlanCourse> = {}): PlanCourse => {
-  const entry = {
-    code,
-    name: `${code} name`,
-    credits: 7.5,
-    periods: ["LP1" as const],
-    rule: "V",
-    track: null,
-    block: null,
-    choices: [],
-    themes: [],
-    examiners: [],
-    modules: [],
-    seats: null,
-    ...overrides,
-  };
-  return { periodCredits: entry.periods.map(() => entry.credits / entry.periods.length), ...entry };
-};
 
 const pickTwo: PlanChoice = { id: 1, kind: "pick", text: "Choose at least 2", minCourses: 2, minCredits: null };
 const onlyOne: PlanChoice = { id: 2, kind: "exclusive", text: null, minCourses: null, minCredits: null };
 
-const tkdat: ProgrammePlan = {
-  code: "TKDAT",
-  name: "Computer Science and Engineering",
-  choices: [pickTwo, onlyOne],
-  requirements: [],
-  masters: [],
-  prerequisites: [],
-  years: [
+const tkdat = planOf(
+  "TKDAT",
+  [
     {
       year: 3,
       courses: [
@@ -61,7 +37,8 @@ const tkdat: ProgrammePlan = {
       ],
     },
   ],
-};
+  { name: "Computer Science and Engineering", choices: [pickTwo, onlyOne] },
+);
 
 describe("planYear", () => {
   it("gives one round per course and study periods, the earliest first, each with its course's requirement and choices", () => {
@@ -274,17 +251,13 @@ describe("plannedCourses", () => {
 
 const choice = (id: number): PlanChoice => ({ id, kind: "pick", text: null, minCourses: 1, minCredits: null });
 /** A plan of `academicYear` in which each year of study holds one course, named for the year and the plan, such as "Y2.2024". */
-const dated = (academicYear: string, numbers: number[], overrides: Partial<DatedPlan> = {}): DatedPlan => ({
-  academicYear,
-  code: "TKAUT",
-  name: "Automation",
-  choices: [],
-  requirements: [],
-  masters: [],
-  prerequisites: [],
-  years: numbers.map((year) => ({ year, courses: [course(`Y${year}.${academicYear.slice(0, 4)}`)] })),
-  ...overrides,
-});
+const dated = (academicYear: string, numbers: number[], overrides: Partial<DatedPlan> = {}): DatedPlan =>
+  datedPlan(
+    "TKAUT",
+    academicYear,
+    numbers.map((year) => ({ year, courses: [course(`Y${year}.${academicYear.slice(0, 4)}`)] })),
+    { name: "Automation", ...overrides },
+  );
 const codesOf = (plan: ProgrammePlan | undefined) => plan?.years.map((y) => [y.year, y.courses.map((c) => c.code)]);
 
 describe("cohortPlans", () => {

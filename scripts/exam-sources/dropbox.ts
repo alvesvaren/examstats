@@ -3,9 +3,9 @@
  * robots.txt keeps scripts off the page of a shared folder, so this asks the Dropbox API, as an app and not as a user.
  */
 import { z } from "zod";
-import { fetchText } from "./fetch-text.ts";
+import { fetchJson } from "../http.ts";
+import { readMost } from "../map-concurrent.ts";
 import { examFilesIn, pairFiles, readFileName, type LinkedFile } from "./file-name.ts";
-import { readMost } from "./read-most.ts";
 import type { ExamSource, OnLeftOut } from "./source.ts";
 
 const API_URL = "https://api.dropboxapi.com/2";
@@ -20,17 +20,17 @@ const listingSchema = z.object({
 type Entry = z.infer<typeof listingSchema>["entries"][number];
 const linkSchema = z.object({ url: z.string() });
 
-async function ask(route: string, body: object): Promise<unknown> {
+async function ask<T>(route: string, body: object, schema: z.ZodType<T>): Promise<T> {
   const credentials = Buffer.from(`${process.env.DROPBOX_APP_KEY}:${process.env.DROPBOX_APP_SECRET}`).toString("base64");
   const headers = { authorization: `Basic ${credentials}`, "content-type": "application/json" };
-  return JSON.parse(await fetchText(`${API_URL}/${route}`, { method: "POST", headers, body: JSON.stringify(body) }));
+  return fetchJson(`${API_URL}/${route}`, schema, { method: "POST", headers, body: JSON.stringify(body) });
 }
 
 async function entriesOf(path: string): Promise<Entry[]> {
-  let page = listingSchema.parse(await ask("files/list_folder", { path, shared_link: { url: FOLDER_URL } }));
+  let page = await ask("files/list_folder", { path, shared_link: { url: FOLDER_URL } }, listingSchema);
   const entries = page.entries;
   while (page.has_more) {
-    page = listingSchema.parse(await ask("files/list_folder/continue", { cursor: page.cursor }));
+    page = await ask("files/list_folder/continue", { cursor: page.cursor }, listingSchema);
     entries.push(...page.entries);
   }
   return entries;
@@ -43,7 +43,7 @@ async function readFolder(path: readonly string[], onLeftOut: OnLeftOut): Promis
   // A listing has no addresses, so each exam takes a request of its own.
   const files = await readMost(exams, CONCURRENCY, onLeftOut, async ({ name }) => ({
     name,
-    ...linkSchema.parse(await ask("sharing/get_shared_link_metadata", { url: FOLDER_URL, path: pathTo(name) })),
+    ...(await ask("sharing/get_shared_link_metadata", { url: FOLDER_URL, path: pathTo(name) }, linkSchema)),
   }));
   const papers = examFilesIn(files, path);
   for (const { name } of entries.filter((entry) => entry[".tag"] === "folder"))

@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { normalize, type Names } from "./names.ts";
 import {
+  allCourses,
   comparePeriods,
+  COMPULSORY,
+  ELECTIVE,
   THESIS_RULE,
   type DatedPlan,
   type PlanChoice,
@@ -43,7 +46,7 @@ export const upcomingMastersFileSchema = z.object({
             requirement: z.enum(REQUIREMENTS),
             /** The specialisation that lists the course, or null for the programme's own list. */
             track: z.string().nullable(),
-            year: z.number().int().positive(),
+            year: z.int().positive(),
             /** The list marks the course as preliminary. */
             preliminary: z.boolean(),
           }),
@@ -62,7 +65,7 @@ const COMPULSORY_ELECTIVES: PlanChoice = {
   minCourses: null,
   minCredits: null,
 };
-const RULES = { compulsory: "O", compulsoryElective: "V", elective: "V" } as const;
+const RULES = { compulsory: COMPULSORY, compulsoryElective: ELECTIVE, elective: ELECTIVE } as const;
 /** The lists mark a thesis as compulsory. It gets the thesis rule instead, so the planner fixes it in the year only when it can be done one way. */
 const namesThesis = (name: string) => /\bthesis\b/i.test(name);
 
@@ -93,7 +96,7 @@ const pendingCode = (name: string) =>
  * Sensing" for "Geodesy and remote sensing". The planner greys out the other tracks, so a name that matches none throws.
  */
 function trackNamed(specialisation: string, plan: ProgrammePlan | undefined) {
-  const tracks = tracksOf(plan?.years.flatMap((y) => y.courses) ?? []);
+  const tracks = tracksOf(plan ? allCourses(plan) : []);
   const name = matchName(specialisation);
   const same = tracks.find((track) => matchName(track) === name);
   const held = tracks.filter((track) => name.includes(matchName(track)));
@@ -117,7 +120,7 @@ export function upcomingMasters(
   courseNames: readonly (Names & { code: string })[],
 ) {
   const entries = Map.groupBy(
-    current.flatMap((plan) => plan.years.flatMap((y) => y.courses.map((course) => ({ programme: plan.code, course })))),
+    current.flatMap((plan) => allCourses(plan).map((course) => ({ programme: plan.code, course }))),
     (e) => e.course.code,
   );
   const inMasters = (code: string) => (entries.get(code) ?? []).filter((e) => e.programme.startsWith("MP")).length;
@@ -145,8 +148,7 @@ export function upcomingMasters(
       masters[master.code] = { courseList: null };
       continue;
     }
-    const matched = master.courses.map((listed) => ({ listed, code: codeOf(listed.name) }));
-    const years = [...new Set(master.courses.map((c) => c.year))].toSorted((a, b) => a - b);
+    const byYear = [...Map.groupBy(master.courses, (c) => c.year)].toSorted(([a], [b]) => a - b);
     plans.push({
       code: master.code,
       name: master.name,
@@ -154,10 +156,10 @@ export function upcomingMasters(
       requirements: [],
       masters: [],
       prerequisites: [],
-      years: years.map((year) => ({
+      years: byYear.map(([year, listedCourses]) => ({
         year,
-        courses: matched.flatMap(({ listed, code }): PlanCourse[] => {
-          if (listed.year !== year) return [];
+        courses: listedCourses.flatMap((listed): PlanCourse[] => {
+          const code = codeOf(listed.name);
           const placement = {
             rule: namesThesis(listed.name) ? THESIS_RULE : RULES[listed.requirement],
             track: listed.track,

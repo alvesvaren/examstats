@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { toCatalogCourse } from "./catalog.ts";
 import type { Clause, CourseRule } from "./eligibility.ts";
 import type { SurveyAnswers } from "./evaluation.ts";
-import { emptyCounts } from "./grades.ts";
 import {
   creditsIn,
   exclusiveWith,
@@ -20,9 +18,7 @@ import {
   type Lane,
 } from "./planner.ts";
 import {
-  planCourseSchema,
   planYear,
-  programmePlanSchema,
   studyYears,
   type PlanChoice,
   type PlanCourse,
@@ -31,40 +27,15 @@ import {
   type ProgrammePlan,
   type StudyPeriod,
 } from "./programme-plans.ts";
+import { catalogCourse, grades, planCourse as baseCourse, planOf } from "./test-fixtures.ts";
 
 const pickTwo: PlanChoice = { id: 1, kind: "pick", text: null, minCourses: 2, minCredits: null };
 const onlyOne: PlanChoice = { id: 3, kind: "exclusive", text: null, minCourses: null, minCredits: null };
 
 /** A plan entry of 7.5 credits in LP1 under a rule, with the credits it gives in themes. */
-const planCourse = (code: string, rule: string, themes: PlanCourse["themes"] = []): PlanCourse => ({
-  code,
-  name: `${code} name`,
-  credits: 7.5,
-  periods: ["LP1"],
-  periodCredits: [7.5],
-  rule,
-  track: null,
-  block: null,
-  choices: [],
-  themes,
-  examiners: [],
-  modules: [],
-  seats: null,
-});
+const planCourse = (code: string, rule: string, themes: PlanCourse["themes"] = []): PlanCourse => baseCourse(code, { rule, themes });
 
-const entry = (code: string, rule: string, overrides: Partial<PlanCourse> = {}) =>
-  planCourseSchema.parse({ ...planCourse(code, rule), ...overrides });
-const planOf = (code: string, years: Record<number, PlanCourse[]>, overrides: Partial<ProgrammePlan> = {}) =>
-  programmePlanSchema.parse({
-    code,
-    name: code,
-    choices: [],
-    requirements: [],
-    masters: [],
-    prerequisites: [],
-    years: Object.entries(years).map(([year, courses]) => ({ year: Number(year), courses })),
-    ...overrides,
-  });
+const entry = (code: string, rule: string, overrides: Partial<PlanCourse> = {}) => baseCourse(code, { rule, ...overrides });
 
 const RULE_NAMES = { X: "Diploma thesis" };
 
@@ -76,32 +47,15 @@ interface RoundSpec extends Partial<Pick<PlanCourse, "credits" | "periodCredits"
 
 /** A 7.5 credit elective round in the given study periods, split evenly over them, as `planYear` makes it from a plan entry. */
 const round = (code: string, periods: StudyPeriod[], { rule = "V", choices = [], ...overrides }: RoundSpec = {}): PlanRound => {
-  const credits = overrides.credits ?? 7.5;
-  const course = entry(code, rule, {
-    credits,
-    periods,
-    periodCredits: periods.map(() => credits / periods.length),
-    choices: choices.map((c) => c.id),
-    ...overrides,
-  });
+  const course = entry(code, rule, { periods, choices: choices.map((c) => c.id), ...overrides });
   return planYear(planOf("TEST", { 1: [course] }, { choices }), 1, { ruleNames: RULE_NAMES }).rounds[0]!;
 };
 
 const stats = (code: string, passed: number, failed: number, surveyAnswers: SurveyAnswers = {}) =>
-  toCatalogCourse({
-    code,
-    name: `${code} name`,
-    swedishName: `${code} namn`,
-    programme: null,
-    recentGrades: { ...emptyCounts(), "3": passed, U: failed },
+  catalogCourse(code, {
+    recentGrades: grades({ "3": passed, U: failed }),
     attemptsPerYear: passed + failed,
-    lastResult: null,
-    ended: false,
-    trend: [],
     surveyAnswers,
-    periods: [],
-    examiners: [],
-    paperCount: 0,
   });
 
 const keys = (rounds: readonly PlanRound[]) => rounds.map((r) => r.key);

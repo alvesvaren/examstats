@@ -2,7 +2,7 @@ import { z } from "zod";
 import { spreadOf, type Frequencies } from "./spread.ts";
 
 /** A rating in one academic year. A tuple, since the list loads thousands of them. */
-export const trendPointSchema = z.tuple([z.number().int(), z.number()]);
+export const trendPointSchema = z.tuple([z.int(), z.number()]);
 export type TrendPoint = z.infer<typeof trendPointSchema>;
 
 /** The standard questions besides the overall impression, which is the rating. */
@@ -40,15 +40,15 @@ export const MIN_SCORE_ANSWERS = 5;
 
 const mean = z.number().min(ANSWER_SCALE.min).max(ANSWER_SCALE.max);
 /** How many gave each answer, lowest first. */
-export const answerCountsSchema = z.array(z.number().int().nonnegative()).length(ANSWER_OPTIONS);
+export const answerCountsSchema = z.array(z.int().nonnegative()).length(ANSWER_OPTIONS);
 
 export const evaluationRoundSchema = z.object({
   /** Academic year the round started in, so 2024 is 2024/25. */
-  academicYear: z.number().int(),
+  academicYear: z.int(),
   /** Study periods, such as "LP1" or "LP2-LP3". */
   periods: z.string().nullable(),
-  respondents: z.number().int().nonnegative(),
-  answers: z.number().int().nonnegative(),
+  respondents: z.int().nonnegative(),
+  answers: z.int().nonnegative(),
   /** Minutes from the course evaluation meeting. */
   minutes: z.url().nullable(),
   means: z.partialRecord(z.enum(QUESTIONS), mean),
@@ -90,24 +90,29 @@ export function pooledAnswerCounts(rounds: readonly EvaluationRound[], question:
   return Array.from({ length: ANSWER_OPTIONS }, (_, i) => shown.reduce((sum, counts) => sum + counts[i]!, 0));
 }
 
+function scoredSpread(rounds: readonly EvaluationRound[], question: Question) {
+  const counts = pooledAnswerCounts(rounds, question);
+  const spread = counts && spreadOf(answerFrequencies(counts));
+  return counts && spread && spread.count >= MIN_SCORE_ANSWERS ? { counts, spread } : null;
+}
+
 /** How many gave each answer to each question over all rounds, leaving out questions too few answered to score. */
 export function surveyAnswersOf(rounds: readonly EvaluationRound[]): SurveyAnswers {
-  const scored = QUESTIONS.flatMap((question) => {
-    const counts = pooledAnswerCounts(rounds, question);
-    const answers = counts?.reduce((sum, count) => sum + count, 0) ?? 0;
-    return counts && answers >= MIN_SCORE_ANSWERS ? [[question, counts] as const] : [];
-  });
-  return Object.fromEntries(scored);
+  return Object.fromEntries(
+    QUESTIONS.flatMap((question) => {
+      const scored = scoredSpread(rounds, question);
+      return scored ? [[question, scored.counts] as const] : [];
+    }),
+  );
 }
 
 /** The overall impression question over all rounds that show its answers, or null when too few answered. */
 export function summarizeEvaluations(rounds: readonly EvaluationRound[]) {
-  const overallAnswers = pooledAnswerCounts(rounds, "overall");
-  const spread = overallAnswers && spreadOf(answerFrequencies(overallAnswers));
-  if (!overallAnswers || !spread || spread.count < MIN_SCORE_ANSWERS) return null;
-  const { count, ...stats } = spread;
-  const scored = rounds.filter((r) => r.answerCounts.overall?.some(Boolean)).length;
-  return { ...stats, answers: count, rounds: scored, overallAnswers };
+  const scored = scoredSpread(rounds, "overall");
+  if (!scored) return null;
+  const { count, ...stats } = scored.spread;
+  const scoredRounds = rounds.filter((r) => r.answerCounts.overall?.some(Boolean)).length;
+  return { ...stats, answers: count, rounds: scoredRounds, overallAnswers: scored.counts };
 }
 
 /** The rounds of the last {@link RATING_YEARS} academic years up to `latestYear`, the newest year with surveys. */
@@ -118,10 +123,8 @@ export const ratedRounds = (rounds: readonly EvaluationRound[], latestYear: numb
 export function ratingTrend(rounds: readonly EvaluationRound[]): TrendPoint[] {
   return [...Map.groupBy(rounds, (r) => r.academicYear)]
     .flatMap(([year, yearRounds]): TrendPoint[] => {
-      const counts = pooledAnswerCounts(yearRounds, "overall") ?? [];
-      const answers = counts.reduce((sum, count) => sum + count, 0);
-      const rating = meanAnswer(counts);
-      return rating !== null && answers >= MIN_SCORE_ANSWERS ? [[year, rating]] : [];
+      const scored = scoredSpread(yearRounds, "overall");
+      return scored ? [[year, scored.spread.mean]] : [];
     })
     .toSorted(([a], [b]) => a - b);
 }

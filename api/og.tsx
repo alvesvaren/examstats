@@ -11,7 +11,6 @@ import path from "node:path";
 import { Resvg } from "@resvg/resvg-js";
 import satori from "satori";
 import type { ReactNode } from "react";
-import { z } from "zod";
 import { toCatalogCourse } from "../src/domain/catalog.ts";
 import { RECENT_YEARS } from "../src/domain/course-stats.ts";
 import { GRADES } from "../src/domain/grades.ts";
@@ -113,7 +112,7 @@ interface CourseImageProps {
 /**
  * What a shared link most needs to answer: how hard the course is and what students think of it.
  */
-export function CourseImage({ course, programme }: CourseImageProps) {
+function CourseImage({ course, programme }: CourseImageProps) {
   const { code, name, recentGrades, surveyAnswers, passRate, rating } = toCatalogCourse(course);
   const overallAnswers = surveyAnswers.overall;
   return (
@@ -179,13 +178,11 @@ async function load() {
 /** Loaded on the first request, then kept for the life of the instance. Each deploy starts new instances. */
 let loaded: ReturnType<typeof load> | undefined;
 
-const querySchema = z.object({ code: z.string() });
-
 export async function GET(request: Request) {
-  const query = querySchema.safeParse(Object.fromEntries(new URL(request.url).searchParams));
-  if (!query.success) return new Response("Missing course code", { status: 400 });
+  const code = new URL(request.url).searchParams.get("code");
+  if (code === null) return new Response("Missing course code", { status: 400 });
   const { snapshot, fonts } = await (loaded ??= load());
-  const course = snapshot.courses.find((c) => c.code === query.data.code);
+  const course = snapshot.courses.find((c) => c.code === code);
   if (!course) return new Response("No such course", { status: 404 });
   const programme = course.programme && (snapshot.programmes[course.programme]?.name ?? course.programme);
   const svg = await satori(<CourseImage course={course} programme={programme} />, { ...COURSE_IMAGE_SIZE, fonts });

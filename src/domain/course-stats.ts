@@ -38,7 +38,7 @@ export type ResultsFile = z.infer<typeof resultsFileSchema>;
 const ACADEMIC_YEAR_START_MONTH = 9;
 export const RECENT_YEARS = 3;
 const ENDED_AFTER_DAYS = 548;
-const DAY_MS = 86_400_000;
+export const DAY_MS = 86_400_000;
 /** A sitting smaller than this share of the median sitting is a straggler, not "the latest exam". */
 const LATEST_EXAM_MIN_SHARE = 0.25;
 const LATEST_EXAM_MIN_ATTEMPTS = 5;
@@ -65,11 +65,12 @@ export function partsOf(results: readonly { type: string; code: string; date: st
       (r) => r.code,
     ),
   ].map(([code, group]) => {
-    const sittings = [...Map.groupBy(group, (r) => r.date)]
-      .map(([date, same]) => ({ date, grades: sumCounts(same.map((r) => r.grades)) }))
-      .toSorted((a, b) => a.date.localeCompare(b.date));
-    const newest = group.toSorted((a, b) => a.date.localeCompare(b.date)).at(-1)!;
-    return { type: newest.type, code, sittings };
+    const ordered = group.toSorted((a, b) => a.date.localeCompare(b.date));
+    const sittings = [...Map.groupBy(ordered, (r) => r.date)].map(([date, same]) => ({
+      date,
+      grades: sumCounts(same.map((r) => r.grades)),
+    }));
+    return { type: ordered.at(-1)!.type, code, sittings };
   });
   return orderParts(parts);
 }
@@ -115,17 +116,14 @@ export function summarizeCourse(course: Named & { code: string; programme: strin
   const dates = parts.flatMap((p) => p.sittings.map((s) => s.date)).toSorted();
   const lastResult = dates.at(-1) ?? null;
 
-  const sittings = (main?.sittings ?? []).toSorted((a, b) => a.date.localeCompare(b.date));
+  const sittings = (main?.sittings ?? []).map((s) => ({ ...s, year: academicYear(s.date) }));
   const currentYear = academicYear(today.toISOString().slice(0, 10));
-  const years = sittings.map((s) => academicYear(s.date));
+  const years = sittings.map((s) => s.year);
   const finishedYears = years.filter((y) => y < currentYear);
   const anchor = finishedYears.length ? Math.max(...finishedYears) : Math.max(currentYear, ...years);
-  const recent = sittings.filter((s) => {
-    const year = academicYear(s.date);
-    return year > anchor - RECENT_YEARS && year <= anchor;
-  });
+  const recent = sittings.filter((s) => s.year > anchor - RECENT_YEARS && s.year <= anchor);
   const recentCounts = sumCounts(recent.map((s) => s.grades));
-  const recentYears = new Set(recent.map((s) => academicYear(s.date))).size;
+  const recentYears = new Set(recent.map((s) => s.year)).size;
 
   return {
     ...course,

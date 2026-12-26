@@ -1,38 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { openRequirements, pickProgress, requirementProgress } from "./degree.ts";
-import {
-  planChoiceSchema,
-  planCourseSchema,
-  planRequirementSchema,
-  programmePlanSchema,
-  type PlanCourse,
-  type ProgrammePlan,
-} from "./programme-plans.ts";
+import { planChoiceSchema, planRequirementSchema, type PlanCourse } from "./programme-plans.ts";
+import { planCourse as baseCourse, planOf } from "./test-fixtures.ts";
 
 const pickTwo = planChoiceSchema.parse({ id: 1, kind: "pick", text: null, minCourses: 2, minCredits: null });
 const pickCredits = planChoiceSchema.parse({ id: 2, kind: "pick", text: null, minCourses: null, minCredits: 15 });
 
 /** A plan entry of 7.5 credits in LP1 under a rule, with the credits it gives in themes. */
-const planCourse = (code: string, rule: string, themes: PlanCourse["themes"] = []) =>
-  planCourseSchema.parse({
-    code,
-    name: `${code} name`,
-    credits: 7.5,
-    periods: ["LP1"],
-    periodCredits: [7.5],
-    rule,
-    track: null,
-    block: null,
-    choices: [],
-    themes,
-    examiners: [],
-    modules: [],
-    seats: null,
-  });
-
-/** A programme plan with no choices, requirements, master's programmes or prerequisites unless given. */
-const planOf = (code: string, years: ProgrammePlan["years"], overrides: Partial<ProgrammePlan> = {}) =>
-  programmePlanSchema.parse({ code, name: code, choices: [], requirements: [], masters: [], prerequisites: [], years, ...overrides });
+const planCourse = (code: string, rule: string, themes: PlanCourse["themes"] = []) => baseCourse(code, { rule, themes });
 
 describe("degree requirements", () => {
   const mts = planRequirementSchema.parse({ kind: "theme", theme: "mts", minCredits: 7.5 });

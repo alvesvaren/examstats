@@ -10,7 +10,8 @@ import {
   type GuideMaster,
   type HeldCourse,
 } from "./eligibility.ts";
-import { planCourseSchema, programmePlanSchema, roundKey, studyYears, type PlanCourse, type StudyPeriod } from "./programme-plans.ts";
+import { roundKey, studyYears, type StudyPeriod } from "./programme-plans.ts";
+import { planCourse as entry, planOf as plan } from "./test-fixtures.ts";
 
 const course = (code: string, registration = false): CourseRule => ({ kind: "course", codes: [code], name: `${code} name`, registration });
 const held = (code: string, year: number, ...periods: StudyPeriod[]): HeldCourse => ({ code, year, periods });
@@ -177,34 +178,6 @@ describe("guideFit", () => {
   });
 });
 
-/** A plan entry of 7.5 credits in LP1, elective unless `overrides` says otherwise. */
-const entry = (code: string, overrides: Partial<PlanCourse>) =>
-  planCourseSchema.parse({
-    code,
-    name: `${code} name`,
-    credits: 7.5,
-    periods: ["LP1"],
-    periodCredits: [7.5],
-    rule: "V",
-    track: null,
-    block: null,
-    choices: [],
-    themes: [],
-    examiners: [],
-    modules: [],
-    seats: null,
-    ...overrides,
-  });
-const plan = (code: string, years: Record<number, PlanCourse[]>) =>
-  programmePlanSchema.parse({
-    code,
-    name: code,
-    choices: [],
-    requirements: [],
-    masters: [],
-    prerequisites: [],
-    years: Object.entries(years).map(([year, courses]) => ({ year: Number(year), courses })),
-  });
 describe("firstYears", () => {
   const programme = plan("TKIEK", {
     1: [entry("TMV216", { rule: "O" })],

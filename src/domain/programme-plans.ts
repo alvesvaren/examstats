@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { inLanguage, type Language } from "./names.ts";
+import { byName, inLanguage, type Language } from "./names.ts";
 
 /** Study periods in calendar order. Summer and "outside study periods" come after the four regular ones. */
 export const STUDY_PERIODS = ["LP1", "LP2", "LP3", "LP4", "Summer", "Other"] as const;
@@ -30,7 +30,7 @@ export const planCourseSchema = z.object({
   /** Chalmers' timetable block, such as "C+", or null when the course has none. */
   block: z.string().nullable(),
   /** Ids of the programme's choices the course is part of. */
-  choices: z.array(z.number().int()),
+  choices: z.array(z.int()),
   /** Credits the course gives in each theme it is part of. Often fewer than the course's credits. */
   themes: z.array(z.object({ theme: z.enum(THEMES), credits: z.number().positive() })),
   /** Examiners of the course round, by name. Empty when the round is unknown. */
@@ -38,7 +38,7 @@ export const planCourseSchema = z.object({
   /** Credits of each module of the course round, by the module code that results also use. Empty when the round is unknown. */
   modules: z.array(z.object({ code: z.string(), credits: z.number().nonnegative() })),
   /** Places on the course round when it limits them. Null when it takes everyone who qualifies, or the round is unknown. */
-  seats: z.number().int().positive().nullable(),
+  seats: z.int().positive().nullable(),
   /**
    * On an upcoming master's programme's course list, but no current plan gives a course of that name. Only its name is
    * known, so it has a made-up code and no study periods or credits.
@@ -53,11 +53,11 @@ export const planCourseSchema = z.object({
  * electives. "exclusive" lets only one of them count towards the degree. "recommended" suggests them, often for a track.
  */
 export const planChoiceSchema = z.object({
-  id: z.number().int(),
+  id: z.int(),
   kind: z.enum(["pick", "exclusive", "recommended", "other"]),
   /** Chalmers' description, such as "Among these courses you have to choose at least 2 courses", if it has one. */
   text: z.string().nullable(),
-  minCourses: z.number().int().positive().nullable(),
+  minCourses: z.int().positive().nullable(),
   minCredits: z.number().positive().nullable(),
 });
 
@@ -67,7 +67,7 @@ export const planChoiceSchema = z.object({
  */
 export const planRequirementSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("theme"), theme: z.enum(THEMES), minCredits: z.number().positive() }),
-  z.object({ kind: z.literal("courses"), courses: z.array(z.string()).min(1), minCourses: z.number().int().positive() }),
+  z.object({ kind: z.literal("courses"), courses: z.array(z.string()).min(1), minCourses: z.int().positive() }),
 ]);
 
 export const programmePlanSchema = z.object({
@@ -80,7 +80,7 @@ export const programmePlanSchema = z.object({
   /** What a master's programme asks its students to have studied before it, in Chalmers' words, one paragraph each. Empty when it asks nothing. */
   prerequisites: z.array(z.string()),
   /** Years of study, from 1, with the courses planned in each. */
-  years: z.array(z.object({ year: z.number().int().positive(), courses: z.array(planCourseSchema) })),
+  years: z.array(z.object({ year: z.int().positive(), courses: z.array(planCourseSchema) })),
 });
 
 export const planInfoSchema = z.object({
@@ -140,7 +140,7 @@ export type UpcomingMasters = z.infer<typeof upcomingMastersSchema>;
 /** What the app knows of the plans before it loads one start year's. */
 export const publishedPlanInfoSchema = planInfoSchema.extend({
   /** The years each programme admitted students in, oldest first, by programme code. */
-  starts: z.record(z.string(), z.array(z.number().int())),
+  starts: z.record(z.string(), z.array(z.int())),
   /** Null once Chalmers publishes the plans of their year. */
   upcomingMasters: upcomingMastersSchema.nullable(),
 });
@@ -157,7 +157,7 @@ export type ProgrammePlansFile = z.infer<typeof programmePlansFileSchema>;
 export const coursePlacementSchema = planCourseSchema.omit({ code: true, name: true, choices: true }).extend({
   programme: z.string(),
   programmeName: z.string(),
-  year: z.number().int().positive(),
+  year: z.int().positive(),
   choices: z.array(planChoiceSchema),
 });
 export type CoursePlacement = z.infer<typeof coursePlacementSchema>;
@@ -181,10 +181,16 @@ export function roundOf<R extends CourseRound>(entry: Pick<PlanCourse, "periods"
   return candidates.length === 1 ? candidates[0]! : null;
 }
 
-const COMPULSORY = "O";
-const ELECTIVE = "V";
+export const COMPULSORY = "O";
+export const ELECTIVE = "V";
 /** Chalmers' rule code of a thesis. */
 export const THESIS_RULE = "X";
+
+/** Every course entry across every year of a plan. */
+export const allCourses = (plan: ProgrammePlan) => plan.years.flatMap((y) => y.courses);
+
+/** Every course entry of one year of a plan. */
+export const yearCourses = (plan: ProgrammePlan, year: number) => plan.years.find((y) => y.year === year)?.courses ?? [];
 
 /**
  * How much a plan asks of a student for a course, as a kind, a label and a rank, compulsory first. Elective courses in
@@ -252,8 +258,6 @@ export const trackKind = (planCode: string): TrackKind => (planCode.startsWith("
 export const tracksOf = (courses: readonly PlanCourse[]) =>
   [...new Set(courses.flatMap((c) => c.track ?? []))].toSorted((a, b) => a.localeCompare(b));
 
-const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, "sv");
-
 /** A round's id within a year of a plan: the course and the study periods it runs in. Safe in a URL. */
 export const roundKey = (code: string, periods: readonly StudyPeriod[]) => `${code}.${periods.join("-")}`;
 
@@ -268,9 +272,7 @@ export function planYear(
   { track, ruleNames }: { track?: string; ruleNames: Readonly<Record<string, string>> },
 ) {
   const choices = new Map(programme.choices.map((c) => [c.id, c]));
-  const entries = (programme.years.find((y) => y.year === year)?.courses ?? []).filter(
-    (c) => !track || c.track === null || c.track === track,
-  );
+  const entries = yearCourses(programme, year).filter((c) => !track || c.track === null || c.track === track);
   const courses = new Map(
     [...Map.groupBy(entries, (c) => c.code)].map(([code, group]) => {
       const ids = [...new Set(group.flatMap((c) => c.choices))].toSorted((a, b) => a - b);
@@ -416,9 +418,7 @@ export function cohortPlans(plans: readonly DatedPlan[], start: number): Program
     const numbers = [...new Set(dated.flatMap((p) => p.years.map((y) => y.year)))].toSorted((a, b) => a - b);
     const years = numbers.flatMap((number) => {
       const taken = academicYearOf(start + number - 1);
-      return (
-        dated.findLast((p) => p.academicYear <= taken && p.years.some((y) => y.year === number))?.years.find((y) => y.year === number) ?? []
-      );
+      return dated.flatMap((p) => (p.academicYear <= taken ? p.years.filter((y) => y.year === number) : [])).at(-1) ?? [];
     });
     const ids = new Set(years.flatMap((y) => y.courses.flatMap((c) => c.choices)));
     const choices = new Map(dated.flatMap((p) => p.choices.filter((c) => ids.has(c.id)).map((c) => [c.id, c])));

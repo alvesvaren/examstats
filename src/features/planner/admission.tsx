@@ -15,7 +15,7 @@ import { academicYearOf, type StudyPeriod } from "@/domain/programme-plans";
 import { useLanguage } from "@/hooks/use-language";
 import { useMessages } from "@/hooks/use-messages";
 import type { Messages } from "@/lib/i18n/en";
-import { RuleMarker } from "./degree-marks";
+import { RuleMarker, RuleRow } from "./degree-marks";
 
 type Names = PublishedEligibility["names"];
 type CourseLabel = (course: GuideCourse) => string;
@@ -246,15 +246,11 @@ export function AdmissionRule({ rule, master, names }: AdmissionRuleProps) {
           ? words.oneOf(master)
           : words.alternatives(master);
   return (
-    <p className="flex items-baseline gap-2">
-      <RuleMarker marker={marker} done={met} />
-      <span>
-        {text}{" "}
-        <span className={cn("whitespace-nowrap", met ? "font-medium text-met" : "text-muted-foreground")}>
-          {met && <Met />}
-          {t.of(t.format.number(have), t.format.count(need))}
-        </span>
-      </span>
-    </p>
+    <RuleRow
+      icon={<RuleMarker marker={marker} done={met} />}
+      text={text}
+      progress={t.of(t.format.number(have), t.format.count(need))}
+      done={met}
+    />
   );
 }

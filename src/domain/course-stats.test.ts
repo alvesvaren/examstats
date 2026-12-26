@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { averageGradeOf, emptyCounts, passRateOf, type GradeCounts } from "./grades.ts";
 import { academicYear, hasEnded, latestExam, orderParts, partsOf, summarizeCourse, type Part } from "./course-stats.ts";
+import { grades } from "./test-fixtures.ts";
 
-const grades = (partial: Partial<GradeCounts>): GradeCounts => ({ ...emptyCounts(), ...partial });
 const sitting = (date: string, partial: Partial<GradeCounts>) => ({ date, grades: grades(partial) });
 const TODAY = new Date("2026-09-27");
 const course = {

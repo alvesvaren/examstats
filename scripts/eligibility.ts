@@ -11,8 +11,6 @@
  * by hand in `data/eligibility-corrections.json`, and the script lists a correction the guide no longer needs. This is
  * the only code that knows the guide.
  */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
 import { extractText, getDocumentProxy } from "unpdf";
 import { z } from "zod";
 import {
@@ -27,7 +25,8 @@ import {
   type GuideMaster,
 } from "../src/domain/eligibility.ts";
 import { namesFileSchema, normalize } from "../src/domain/names.ts";
-import { toJsonLines } from "./json-lines.ts";
+import { fetchText, HEADERS, TIMEOUT_MS } from "./http.ts";
+import { readJson, writeJsonLines } from "./io.ts";
 
 const parseEnv = () =>
   z
@@ -40,8 +39,6 @@ const parseEnv = () =>
       CORRECTIONS_FILE: z.string().default("data/eligibility-corrections.json"),
     })
     .parse(process.env);
-
-const HEADERS = { "User-Agent": "u345 course stats (+https://github.com/alvesvaren/examstats)" };
 
 /** A course code of Chalmers or the University of Gothenburg: three capital letters and three digits. */
 const CODE = "[A-Z]{3}\\d{3}";
@@ -490,14 +487,14 @@ export async function pdfPages(bytes: Uint8Array): Promise<string[]> {
 }
 
 async function fetchOk(url: string) {
-  const response = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(60_000) });
+  const response = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!response.ok) throw new Error(`GET ${url}: ${response.status} ${response.statusText}`);
   return response;
 }
 
 /** The newest guide that the admission regulations page links to, with its pages. */
 async function newestGuide(pageUrl: string) {
-  const html = await (await fetchOk(pageUrl)).text();
+  const html = await fetchText(pageUrl, { headers: HEADERS });
   const documents = await Promise.all(
     documentLinks(html, pageUrl).map(async (url) => {
       const pages = await pdfPages(new Uint8Array(await (await fetchOk(url)).arrayBuffer()));
@@ -535,10 +532,10 @@ function courseWarnings(masters: readonly GuideMaster[], names: ReadonlyMap<stri
 
 async function main() {
   const env = parseEnv();
-  const names = namesFileSchema.parse(JSON.parse(await readFile(env.NAMES_FILE, "utf8")));
+  const names = await readJson(env.NAMES_FILE, namesFileSchema);
   const guide = await newestGuide(env.PAGE_URL);
   console.log(`Reading the eligibility guide for ${guide.year} from ${guide.url}`);
-  const corrections = guideCorrectionsFileSchema.parse(JSON.parse(await readFile(env.CORRECTIONS_FILE, "utf8")));
+  const corrections = await readJson(env.CORRECTIONS_FILE, guideCorrectionsFileSchema);
   const { masters, problems, unused } = parseGuide(guide.pages, corrections);
   for (const problem of problems) console.warn(`Not checked: ${problem}`);
   for (const { master, programme, guide: line } of unused) {
@@ -551,9 +548,8 @@ async function main() {
   if (unknown.length > 0) console.warn(`Programmes chalmers.se does not name: ${unknown.join(", ")}`);
 
   const file: EligibilityFile = { academicYear: guide.year, source: guide.url, masters };
-  await mkdir(dirname(env.OUT_FILE), { recursive: true });
   const { masters: lines, ...head } = file;
-  await writeFile(env.OUT_FILE, toJsonLines(head, "masters", lines));
+  await writeJsonLines(env.OUT_FILE, head, "masters", lines);
   const entries = masters.reduce((sum, m) => sum + m.entries.length, 0);
   console.log(`Wrote ${masters.length} master's programmes with ${entries} programmes' requirements to ${env.OUT_FILE}`);
 }

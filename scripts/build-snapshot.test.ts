@@ -6,16 +6,17 @@ import type { Part, ResultsFile } from "../src/domain/course-stats.ts";
 import type { ExamPapersFile } from "../src/domain/exam-papers.ts";
 import { publishedEligibilitySchema, type EligibilityFile } from "../src/domain/eligibility.ts";
 import { courseDetailSchema, snapshotSchema } from "../src/domain/snapshot.ts";
+import { datedPlan, evalRound, grades as makeGrades, planCourse as baseCourse } from "../src/domain/test-fixtures.ts";
 import type { UpcomingMastersFile } from "../src/domain/upcoming-masters.ts";
 import { buildSnapshot, type SnapshotInputs } from "./build-snapshot.ts";
 
 const TODAY = new Date("2026-11-21T12:00:00Z");
 const FETCHED_AT = "2026-11-01T03:00:00.000Z";
 
-const exam = (date: string, grades: { U: number; "3": number; "4": number; "5": number }): Part => ({
+const exam = (date: string, counts: { U: number; "3": number; "4": number; "5": number }): Part => ({
   type: "Tentamen",
   code: "0106",
-  sittings: [{ date, grades: { ...grades, G: 0, VG: 0, TG: 0 } }],
+  sittings: [{ date, grades: makeGrades(counts) }],
 });
 
 const results: ResultsFile = {
@@ -56,16 +57,7 @@ const round = (
   academicYear: number,
   periods: string | null,
   answerCounts: EvaluationFile["rounds"][number]["answerCounts"],
-) => ({
-  code,
-  academicYear,
-  periods,
-  respondents: 50,
-  answers: 5,
-  minutes: null,
-  means: {},
-  answerCounts,
-});
+) => ({ code, ...evalRound({ academicYear, periods, answers: 5, answerCounts }) });
 
 const evaluations: EvaluationFile = {
   fetchedAt: FETCHED_AT,
@@ -81,33 +73,11 @@ const evaluations: EvaluationFile = {
   ],
 };
 
-const planCourse = (code: string, overrides: Partial<PlanCourse> = {}): PlanCourse => ({
-  code,
-  name: `${code} as planned`,
-  credits: 7.5,
-  periods: ["LP2"],
-  periodCredits: [7.5],
-  rule: "V",
-  track: null,
-  block: null,
-  choices: [],
-  themes: [],
-  examiners: [],
-  modules: [],
-  seats: null,
-  ...overrides,
-});
+const planCourse = (code: string, overrides: Partial<PlanCourse> = {}): PlanCourse =>
+  baseCourse(code, { name: `${code} as planned`, periods: ["LP2"], ...overrides });
 
-const plan = (code: string, academicYear: string, years: DatedPlan["years"]): DatedPlan => ({
-  academicYear,
-  code,
-  name: `${code} as planned`,
-  choices: [],
-  requirements: [],
-  masters: [],
-  prerequisites: [],
-  years,
-});
+const plan = (code: string, academicYear: string, years: DatedPlan["years"]): DatedPlan =>
+  datedPlan(code, academicYear, years, { name: `${code} as planned` });
 
 const plans: ProgrammePlansFile = {
   academicYear: "2026/2027",

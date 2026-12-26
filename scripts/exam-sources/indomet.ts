@@ -3,10 +3,10 @@
  * each named by every code of its course at Chalmers and GU, and each page links to files such as
  * "2024-01-09-exam-with-solutions.pdf".
  */
+import { fetchText } from "../http.ts";
+import { readMost } from "../map-concurrent.ts";
 import { underTheirCourse } from "./covers.ts";
-import { fetchText } from "./fetch-text.ts";
 import { courseCodesIn, pairFiles, readFileName, type LinkedFile } from "./file-name.ts";
-import { readMost } from "./read-most.ts";
 import type { ExamSource } from "./source.ts";
 
 const BASE_URL = "https://indomet.github.io/exam-archive";

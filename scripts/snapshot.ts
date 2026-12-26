@@ -4,7 +4,7 @@
  * `public/data/courses/<code>.json` per course, and `public/data/eligibility.json`, from the committed files in
  * `data/`. It reads no network, so builds never depend on the sources being up.
  */
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { eligibilityFileSchema } from "../src/domain/eligibility.ts";
@@ -15,6 +15,7 @@ import { programmePlansFileSchema } from "../src/domain/programme-plans.ts";
 import { resultsFileSchema } from "../src/domain/course-stats.ts";
 import { upcomingMastersFileSchema } from "../src/domain/upcoming-masters.ts";
 import { buildSnapshot } from "./build-snapshot.ts";
+import { readJson, readOptionalJson } from "./io.ts";
 import { mapConcurrent } from "./map-concurrent.ts";
 
 const parseEnv = () =>
@@ -40,18 +41,6 @@ const roundNumbers = (_key: string, value: unknown) =>
 
 /** How many files to write at once. */
 const WRITE_CONCURRENCY = 64;
-
-const readJson = async <T>(file: string, schema: z.ZodType<T>) => schema.parse(JSON.parse(await readFile(file, "utf8")));
-
-/** Like `readJson`, but a file that does not exist gives null. Any other error still throws. */
-async function readOptionalJson<T>(file: string, schema: z.ZodType<T>) {
-  try {
-    return await readJson(file, schema);
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
-    throw error;
-  }
-}
 
 async function main() {
   const env = parseEnv();

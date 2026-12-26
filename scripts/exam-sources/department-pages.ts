@@ -4,20 +4,11 @@
  * hold drafts, so only the files that a page links to count.
  */
 import { setTimeout as sleep } from "node:timers/promises";
-import {
-  attribute,
-  canHaveExams,
-  examFilesOf,
-  LINK,
-  linksOfText,
-  papersWithAccess,
-  textOf,
-  withoutComments,
-  type FileLink,
-} from "./canvas.ts";
-import { fetchText, FINAL_STATUSES, accessTo, StatusError } from "./fetch-text.ts";
+import { accessTo, fetchText, openText } from "../http.ts";
+import { readMost } from "../map-concurrent.ts";
+import { textOf } from "../plain-text.ts";
 import type { LinkedFile } from "./file-name.ts";
-import { readMost } from "./read-most.ts";
+import { attribute, canHaveExams, examFilesOf, LINK, linksOfText, papersWithAccess, withoutComments, type FileLink } from "./page-links.ts";
 import type { ExamSource, OnLeftOut } from "./source.ts";
 
 const MATHEMATICS_URL = "https://utb.math.chalmers.se";
@@ -36,17 +27,7 @@ const SENDS_ON = /<meta\b[^>]*http-equiv="?refresh/i;
 const IS_LISTING = /<title>\s*Index of/i;
 const HTML_PAGE = /(\/|\.html?)$/i;
 
-async function openText(url: string): Promise<string> {
-  try {
-    return await fetchText(url);
-  } catch (error) {
-    const cause = error instanceof Error ? error.cause : null;
-    if (cause instanceof StatusError && FINAL_STATUSES.includes(cause.status)) return "";
-    throw error;
-  } finally {
-    await sleep(PAUSE_MS);
-  }
-}
+const readPage = async (url: string) => (await openText(url, PAUSE_MS)) ?? "";
 
 /** The pages below `folder` that the page at `url` shows in its frames, or that it links to and that can have exams. */
 export function pagesOf(page: string, url: string, folder: string): string[] {
@@ -80,7 +61,7 @@ async function filesOfYear({ code, year, folder }: CourseYear): Promise<LinkedFi
   const links: FileLink[] = [];
   // A set goes on to what is added while it is read.
   for (const page of pages) {
-    const html = await openText(page);
+    const html = await readPage(page);
     if (!IS_LISTING.test(html)) links.push(...linksOfText(html, textOf(/<title>(.*?)<\/title>/is.exec(html)?.[1] ?? ""), page));
     for (const linked of pagesOf(html, page, folder)) pages.add(linked);
   }
@@ -94,7 +75,7 @@ async function mathematicsYears(onLeftOut: OnLeftOut): Promise<CourseYear[]> {
   const indexes = ["Math", "Stat"].map((subject) => `${MATHEMATICS_URL}/${subject}/Grundutb/CTH/`);
   const courses = await Promise.all(indexes.map(async (index) => coursesIn(await fetchText(index), index)));
   const years = await readMost(courses.flat(), CONCURRENCY, onLeftOut, async ({ code, folder }) =>
-    [...(await openText(folder)).matchAll(ACADEMIC_YEAR_FOLDER)].map(([, name = "", start]) => ({
+    [...(await readPage(folder)).matchAll(ACADEMIC_YEAR_FOLDER)].map(([, name = "", start]) => ({
       code,
       year: 2000 + Number(start),
       folder: `${folder}${name}/`,
@@ -107,7 +88,7 @@ async function computerScienceYears(onLeftOut: OnLeftOut): Promise<CourseYear[]>
   const years = [...(await fetchText(COMPUTER_SCIENCE_URL)).matchAll(YEAR_FOLDER)].map(([, year = ""]) => year);
   const courses = await readMost(years, CONCURRENCY, onLeftOut, async (year) => {
     const index = `${COMPUTER_SCIENCE_URL}${year}/course/`;
-    return coursesIn(await openText(index), index)
+    return coursesIn(await readPage(index), index)
       .filter(({ code }) => !ON_GITHUB.includes(code))
       .map((course) => ({ ...course, year: Number(year) }));
   });

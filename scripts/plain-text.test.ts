@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { paragraphsOf } from "./plain-text.ts";
+import { decodeHtml, paragraphsOf } from "./plain-text.ts";
+
+describe("decodeHtml", () => {
+  it("decodes named, decimal, and hex entities while keeping Swedish letter case", () => {
+    expect(decodeHtml("&Aring;&aring;&Auml;&ouml; &AMP; &apos; &#39; &#x27;")).toBe("ÅåÄö & ' ' '");
+  });
+});
 
 describe("paragraphsOf", () => {
   it("splits plain text on its line breaks and drops empty lines", () => {
