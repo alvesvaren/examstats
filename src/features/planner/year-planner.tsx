@@ -56,7 +56,36 @@ export function YearPlanner(props: YearPlannerProps) {
   });
   const { candidates, picked, laneCards, lane, sort, dir, survey, listed, planned, pendingCourses, pickRules, degreeRules, offered } = view;
   const { admissionRules } = view;
+  const [hoveredMarker, setHoveredMarker] = useState<number | null>(null);
   if (!lane) return <p className="text-muted-foreground">{t.planner.noCoursesThisYear}</p>;
+
+  const checklist = [
+    ...pickRules.map(({ pick, marker, progress }) => ({
+      key: `pick-${pick.id}`,
+      marker,
+      done: progress.done,
+      render: (onHighlight: (active: boolean) => void) => (
+        <PickRule pick={pick} marker={marker} progress={progress} onHighlight={onHighlight} />
+      ),
+    })),
+    ...degreeRules.map((rule) => ({
+      key: `degree-${rule.marker}`,
+      marker: rule.marker,
+      done: rule.done,
+      render: (onHighlight: (active: boolean) => void) => <DegreeRule rule={rule} offered={offered} onHighlight={onHighlight} />,
+    })),
+    ...(admission
+      ? admissionRules.map((rule) => ({
+          key: `admission-${rule.marker}`,
+          marker: rule.marker,
+          done: rule.met,
+          render: (onHighlight: (active: boolean) => void) => (
+            <AdmissionRule rule={rule} master={admission.master} names={admission.names} onHighlight={onHighlight} />
+          ),
+        }))
+      : []),
+  ].toSorted((a, b) => Number(a.done) - Number(b.done));
+  const highlightedMarker = checklist.some((item) => item.marker === hoveredMarker) ? hoveredMarker : null;
 
   /** Lists other courses, or the same in another order, from the top. */
   const showList = (changes: Extract<PlannerAction, { type: "view" }>["changes"]) => {
@@ -104,16 +133,13 @@ export function YearPlanner(props: YearPlannerProps) {
             />
           ))}
         </div>
-        <div className="flex flex-col gap-1 pt-1 text-sm">
-          {pickRules.map(({ pick, marker, progress }) => (
-            <PickRule key={pick.id} pick={pick} marker={marker} progress={progress} />
-          ))}
-          {degreeRules.map((rule) => (
-            <DegreeRule key={rule.marker} rule={rule} offered={offered} />
-          ))}
-          {admission &&
-            admissionRules.map((rule) => <AdmissionRule key={rule.marker} rule={rule} master={admission.master} names={admission.names} />)}
-        </div>
+        {checklist.length > 0 && (
+          <div className="flex flex-col gap-0.5 pt-1 text-sm">
+            {checklist.map(({ key, marker, render }) => (
+              <div key={key}>{render((active) => setHoveredMarker(active ? marker : null))}</div>
+            ))}
+          </div>
+        )}
       </section>
 
       <CandidateTable
@@ -123,6 +149,7 @@ export function YearPlanner(props: YearPlannerProps) {
         master={admission?.master}
         listed={listed}
         courseList={courseList}
+        highlightedMarker={highlightedMarker}
         sort={sort}
         dir={dir}
         survey={survey}

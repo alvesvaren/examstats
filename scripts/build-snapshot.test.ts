@@ -253,7 +253,7 @@ describe("buildSnapshot", () => {
         [2025, "LP1"],
         [2024, "LP2"],
       ]);
-      expect(summaryOf("TDA357").surveyAnswers).toEqual({ overall: [0, 0, 0, 2, 7] });
+      expect(summaryOf("TDA357").surveyAnswers).toEqual({ overall: [0, 0, 0, 4, 19] });
     });
 
     it("leaves the course code out of a round", () => {

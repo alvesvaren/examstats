@@ -7,6 +7,7 @@ import { MetricInfo } from "@/components/metric-label";
 import { SortHeader } from "@/components/sort-header";
 import { SurveyColumnPicker } from "@/components/survey-column";
 import { Badge } from "@/components/ui/badge";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { surveySortKey, type SortDir } from "@/domain/catalog";
 import type { Question } from "@/domain/evaluation";
@@ -40,6 +41,8 @@ interface CandidateTableProps {
   listed: ListedRound[];
   /** The course list of an upcoming master's programme, which the courses only it names link to. */
   courseList: string | null;
+  /** The rule marker hovered in the checklist; courses that do not count towards it dim. */
+  highlightedMarker: number | null;
   sort: PlannerSortKey;
   dir: SortDir;
   /** The course survey question the list shows. */
@@ -60,6 +63,7 @@ export function CandidateTable({
   master,
   listed,
   courseList,
+  highlightedMarker,
   sort,
   dir,
   survey,
@@ -77,7 +81,7 @@ export function CandidateTable({
     // The rows follow the width of the list, which is narrow on phones and beside the year on a small window.
     <section ref={ref} style={surveyColumn} className="@container">
       {/* On phones the study periods scroll away, so this heading also says how full the study period is. */}
-      <div className={cn(ROW, "sticky top-0 z-20 items-end border-b bg-background py-2")}>
+      <div className={cn(ROW, "sticky top-0 z-20 items-end border-b bg-background px-2.5 py-2")}>
         <h2 className="col-span-2 text-xl font-semibold">
           {laneLabel(lane, t)}{" "}
           <span className="hidden text-base font-normal text-muted-foreground md:inline">{t.planner.toChooseFrom(toChoose)}</span>
@@ -120,12 +124,13 @@ export function CandidateTable({
             lane={lane}
             master={master}
             courseList={courseList}
+            highlightedMarker={highlightedMarker}
             onToggle={() => onToggle(listedRound.round)}
           />
         ))}
       </ul>
       {toChoose === 0 && (
-        <p className="py-6 text-muted-foreground">{listed.length > 0 ? t.planner.allInYear : t.planner.noCoursesInPeriod}</p>
+        <p className="px-2.5 py-6 text-muted-foreground">{listed.length > 0 ? t.planner.allInYear : t.planner.noCoursesInPeriod}</p>
       )}
     </section>
   );
@@ -181,6 +186,34 @@ function Locked({ name }: { name: string }) {
   );
 }
 
+/** Highlights a timetable block that clashes with a planned course, naming the course on hover or tap. */
+function ClashBlock({ label, message }: { label: string; message: string }) {
+  const canHover = useCanHover();
+  const style = "font-medium text-grade-u underline decoration-dotted underline-offset-2";
+  if (!canHover) {
+    return (
+      <Popover>
+        <PopoverTrigger type="button" className={style}>
+          {label}
+        </PopoverTrigger>
+        <PopoverContent collisionPadding={8} className="w-auto max-w-xs text-xs">
+          {message}
+        </PopoverContent>
+      </Popover>
+    );
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span tabIndex={0} className={cn(style, "cursor-default")}>
+          {label}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{message}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 interface CandidateProps extends ListedRound {
   /** The course survey question the list shows. */
   survey: Question;
@@ -188,34 +221,70 @@ interface CandidateProps extends ListedRound {
   lane: Lane;
   master: string | undefined;
   courseList: string | null;
+  highlightedMarker: number | null;
   onToggle: () => void;
 }
 
 function Candidate(props: CandidateProps) {
-  const { round, survey, lane, master, courseList, fixed, picked, elsewhere, warnings, picks, marks, admission, onToggle } = props;
+  const {
+    round,
+    survey,
+    lane,
+    master,
+    courseList,
+    highlightedMarker,
+    fixed,
+    picked,
+    elsewhere,
+    warnings,
+    picks,
+    marks,
+    admission,
+    onToggle,
+  } = props;
   const t = useMessages();
   const canHover = useCanHover();
   const { requirement, stats } = round;
   const inOtherYear = Boolean(elsewhere?.year);
+  const clash = warnings.find((w) => w.kind === "sameLectures");
+  const otherWarnings = warnings.filter((w) => w.kind !== "sameLectures");
+  const dimmedByRule =
+    highlightedMarker !== null &&
+    !picks.some((p) => p.marker === highlightedMarker) &&
+    !marks.some((m) => m.marker === highlightedMarker) &&
+    !admission.some((a) => a.marker === highlightedMarker);
   // A round over several study periods gives only part of its credits in the one listed.
   const creditsText = round.pending
     ? t.planner.creditsNotKnown
     : lane !== UNSCHEDULED && round.periods.length > 1
       ? t.planner.creditsIn(round.credits, round.periodCredits[round.periods.indexOf(lane)] ?? 0, t.periods([lane]))
       : t.credits(round.credits);
-  const details = [
+  const blockNode =
+    round.block &&
+    (clash ? (
+      <ClashBlock label={t.planner.block(round.block)} message={t.planner.sameLectures(clash.name, clash.fixed)} />
+    ) : (
+      t.planner.block(round.block)
+    ));
+  const detailParts = [
     // A course only a course list names has a made-up code.
     !round.pending && round.codes.join(", "),
     creditsText,
-    round.block && t.planner.block(round.block),
+    blockNode,
     round.seats && t.planner.seats(round.seats),
     requirement.kind !== "elective" && requirement.kind !== "compulsoryElective" && t.requirement(requirement),
     round.preliminary && t.planner.preliminary,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  ].filter((part): part is Exclude<typeof part, false | "" | null | undefined> => Boolean(part));
   return (
-    <li className={cn(ROW, "gap-y-0.5 border-b py-2.5", (picked || fixed) && "bg-row-hover", elsewhere && "text-muted-foreground")}>
+    <li
+      className={cn(
+        ROW,
+        "gap-y-0.5 border-b px-2.5 py-2.5 transition-opacity",
+        (picked || fixed) && "bg-row-hover",
+        elsewhere && "text-muted-foreground",
+        dimmedByRule && "opacity-25",
+      )}
+    >
       <div className={cn(BESIDE_COURSE, "col-start-1")}>
         {fixed ? (
           <Locked name={round.name} />
@@ -257,8 +326,15 @@ function Candidate(props: CandidateProps) {
         )}
       </div>
       <div className="col-start-2 col-end-5 row-start-2 flex min-w-0 flex-col gap-0.5 self-start @xl:col-end-3">
-        <span className="text-xs text-muted-foreground">{details}</span>
-        {warnings.map((warning) => {
+        <span className="text-xs text-muted-foreground">
+          {detailParts.map((part, index) => (
+            <span key={index}>
+              {index > 0 && " · "}
+              {part}
+            </span>
+          ))}
+        </span>
+        {otherWarnings.map((warning) => {
           const text = warningText(warning, t);
           return (
             <span key={text} className="text-xs font-medium text-grade-u">

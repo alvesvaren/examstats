@@ -12,9 +12,9 @@ const credits = (value: number) => `${f.credits(value)} hp`;
 const counted = (value: number, one: string, many: string) => `${f.count(value)} ${f.isOne(value) ? one : many}`;
 const courses = (value: number) => counted(value, "kurs", "kurser");
 
-const RECENT = `ordinarie tentan under de senaste ${RECENT_YEARS} läsåren med resultat`;
-const SURVEY_SOURCE = `i Chalmers kursenkäter, från ${ANSWER_SCALE.min} till ${ANSWER_SCALE.max}, under de senaste ${RATING_YEARS} läsåren`;
-const SPREAD_HELP = "Ju mörkare ett värde är i markeringen, desto större andel av svaren. Strecket är medianen.";
+const RECENT = `tentan de senaste ${RECENT_YEARS} läsåren`;
+const SURVEY_WINDOW = `(${ANSWER_SCALE.min}–${ANSWER_SCALE.max}) de senaste ${RATING_YEARS} läsåren, viktat mot senaste året`;
+const SPREAD_HELP = "Starkare fält visar fler svar. Strecket är medianen.";
 
 const QUESTIONS = {
   overall: { label: "Helhetsintryck", short: "Omdöme" },
@@ -93,6 +93,9 @@ export const sv: Messages = {
     dataFrom: "Data från",
     surveys: "Chalmers kursenkäter",
     and: "och",
+    examsFrom: "Tentor från",
+    examContributors: "sektioner och lärare",
+    fetchedOn: (day) => `Hämtade ${day}`,
     loadError: "Kunde inte ladda datan",
     somethingWrong: "Något gick fel.",
     tryAgain: "Försök igen",
@@ -103,11 +106,11 @@ export const sv: Messages = {
   metrics: {
     about: (name) => `Om ${name}`,
     help: {
-      passRate: `Andel av försöken som blev godkända på ${RECENT}. En omtenta räknas som ett nytt försök.`,
-      averageGrade: `Medelvärdet av betygen 3, 4 och 5 på ${RECENT}. Underkända räknas inte.`,
+      passRate: `Godkända försök på ${RECENT}. Omtentor räknas som nya försök.`,
+      averageGrade: `Snitt av betyg 3–5 på ${RECENT}. Underkända räknas inte.`,
       attemptsPerYear: `Försök per år på ${RECENT}.`,
-      trend: `Studenternas helhetsintryck av kursen per läsår i Chalmers kursenkäter, från ${ANSWER_SCALE.min} till ${ANSWER_SCALE.max}, under de senaste ${EVALUATION_YEARS} läsåren. Siffran jämför det senaste läsåret med medelvärdet av upp till ${TREND_BASELINE_YEARS} läsår före.`,
-      rating: `Studenternas helhetsintryck av kursen ${SURVEY_SOURCE}, räknat över alla svar. ${SPREAD_HELP}`,
+      trend: `Helhetsintryck (${ANSWER_SCALE.min}–${ANSWER_SCALE.max}) per läsår de senaste ${EVALUATION_YEARS} åren. Siffran visar skillnaden mot snittet av de ${TREND_BASELINE_YEARS} åren före.`,
+      rating: `Helhetsintryck ${SURVEY_WINDOW}. ${SPREAD_HELP}`,
     },
     recent: `Ordinarie tenta, senaste ${RECENT_YEARS} åren`,
     trend: ([firstYear, firstRating], [lastYear, lastRating]) =>
@@ -120,11 +123,10 @@ export const sv: Messages = {
     questions: QUESTIONS,
     window: (question) => `${QUESTIONS[question].label}, senaste ${RATING_YEARS} åren`,
     choose: "Välj fråga ur kursenkäten",
-    meanAnswer: `Medelsvar ${SURVEY_SOURCE}. ${SPREAD_HELP}`,
+    meanAnswer: `Medelsvar ${SURVEY_WINDOW}. ${SPREAD_HELP}`,
     hints: HINTS,
     workloadScale: `${ANSWER_SCALE.min} för låg, ${BALANCED_WORKLOAD} lagom, ${ANSWER_SCALE.max} för hög`,
     none: `Inga kursenkäter under de senaste ${RATING_YEARS} läsåren.`,
-    source: { before: "Från ", link: "Chalmers kursenkäter", after: (day) => `, hämtade ${day}.` },
     rounds: (count) => `alla ${f.count(count)} omgångar`,
     answered: (answers, respondents) => `${f.count(answers)} av ${f.count(respondents)} svarade`,
     answers: (count) => counted(count, "svar", "svar"),
@@ -171,13 +173,11 @@ export const sv: Messages = {
     seatsIn: (rounds) => f.list(rounds.map(({ seats, periods }) => `${counted(seats, "plats", "platser")} i ${periods}`)),
     latestExam: "Senaste tentan",
     allGrades: (attemptCount) => `Betyg, alla ${f.count(attemptCount)} försök`,
-    otherParts: "Andra delar",
     otherInstances: "Samma kurs under andra koder",
     examiners: (academicYear) => `Examinatorer ${academicYear}`,
     programmeYears: (name, years) => `${name}, år ${f.list(years.map(String))}`,
     sittings: (count, from, to) => `${f.count(count)} tentatillfällen från ${f.day(from)} till ${f.day(to)}`,
     passed: (rate) => `${f.percent(rate)} godkända`,
-    columnWidth: "Ju bredare stapel, desto fler försök.",
     previousSitting: "Föregående tenta",
     nextSitting: "Nästa tenta",
     closeSitting: "Stäng",
@@ -186,6 +186,7 @@ export const sv: Messages = {
   papers: {
     title: "Gamla tentor",
     count: (value) => counted(value, "gammal tenta", "gamla tentor"),
+    countShort: (value) => `${f.count(value)} st`,
     kinds: { exam: "Tentor", quiz: "Duggor" },
     date: "Datum",
     attempts: "Försök",
@@ -196,12 +197,9 @@ export const sv: Messages = {
     quiz: "Dugga",
     quizWithSolution: "Dugga med facit",
     showAll: (count) => `Visa alla ${f.count(count)}`,
-    otherCodes: "Samma kurs under andra koder:",
-    countOf: (code, count) => `${code} (${f.count(count)})`,
-    source: (hosts) => `Delade av studenter och lärare. Länkarna går till ${f.list(hosts)}.`,
     needsLogin: "kräver inloggning",
     loginNote: "Länkar med lås kräver inloggning, och en del öppnas bara för den som har läst kursen.",
-    mark: "Tentan eller facit finns. Välj stapeln för länken.",
+    mark: "Finns att hämta",
     none: "Ingen länk till tentan",
   },
 
@@ -237,7 +235,7 @@ export const sv: Messages = {
     compulsoryCourses: (count) => counted(count, "obligatorisk kurs", "obligatoriska kurser"),
     nothingCompulsory: "Inget obligatoriskt för alla",
     electives: (count) => counted(count, "valbar kurs", "valbara kurser"),
-    compulsory: (names) => `Obligatoriskt: ${names.join(", ")}`,
+    compulsoryLabel: "Obligatoriskt:",
     courseList: "Kurslista",
     specialisations: (names) => `Ger din examen bara med inriktningen ${f.either(names)}`,
     mastersOnChalmers: "Masterprogram på chalmers.se",
@@ -262,7 +260,7 @@ export const sv: Messages = {
     inProgrammePlan: (name) => `${name} ingår i programplanen`,
     creditsNotKnown: "Poäng inte kända än",
     preliminary: "Preliminär",
-    sameLectures: (name, compulsory) => `Samma föreläsningstider som ${name}${compulsory ? ", som är obligatorisk" : ""}`,
+    sameLectures: (name, compulsory) => `Samma tider: ${name}${compulsory ? " (obligatorisk)" : ""}`,
     exclusive: (name) => `Bara en av den här och ${name} räknas till examen`,
     shareLectures: "Två av dessa har samma föreläsningstider",
     roomFor: (value) => `Plats för ${credits(value)}`,
@@ -286,36 +284,26 @@ export const sv: Messages = {
     elsewhereInThisYear: (periods) => `I ditt år i ${periods}. Lägger du till den här flyttas den.`,
 
     admission: {
-      heading: "Antagning",
-      guide: (academicYear) => `Chalmers behörighetsguide för ${academicYear}`,
+      requires: "Krävs:",
+      atLeastShort: (count) => `${f.count(count)} av`,
+      guideShort: (academicYear) => `Behörighetsguide ${academicYear}`,
       guideEarlier: (year) => `Guiden för ${year} kommer i oktober året före och kan skilja sig från den här.`,
-      deadline:
-        "En kurs räknas om den slutar senast i läsperiod 3 i år 3, eftersom antagningen kontrollerar dina kurser i april. Antagningen kan också godta motsvarande kurser.",
-      compulsory: (programme) => `De obligatoriska kurserna i ${programme} uppfyller behörighetskraven.`,
-      met: "Dina kurser uppfyller behörighetskraven.",
-      missing: "För antagning behöver du också",
-      regulations: "Antagningsordningen avgör utifrån ämnen och poäng, som förkunskapskraven beskriver.",
-      words: "Guiden säger:",
       corrected: (guide, corrected) =>
         `Guiden skriver ”${guide}”, vilket måste vara ett skrivfel. Planeraren läser det som ”${corrected}”.`,
       courseIn: (code, years) => `${code} i ${years.map(({ year, periods }) => `år ${year} ${periods.join(", ")}`).join(" och ")}`,
+      whenInPlans: (years) => years.map(({ year, periods }) => `År ${year} ${periods.join(", ")}`).join(" · "),
       offeredIn: (places) => `I dina planer: ${places.join(" · ")}`,
-      onlyLate: (places) => `I dina planer bara efter ansökan: ${places.join(" · ")}`,
-      metInPlans: "Dina kurser uppfyller alla krav som ditt programs planer kan uppfylla.",
-      outside: "Utanför ditt programs planer",
+      onlyLateShort: (places) => `Bara efter ansökan i april: ${places.join(" · ")}`,
+      outside: "Utanför planen",
       outsideHint: "Du kan läsa kurserna utöver planen, eller fråga antagningen om en kurs du läser räcker.",
       runsIn: (code, periods) => `${code} går i ${periods} i år`,
       notThisYear: (code) => `${code} ges inte i år`,
-      late: (code, periods) => `${code} i ${periods} i år 3 slutar efter ansökan`,
+      late: (code, periods) => `${code} i ${periods} i år 3 slutar efter ansökan i april.`,
       recommended: (names) => `Rekommenderas: ${f.list(names)}`,
       either: (items) => f.either(items),
       all: (items) => f.list(items),
       someOf: (count, items) => `${f.count(count)} av ${items.join("; ")}`,
       summary: {
-        compulsory: "Antagning: de obligatoriska kurserna räcker",
-        met: "Antagning: dina kurser uppfyller kraven",
-        missing: (items) => `Antagning kräver också ${items.join("; ")}`,
-        outside: (item) => `${item} (utanför planen)`,
         regulations: "Antagning: ämnen och poäng, som förkunskapskraven säger",
         words: "Antagning: se Chalmers behörighetsguide",
       },

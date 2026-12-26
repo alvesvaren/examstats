@@ -27,17 +27,30 @@ const round = (
   });
 
 describe("summarizeEvaluations", () => {
-  it("pools the overall answers of every round", () => {
+  it("weights newer academic years higher when pooling overall answers", () => {
     const rounds = [round(2023, 4, { overall: 2 }, [1, 2, 1, 0, 0]), round(2024, 4, { overall: 4.5 }, [0, 0, 0, 2, 2])];
-    // 1, 2, 2, 3, 4, 4, 5, 5
+    // 2023 gets weight 2, 2024 gets weight 3 -> [2, 4, 2, 6, 6] (20 weighted, 8 real answers)
     expect(summarizeEvaluations(rounds)).toEqual({
-      mean: 3.25,
-      median: 3.5,
-      sd: Math.sqrt(1.9375),
+      mean: 3.5,
+      median: 4,
+      sd: Math.sqrt(1.85),
       answers: 8,
       rounds: 2,
-      overallAnswers: [1, 2, 1, 2, 2],
+      overallAnswers: [2, 4, 2, 6, 6],
     });
+  });
+
+  it("gives the newest year 50% weight across three equally sized years (3:2:1)", () => {
+    const rounds = [
+      round(2022, 10, { overall: 1 }, [10, 0, 0, 0, 0]),
+      round(2023, 10, { overall: 3 }, [0, 0, 10, 0, 0]),
+      round(2024, 10, { overall: 5 }, [0, 0, 0, 0, 10]),
+    ];
+    // Weights 1, 2, 3 -> mean = (1*1 + 2*3 + 3*5) / 6 = 22 / 6
+    const result = summarizeEvaluations(rounds);
+    expect(result?.mean).toBeCloseTo(22 / 6);
+    expect(result?.answers).toBe(30);
+    expect(result?.overallAnswers).toEqual([10, 0, 20, 0, 30]);
   });
 
   it("leaves out rounds that do not show the overall answers", () => {
@@ -52,12 +65,12 @@ describe("summarizeEvaluations", () => {
 });
 
 describe("surveyAnswersOf", () => {
-  it("pools each question over the rounds and leaves out questions with fewer than five answers", () => {
+  it("pools each question over the rounds by recency and leaves out questions with fewer than five real answers", () => {
     const rounds = [
       { ...round(2023, 3, {}), answerCounts: { overall: [0, 0, 1, 1, 1], workload: [0, 0, 1, 1, 1] } },
       { ...round(2024, 2, {}), answerCounts: { overall: [0, 0, 0, 2, 0], teaching: [0, 0, 0, 2, 0] } },
     ];
-    expect(surveyAnswersOf(rounds)).toEqual({ overall: [0, 0, 1, 3, 1] });
+    expect(surveyAnswersOf(rounds)).toEqual({ overall: [0, 0, 2, 8, 2] });
   });
 });
 
@@ -89,21 +102,21 @@ describe("ratingTrend", () => {
 });
 
 describe("pooledAnswerCounts", () => {
-  it("adds up the answers to one question over the rounds that show them", () => {
+  it("adds up the recency-weighted answers to one question over the rounds that show them", () => {
     const rounds = [
       { ...round(2023, 3, {}), answerCounts: { workload: [0, 0, 1, 1, 1] } },
       { ...round(2024, 2, {}), answerCounts: { workload: [0, 0, 2, 0, 0], teaching: [0, 0, 0, 2, 0] } },
       round(2025, 40, {}),
     ];
-    expect(pooledAnswerCounts(rounds, "workload")).toEqual([0, 0, 3, 1, 1]);
+    expect(pooledAnswerCounts(rounds, "workload")).toEqual([0, 0, 8, 2, 2]);
     expect(pooledAnswerCounts(rounds, "assessment")).toBeNull();
   });
 });
 
 describe("questionMean", () => {
-  it("averages one question over the rounds that asked it, weighted by answers", () => {
+  it("averages one question over the rounds that asked it, weighted by answers and recency", () => {
     const rounds = [round(2023, 10, { workload: 4 }), round(2024, 30, { workload: 3 }), round(2025, 99, {})];
-    expect(questionMean(rounds, "workload")).toBe(3.25);
+    expect(questionMean(rounds, "workload")).toBeCloseTo(35 / 11);
     expect(questionMean(rounds, "teaching")).toBeNull();
   });
 });

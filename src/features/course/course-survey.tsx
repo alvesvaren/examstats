@@ -25,10 +25,7 @@ const sumOf = (rounds: readonly EvaluationRound[], key: "answers" | "respondents
 /** Names a round within a course, such as "2025-LP3". Picked rounds go by it in the URL. */
 const roundKey = ({ academicYear, periods }: EvaluationRound) => (periods ? `${academicYear}-${periods}` : String(academicYear));
 /** The key of all of them together. */
-export const ALL_ROUNDS = "all";
-
-/** Where the course page's header links to. */
-export const SURVEY_ID = "survey";
+const ALL_ROUNDS = "all";
 
 interface CourseSurveyProps {
   /** Newest first. */
@@ -36,46 +33,28 @@ interface CourseSurveyProps {
   /** The key of the picked round, or all of them. The newest round when missing or unknown. */
   selected: string | undefined;
   onSelect: (key: string) => void;
-  fetchedAt: string;
 }
 
 /** What students answered in Chalmers course surveys: each round, and the rating and standard questions for the picked one. */
-export function CourseSurvey({ rounds, selected, onSelect, fetchedAt }: CourseSurveyProps) {
+export function CourseSurvey({ rounds, selected, onSelect }: CourseSurveyProps) {
   const t = useMessages();
   const picked = selected === ALL_ROUNDS ? rounds : rounds.filter((r) => roundKey(r) === selected);
   const shown = picked.length ? picked : rounds.slice(0, 1);
 
   return (
-    <section id={SURVEY_ID} className="scroll-mt-6">
+    <section>
       <SectionTitle>
         <MetricLabel metric="rating">{t.survey.title}</MetricLabel>
       </SectionTitle>
       {!shown.length ? (
-        <>
-          <p className="text-sm text-muted-foreground">{t.survey.none}</p>
-          <SurveySource fetchedAt={fetchedAt} />
-        </>
+        <p className="text-sm text-muted-foreground">{t.survey.none}</p>
       ) : (
         <div className="grid gap-8 md:grid-cols-2 md:gap-10">
-          <SurveyRounds rounds={rounds} shown={shown} onSelect={onSelect} fetchedAt={fetchedAt} />
+          <SurveyRounds rounds={rounds} shown={shown} onSelect={onSelect} />
           <SurveySummary rounds={shown} />
         </div>
       )}
     </section>
-  );
-}
-
-function SurveySource({ fetchedAt }: { fetchedAt: string }) {
-  const t = useMessages();
-  const { before, link, after } = t.survey.source;
-  return (
-    <p className="mt-3 text-xs text-muted-foreground">
-      {before}
-      <a href={t.chalmers.surveys} target="_blank" rel="noreferrer" className="underline underline-offset-4 hover:text-foreground">
-        {link}
-      </a>
-      {after(t.format.day(fetchedAt))}
-    </p>
   );
 }
 
@@ -163,11 +142,10 @@ interface SurveyRoundsProps {
   /** The rounds the summary shows. */
   shown: readonly EvaluationRound[];
   onSelect: (key: string) => void;
-  fetchedAt: string;
 }
 
 /** Every round, newest first, then all of them together. Picking one shows it in the summary. */
-function SurveyRounds({ rounds, shown, onSelect, fetchedAt }: SurveyRoundsProps) {
+function SurveyRounds({ rounds, shown, onSelect }: SurveyRoundsProps) {
   const t = useMessages();
   const isAll = rounds.length > 1 && shown.length === rounds.length;
   return (
@@ -206,7 +184,6 @@ function SurveyRounds({ rounds, shown, onSelect, fetchedAt }: SurveyRoundsProps)
           />
         )}
       </ul>
-      <SurveySource fetchedAt={fetchedAt} />
     </div>
   );
 }

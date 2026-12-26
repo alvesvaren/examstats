@@ -1,12 +1,21 @@
 import { InfoIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import type { Catalog } from "@/domain/catalog";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { periodsThisYear, type Catalog } from "@/domain/catalog";
 import { admissionTo, type AdmissionCheck, type AdmissionInput, type PublishedEligibility } from "@/domain/eligibility";
 import { byName, otherNameOf } from "@/domain/names";
 import { masterSummary, type Accreditation } from "@/domain/planner";
-import { academicYearOf, trackKind, type ProgrammePlan, type UpcomingMasters } from "@/domain/programme-plans";
+import {
+  academicYearOf,
+  trackKind,
+  type PlanCourse,
+  type ProgrammePlan,
+  type StudyPeriod,
+  type UpcomingMasters,
+} from "@/domain/programme-plans";
+import { useCanHover } from "@/hooks/use-media-query";
 import { useMessages } from "@/hooks/use-messages";
-import { AdmissionSummary } from "./admission";
+import { AdmissionRequirements } from "./admission";
 import { ChalmersLink, Prerequisites, Specialisations } from "./master-details";
 
 interface MasterPickerProps {
@@ -25,13 +34,16 @@ interface MasterPickerProps {
 /** The master's programmes a programme leads on to, each in short, to choose the fourth and fifth year from. */
 export function MasterPicker({ programme, masters, accredited, guide, plan, catalog, onChoose }: MasterPickerProps) {
   const t = useMessages();
+  const periodsOf = (code: string) => periodsThisYear(catalog, code);
   const options = masters.toSorted(byName).map((master) => ({
     master,
     summary: masterSummary(master),
     otherName: otherNameOf(catalog.programmes, master.code),
     accreditation: accredited.get(master.code) ?? { specialisations: [], courseList: null },
     admission: admissionTo(guide, master.code, undefined, plan),
-    names: guide.names,
+    guide,
+    masterStart: plan.masterStart,
+    periodsOf,
   }));
 
   return (
@@ -40,7 +52,7 @@ export function MasterPicker({ programme, masters, accredited, guide, plan, cata
         <h2 className="text-xl font-semibold">{t.planner.chooseMaster}</h2>
         <p className="text-sm text-muted-foreground">{t.planner.mastersIntro(masters.length, programme.name)}</p>
       </div>
-      <ul className="grid gap-2 sm:grid-cols-2">
+      <ul className="grid gap-3 sm:grid-cols-2">
         {options.map((option) => (
           <li key={option.master.code}>
             <MasterOption {...option} onChoose={() => onChoose(option.master.code)} />
@@ -57,11 +69,38 @@ interface MasterOptionProps {
   otherName: string | undefined;
   accreditation: Accreditation;
   admission: AdmissionCheck | undefined;
-  names: PublishedEligibility["names"];
+  guide: PublishedEligibility;
+  masterStart: number;
+  periodsOf: (code: string) => readonly StudyPeriod[];
   onChoose: () => void;
 }
 
-function MasterOption({ master, summary, otherName, accreditation, admission, names, onChoose }: MasterOptionProps) {
+function CompulsoryCourse({ course }: { course: PlanCourse }) {
+  const canHover = useCanHover();
+  if (course.pending) {
+    return <span className="text-muted-foreground">{course.name}</span>;
+  }
+  const chip = <span className="relative z-10 rounded bg-muted px-1.5 py-0.5 text-foreground/90 tabular-nums">{course.code}</span>;
+  if (!canHover) return chip;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{chip}</TooltipTrigger>
+      <TooltipContent>{course.name}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function MasterOption({
+  master,
+  summary,
+  otherName,
+  accreditation,
+  admission,
+  guide,
+  masterStart,
+  periodsOf,
+  onChoose,
+}: MasterOptionProps) {
   const t = useMessages();
   const { tracks, compulsory, compulsoryCredits, electives } = summary;
   const compulsoryText =
@@ -79,25 +118,34 @@ function MasterOption({ master, summary, otherName, accreditation, admission, na
     .join(" · ");
 
   return (
-    <div className="flex h-full flex-col rounded-xl border transition-colors has-[>button:hover]:border-primary has-[>button:hover]:bg-muted/50">
-      <button type="button" onClick={onChoose} className="flex flex-1 flex-col gap-1 px-3 pt-2.5 pb-2 text-left">
-        <span className="flex flex-wrap items-baseline gap-x-2">
-          <span className="font-medium">{master.name}</span>
-          <span className="text-sm text-muted-foreground">{[master.code, otherName].filter(Boolean).join(" · ")}</span>
-        </span>
-        <span className="text-sm">{facts}</span>
-        {compulsory.length > 0 && (
-          <span className="line-clamp-2 text-xs text-muted-foreground">{t.planner.compulsory(compulsory.map((c) => c.name))}</span>
-        )}
-        <Specialisations names={accreditation.specialisations} className="text-xs" />
-        {admission && <AdmissionSummary check={admission} names={names} className="text-xs" />}
-      </button>
-      <ChalmersLink code={master.code} courseList={accreditation.courseList} className="self-start px-3 pb-2 text-xs" />
-      {master.prerequisites.length > 0 && (
-        <Prerequisites paragraphs={master.prerequisites} className="px-3 pb-2.5 text-xs">
-          {t.planner.prerequisites}
-        </Prerequisites>
+    <div className="relative flex h-full flex-col gap-3 rounded-xl border p-3.5 transition-colors has-[>div>button:hover]:border-primary has-[>div>button:hover]:bg-muted/40">
+      <div className="flex flex-col gap-0.5">
+        <button
+          type="button"
+          onClick={onChoose}
+          className="flex flex-wrap items-baseline gap-x-2 text-left outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
+        >
+          <span className="text-base leading-snug font-semibold">{master.name}</span>
+          <span className="text-xs text-muted-foreground tabular-nums">{[master.code, otherName].filter(Boolean).join(" · ")}</span>
+        </button>
+        <p className="text-xs text-muted-foreground">{facts}</p>
+        <Specialisations names={accreditation.specialisations} className="mt-0.5 text-xs" />
+      </div>
+
+      {compulsory.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1 text-xs">
+          <span className="mr-0.5 text-muted-foreground">{t.planner.compulsoryLabel}</span>
+          {compulsory.map((course) => (
+            <CompulsoryCourse key={course.code} course={course} />
+          ))}
+        </div>
       )}
+
+      <div className="relative z-10 mt-auto flex flex-col gap-1.5 border-t pt-2.5 text-xs">
+        {admission && <AdmissionRequirements check={admission} guide={guide} masterStart={masterStart} periodsOf={periodsOf} />}
+        {master.prerequisites.length > 0 && <Prerequisites paragraphs={master.prerequisites}>{t.planner.prerequisites}</Prerequisites>}
+        <ChalmersLink code={master.code} courseList={accreditation.courseList} className="self-start text-xs" />
+      </div>
     </div>
   );
 }

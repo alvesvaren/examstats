@@ -17,9 +17,9 @@ const credits = (value: number) => `${f.credits(value)} credits`;
 const counted = (value: number, one: string, many: string) => `${f.count(value)} ${f.isOne(value) ? one : many}`;
 const courses = (value: number) => counted(value, "course", "courses");
 
-const RECENT = `the main exam over the last ${RECENT_YEARS} academic years with results`;
-const SURVEY_SOURCE = `in Chalmers course surveys, from ${ANSWER_SCALE.min} to ${ANSWER_SCALE.max}, over the last ${RATING_YEARS} academic years`;
-const SPREAD_HELP = "In the mark, the darker a value, the larger its share of answers. The tick is the median.";
+const RECENT = `the main exam over the last ${RECENT_YEARS} years`;
+const SURVEY_WINDOW = `(${ANSWER_SCALE.min}–${ANSWER_SCALE.max}) over the last ${RATING_YEARS} years, weighted toward recent rounds`;
+const SPREAD_HELP = "Stronger shade means more answers. The tick is the median.";
 
 const QUESTIONS = {
   overall: { label: "Overall impression", short: "Rating" },
@@ -102,6 +102,9 @@ export const en = {
     dataFrom: "Data from",
     surveys: "Chalmers course surveys",
     and: "and",
+    examsFrom: "Old exams from",
+    examContributors: "student divisions and teachers",
+    fetchedOn: (day: string) => `Fetched ${day}`,
     loadError: "Could not load the data",
     somethingWrong: "Something went wrong.",
     tryAgain: "Try again",
@@ -112,11 +115,11 @@ export const en = {
   metrics: {
     about: (name: string) => `About ${name}`,
     help: {
-      passRate: `Share of attempts that passed ${RECENT}. A retake counts as a new attempt.`,
-      averageGrade: `Mean of grades 3, 4 and 5 on ${RECENT}. Fails are left out.`,
+      passRate: `Passed attempts on ${RECENT}. Retakes count as new attempts.`,
+      averageGrade: `Mean of grades 3–5 on ${RECENT}. Fails are excluded.`,
       attemptsPerYear: `Attempts per year on ${RECENT}.`,
-      trend: `Students' overall impression of the course per academic year in Chalmers course surveys, from ${ANSWER_SCALE.min} to ${ANSWER_SCALE.max}, over the last ${EVALUATION_YEARS} academic years. The number compares the last year with the mean of up to ${TREND_BASELINE_YEARS} years before it.`,
-      rating: `Students' overall impression of the course ${SURVEY_SOURCE}, counting every answer. ${SPREAD_HELP}`,
+      trend: `Overall impression (${ANSWER_SCALE.min}–${ANSWER_SCALE.max}) per year over the last ${EVALUATION_YEARS} years. The number compares the latest year with the ${TREND_BASELINE_YEARS} before it.`,
+      rating: `Overall impression ${SURVEY_WINDOW}. ${SPREAD_HELP}`,
     },
     recent: `Main exam, last ${RECENT_YEARS} years`,
     trend: ([firstYear, firstRating]: TrendPoint, [lastYear, lastRating]: TrendPoint) =>
@@ -130,11 +133,10 @@ export const en = {
     /** The question and the years its answers are pooled over, shown above them on hover. */
     window: (question: Question) => `${QUESTIONS[question].label}, last ${RATING_YEARS} years`,
     choose: "Choose the course survey question",
-    meanAnswer: `Mean answer ${SURVEY_SOURCE}. ${SPREAD_HELP}`,
+    meanAnswer: `Mean answer ${SURVEY_WINDOW}. ${SPREAD_HELP}`,
     hints: HINTS,
     workloadScale: `${ANSWER_SCALE.min} too low, ${BALANCED_WORKLOAD} balanced, ${ANSWER_SCALE.max} too high`,
     none: `No course surveys in the last ${RATING_YEARS} academic years.`,
-    source: { before: "From ", link: "Chalmers course surveys", after: (day: string) => `, fetched ${day}.` },
     rounds: (count: number) => `all ${f.count(count)} rounds`,
     answered: (answers: number, respondents: number) => `${f.count(answers)} of ${f.count(respondents)} answered`,
     answers: (count: number) => counted(count, "answer", "answers"),
@@ -184,14 +186,12 @@ export const en = {
       f.list(rounds.map(({ seats, periods }) => `${counted(seats, "seat", "seats")} in ${periods}`)),
     latestExam: "Latest exam",
     allGrades: (attemptCount: number) => `Grades, all ${f.count(attemptCount)} attempts`,
-    otherParts: "Other parts",
     otherInstances: "Other instances",
     examiners: (academicYear: string) => `Examiners ${academicYear}`,
     programmeYears: (name: string, years: readonly number[]) =>
       `${name}, ${years.length > 1 ? "years" : "year"} ${f.list(years.map(String))}`,
     sittings: (count: number, from: string, to: string) => `${f.count(count)} sittings from ${f.day(from)} to ${f.day(to)}`,
     passed: (rate: number | null) => `${f.percent(rate)} passed`,
-    columnWidth: "The wider the column, the more attempts.",
     previousSitting: "Previous exam",
     nextSitting: "Next exam",
     closeSitting: "Close",
@@ -200,6 +200,7 @@ export const en = {
   papers: {
     title: "Old exams",
     count: (value: number) => counted(value, "old exam", "old exams"),
+    countShort: (value: number) => f.count(value),
     /** The switch between a course's exams and quizzes. */
     kinds: { exam: "Exams", quiz: "Quizzes" },
     date: "Date",
@@ -211,14 +212,10 @@ export const en = {
     quiz: "Quiz",
     quizWithSolution: "Quiz with solutions",
     showAll: (count: number) => `Show all ${f.count(count)}`,
-    otherCodes: "The same course under other codes:",
-    countOf: (code: string, count: number) => `${code} (${f.count(count)})`,
-    /** The sites the links lead to. */
-    source: (hosts: readonly string[]) => `Shared by students and teachers. The links lead to ${f.list(hosts)}.`,
     needsLogin: "needs a login",
     loginNote: "Links with a lock need a login, and some only open for those who took the course.",
     /** Explains the mark under a column of the timeline. */
-    mark: "The exam or its solutions are available. Select the column for the link.",
+    mark: "Paper available",
     none: "No link to this exam",
   },
 
@@ -259,7 +256,7 @@ export const en = {
     compulsoryCourses: (count: number) => counted(count, "compulsory course", "compulsory courses"),
     nothingCompulsory: "Nothing compulsory for all",
     electives: (count: number) => counted(count, "elective", "electives"),
-    compulsory: (names: readonly string[]) => `Compulsory: ${names.join(", ")}`,
+    compulsoryLabel: "Compulsory:",
     courseList: "Course list",
     specialisations: (names: readonly string[]) => `Gives your degree only with the specialisation ${f.either(names)}`,
     mastersOnChalmers: "Master's programmes on chalmers.se",
@@ -284,7 +281,7 @@ export const en = {
     inProgrammePlan: (name: string) => `${name} is part of the programme plan`,
     creditsNotKnown: "Credits not known yet",
     preliminary: "Preliminary",
-    sameLectures: (name: string, compulsory: boolean) => `Same lecture times as ${name}${compulsory ? ", which is compulsory" : ""}`,
+    sameLectures: (name: string, compulsory: boolean) => `Same times: ${name}${compulsory ? " (compulsory)" : ""}`,
     exclusive: (name: string) => `Only one of this and ${name} counts towards the degree`,
     shareLectures: "Two of these share lecture times",
     roomFor: (value: number) => `Room for ${credits(value)}`,
@@ -311,42 +308,30 @@ export const en = {
     elsewhereInThisYear: (periods: string) => `In your year in ${periods}. Adding it here moves it.`,
 
     admission: {
-      heading: "Admission",
-      guide: (academicYear: string) => `Chalmers' eligibility guide for ${academicYear}`,
+      requires: "Requires:",
+      atLeastShort: (count: number) => `${f.count(count)} of`,
+      guideShort: (academicYear: string) => `Eligibility guide ${academicYear}`,
       /** The guide is for an earlier year than the one the student's master's programme starts in. */
       guideEarlier: (year: string) => `The guide for ${year} comes out in October the year before and can differ from this one.`,
-      deadline:
-        "A course counts if it ends in study period 3 of year 3 at the latest, since admission checks your courses in April. Admission can also accept similar courses.",
-      compulsory: (programme: string) => `The compulsory courses of ${programme} meet the entry requirements.`,
-      met: "Your courses meet the entry requirements.",
-      missing: "For admission you also need",
-      regulations: "The admission regulations decide by subjects and credits, as the prerequisites describe.",
-      words: "The guide says:",
-      /** A line of the guide's requirements that has to be a typo, and what the planner reads it as. */
       corrected: (guide: string, corrected: string) =>
         `The guide writes “${guide}”, which must be a typo. The planner reads it as “${corrected}”.`,
       courseIn: (code: string, years: readonly { year: number; periods: readonly string[] }[]) =>
         `${code} in ${years.map(({ year, periods }) => `year ${year} ${periods.join(", ")}`).join(" and ")}`,
+      whenInPlans: (years: readonly { year: number; periods: readonly string[] }[]) =>
+        years.map(({ year, periods }) => `Year ${year} ${periods.join(", ")}`).join(" · "),
       offeredIn: (places: readonly string[]) => `In your plans: ${places.join(" · ")}`,
       /** Where the plans of years 1 to 3 have a course a requirement names, but only after the application. */
-      onlyLate: (places: readonly string[]) => `In your plans only after the application: ${places.join(" · ")}`,
-      /** The plan holds every course it can of the requirements, and those left are outside the programme's plans. */
-      metInPlans: "Your courses meet every requirement that your programme's plans can meet.",
-      outside: "Outside your programme's plans",
+      onlyLateShort: (places: readonly string[]) => `Only after the April deadline: ${places.join(" · ")}`,
+      outside: "Outside your plans",
       outsideHint: "You can take these courses on top of your plan, or ask admissions whether a course you take is enough.",
       runsIn: (code: string, periods: string) => `${code} runs in ${periods} this year`,
       notThisYear: (code: string) => `${code} does not run this year`,
-      late: (code: string, periods: string) => `${code} in ${periods} of year 3 ends after the application`,
+      late: (code: string, periods: string) => `${code} in ${periods} of year 3 ends after the April deadline.`,
       recommended: (names: readonly string[]) => `Recommended: ${f.list(names)}`,
       either: (items: readonly string[]) => f.either(items),
       all: (items: readonly string[]) => f.list(items),
       someOf: (count: number, items: readonly string[]) => `${f.count(count)} of ${items.join("; ")}`,
       summary: {
-        compulsory: "Admission: the compulsory courses suffice",
-        met: "Admission: your courses meet the requirements",
-        missing: (items: readonly string[]) => `Admission also needs ${items.join("; ")}`,
-        /** Marks a missing requirement that only a course outside the programme's plans meets. */
-        outside: (item: string) => `${item} (outside your plans)`,
         regulations: "Admission: subjects and credits, as the prerequisites say",
         words: "Admission: see Chalmers' eligibility guide",
       },

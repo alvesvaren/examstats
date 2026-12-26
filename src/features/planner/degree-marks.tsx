@@ -62,23 +62,36 @@ interface RuleRowProps {
   text: string;
   progress?: string;
   done: boolean;
+  onHighlight?: (active: boolean) => void;
 }
 
-/** One rule of the year: its marker or badge, what it asks for, and how far the plan goes towards it. */
-export function RuleRow({ icon, text, progress, done }: RuleRowProps) {
+/** One requirement of the year in a status checklist: done indicator, marker, text, and progress. */
+export function RuleRow({ icon, text, progress, done, onHighlight }: RuleRowProps) {
   return (
-    <p className="flex items-baseline gap-2">
-      {icon}
-      <span>
-        {text}{" "}
-        {progress && (
-          <span className={cn("whitespace-nowrap", done ? "font-medium text-met" : "text-muted-foreground")}>
-            {done && <CheckIcon className="mr-0.5 inline size-4 align-[-0.2em]" aria-hidden />}
-            {progress}
-          </span>
+    <div
+      onMouseEnter={onHighlight ? () => onHighlight(true) : undefined}
+      onMouseLeave={onHighlight ? () => onHighlight(false) : undefined}
+      className={cn(
+        "-mx-1.5 flex items-start gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-muted/60",
+        done && "text-muted-foreground",
+      )}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "mt-0.5 grid size-4 shrink-0 place-items-center rounded-[4px] border",
+          done ? "border-met bg-met text-white dark:text-black" : "border-muted-foreground/50",
         )}
+      >
+        {done && <CheckIcon className="size-3 stroke-[3]" />}
       </span>
-    </p>
+      <span className="flex min-w-0 flex-1 items-start gap-1.5 leading-snug">
+        <span className="mt-1 inline-flex shrink-0">{icon}</span>
+        <span>
+          {text} {progress && <span className="whitespace-nowrap text-muted-foreground tabular-nums">{progress}</span>}
+        </span>
+      </span>
+    </div>
   );
 }
 
@@ -96,10 +109,11 @@ interface PickRuleProps {
   pick: PlanChoice;
   marker: number;
   progress: ReturnType<typeof pickProgress>;
+  onHighlight?: (active: boolean) => void;
 }
 
 /** A rule that asks for some of the marked courses, and how far the courses of every year go towards it. */
-export function PickRule({ pick, marker, progress }: PickRuleProps) {
+export function PickRule({ pick, marker, progress, onHighlight }: PickRuleProps) {
   const t = useMessages();
   const { have, need, unit, done } = progress;
   return (
@@ -108,6 +122,7 @@ export function PickRule({ pick, marker, progress }: PickRuleProps) {
       text={pickText(pick, t)}
       progress={need !== null ? progressText({ have, need, unit }, t) : undefined}
       done={done}
+      onHighlight={onHighlight}
     />
   );
 }
@@ -121,7 +136,15 @@ function requirementText(requirement: PlanRequirement, offered: ReadonlySet<stri
 }
 
 /** A requirement of the whole degree, and how far the compulsory courses and the picks of every year go towards it. */
-export function DegreeRule({ rule, offered }: { rule: MarkedDegreeRule; offered: ReadonlySet<string> }) {
+export function DegreeRule({
+  rule,
+  offered,
+  onHighlight,
+}: {
+  rule: MarkedDegreeRule;
+  offered: ReadonlySet<string>;
+  onHighlight?: (active: boolean) => void;
+}) {
   const t = useMessages();
   const { requirement, marker, have, need, unit, done } = rule;
   return (
@@ -132,6 +155,7 @@ export function DegreeRule({ rule, offered }: { rule: MarkedDegreeRule; offered:
       text={requirementText(requirement, offered, t)}
       progress={progressText({ have, need, unit }, t)}
       done={done}
+      onHighlight={onHighlight}
     />
   );
 }
