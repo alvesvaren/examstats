@@ -81,6 +81,26 @@ export function papersByCourse(sourced: readonly SourcedPaper[], shared: SharedE
 /** The link that a paper always has. */
 export const linkOf = ({ paper, solution }: ExamPaper) => paper ?? solution ?? "";
 
+const CANVAS_FILE = /^https:\/\/canvas\.(chalmers|gu)\.se\/courses\/\d+\/files\/\d+$/;
+const GITHUB_PDF = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/blob\/(.+\.pdf)$/i;
+
+/**
+ * The direct file address for `url` when its host wraps PDFs in a viewer page, or `url` itself.
+ * Google Drive stays on `/view`, since its archives also hold Google Docs that `/uc?export=download` rejects.
+ */
+export function directPaperUrl(url: string): string {
+  if (CANVAS_FILE.test(url)) return `${url}/download?download_frd=1`;
+  const github = GITHUB_PDF.exec(url);
+  if (github) return `https://github.com/${github[1]}/raw/${github[2]}`;
+  const parsed = new URL(url);
+  if (parsed.host === "www.dropbox.com" && parsed.pathname.toLowerCase().endsWith(".pdf")) {
+    parsed.searchParams.delete("dl");
+    parsed.searchParams.set("raw", "1");
+    return parsed.href;
+  }
+  return url;
+}
+
 /** The length of a date with its day, such as "2026-01-15". */
 const FULL_DATE_LENGTH = 10;
 /** The length of a date without its day, such as "2026-01". */
@@ -251,6 +271,11 @@ export function papersOf(papers: readonly ExamPaper[], parts: readonly Part[]): 
     parts,
   )
     .map(merged)
+    .map((paper) => ({
+      ...paper,
+      paper: paper.paper === null ? null : directPaperUrl(paper.paper),
+      solution: paper.solution === null ? null : directPaperUrl(paper.solution),
+    }))
     .toSorted((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || a.kind.localeCompare(b.kind));
 }
 
