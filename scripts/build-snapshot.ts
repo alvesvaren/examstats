@@ -8,7 +8,7 @@ import {
   type EvaluationFile,
   type EvaluationRound,
 } from "../src/domain/evaluation.ts";
-import { papersByCourse, papersOf, type ExamPapersFile, type SharedExamsFile } from "../src/domain/exam-papers.ts";
+import { isMock, papersByCourse, papersOf, type ExamPapersFile, type SharedExamsFile } from "../src/domain/exam-papers.ts";
 import { nameOf, type NamesFile } from "../src/domain/names.ts";
 import {
   allCourses,
@@ -94,7 +94,7 @@ export function buildSnapshot(
       surveyAnswers: surveyAnswersOf(rounds),
       trend: ratingTrend(allRounds),
       ...courseThisYear(coursePlacements),
-      paperCount: papers.length,
+      paperCount: papers.filter((paper) => !isMock(paper)).length,
     });
   }
 

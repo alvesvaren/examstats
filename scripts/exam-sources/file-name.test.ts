@@ -1,5 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { courseCodesIn, examFilesIn, knownDate, pairFiles, readFileName, type LinkedFile } from "./file-name.ts";
+import {
+  courseCodesIn,
+  examFilesIn,
+  knownDate,
+  pairFiles,
+  readFileName,
+  readMockName,
+  type LinkedFile,
+  type LinkedMock,
+} from "./file-name.ts";
 
 const paper = { hasPaper: true, hasSolution: false };
 const solution = { hasPaper: false, hasSolution: true };
@@ -241,6 +250,11 @@ describe("examFilesIn", () => {
     expect(countIn("Tenta 150928.pdf", "Föreläsningsanteckningar")).toBe(1);
     expect(countIn("150928.pdf", "Övningar", "Gamla tentor")).toBe(1);
   });
+
+  it("reads a mock by its own name only", () => {
+    expect(countIn("Övningstenta 1.pdf")).toBe(1);
+    expect(countIn("Tentamen 1.pdf", "Övningstentor")).toBe(0);
+  });
 });
 
 /** The dates of the files in one folder. */
@@ -340,6 +354,101 @@ describe("pairFiles", () => {
     expect(pair(...files)).toEqual([
       ["tenta1-VT21.pdf", "tenta1-VT21-sol.pdf"],
       [null, "sol-tenta2-VT21.pdf"],
+    ]);
+  });
+});
+
+const PRACTICE_QUIZ = { kind: "mock-quiz" };
+
+describe("readMockName", () => {
+  // The names of files and of the links to them, from Canvas, the department of mathematics and ftek.se.
+  it.each([
+    [["MVE606:MVE775 Övningstenta 1.pdf", "Övningstenta 1"], { date: null, variant: "1", ...paper }],
+    [["MVE606:MVE775 Övningsdugga 1A Lösningar (kopia).pdf", "Lösningar 1A"], { ...PRACTICE_QUIZ, variant: "1A", ...solution }],
+    [["oevnten24.pdf", "Övningstenta september 2024"], { date: "2024", ...paper }],
+    [["Dugga_2012.pdf", "Övningstenta september 2012"], { kind: "mock-exam", date: "2012" }],
+    [["Exempeltenta_ 1_HT_19.pdf"], { date: "2019", variant: "1" }],
+    [["MVE580-2025-exempeltenta-1-inkl-losn.pdf"], { date: "2025", variant: "1", ...both }],
+    [["mve545 övnings tentamen 4 - 2024-05-14 utan facit.pdf"], { date: "2024", variant: "4", ...paper }],
+    [["svarovningstent1dec18.pdf", "lösningar"], { date: "2018", variant: "1", ...solution }],
+    [["ovningstentnr2jan19.pdf", "tes"], { date: "2019", variant: "2", ...paper }],
+    [["provtenta5.pdf", "Exempeltenta 1"], { date: null, variant: "1" }],
+    [["Övningstenta-H20-facit.pdf"], { date: "2020", ...solution }],
+    [["Link", "Typtenta med lösningsförslag"], { date: null, ...both }],
+    [["ModelExamII-revised.pdf", "Model Exam II"], { variant: "2" }],
+    [["trialExamA-Solutions.pdf"], { variant: "A", ...solution }],
+    [["EXtntMVE021_VT17.pdf", "tentamen"], { date: "2017", ...paper }],
+    [["tenta-example3.pdf", "tenta 2"], { variant: "2", ...paper }],
+    [["exam-example-no-facit.pdf", "tenta 1 w/o answers"], { variant: "1", ...paper }],
+    [["LosnOvnDugg3.pdf", "LösnÖvnDugg3"], { ...PRACTICE_QUIZ, variant: "3", ...solution }],
+    [["PracticeExamSolutionv2.pdf"], { variant: undefined, ...solution }],
+    [["exam_exercises.pdf", "Mock exam(solution included)"], both],
+    [["tDemoTentaD02.pdf", "tenta"], { variant: undefined }],
+    [["Exempel på Sals-Dugga 1.pdf"], { ...PRACTICE_QUIZ, variant: "1" }],
+    [["LösningarModellExamen_1_Ver2.pdf", "Lösningar"], { variant: "1", ...solution }],
+    [["odematmod_2026_modelltenta1.pdf"], { date: "2026", variant: "1" }],
+    [["Övningstenta 2 maj 2023.pdf"], { date: "2023", variant: undefined }],
+    [["Övningstenta i matematik.pdf"], { variant: undefined }],
+  ])("reads %j", (names, said) => expect({ variant: undefined, ...readMockName(names) }).toMatchObject({ kind: "mock-exam", ...said }));
+
+  it.each([
+    ["Tentamen_2025_01_18_med_lösningar.pdf"],
+    ["Övningstenta-H20-facit-del1.mp4"],
+    ["Exempel tentamensuppgifter sekvensnät.pdf"],
+    ["exempeltentamensuppgifterjan.pdf"],
+    ["mve545 tentamen övnings frågor - G nivån.pdf"],
+    ["matfys_-_exempel_tentor.pdf"],
+    ["Extra tentamensuppg flera variabler mve630 ht21.pdf", "exempel"],
+    ["svar till tentexempel derivatorxx.pdf", "svar till derivatasamlingen"],
+    ["Modeling and simulation exam.pdf"],
+    ["exam-plt-2017-3.pdf", "example exam"],
+  ])("leaves out %s", (...names) => expect(readMockName(names)).toBeNull());
+
+  it("reads the line before a link that says nothing itself, up to the next exam on it", () => {
+    expect(readMockName(["Lösningar"], "Övningstenta 1")).toMatchObject({ variant: "1", ...solution });
+    expect(readMockName([], "Exempeltenta 2023, med lösningar,")).toMatchObject({ date: "2023", ...both });
+    expect(readMockName([], "A trial exam is available here, with suggested solutions")).toMatchObject(solution);
+    expect(readMockName([], "Practice exam and the old exam:")).toBeNull();
+    expect(readMockName([], "Övningstentor med lösningar")).toBeNull();
+  });
+});
+
+const mock = (page: string, name: string): LinkedMock => ({ ...readMockName([name])!, code: "ABC123", url: `${page}/${name}`, page });
+
+const solved = (...names: string[]) => pairFiles(names.map((name) => mock("", name))).map((p) => [p.variant, p.date, p.solution !== null]);
+
+describe("pairFiles of mocks", () => {
+  it("pairs by number and year on one page, and keeps the first page with both", () => {
+    const files = [
+      mock("2026", "Övningstenta 1.pdf"),
+      mock("2025", "Övningstenta 1.pdf"),
+      mock("2025", "Övningstenta 1 lösningar.pdf"),
+      mock("2025", "Övningstenta 2 lösningar.pdf"),
+      mock("2024", "Övningstenta 2.pdf"),
+      mock("2024", "Övningstenta 2 2023.pdf"),
+    ];
+    expect(pairFiles(files).map((p) => [p.variant, p.date, p.paper, p.solution])).toEqual([
+      ["1", null, "2025/Övningstenta 1.pdf", "2025/Övningstenta 1 lösningar.pdf"],
+      ["2", null, null, "2025/Övningstenta 2 lösningar.pdf"],
+      ["2", "2023", "2024/Övningstenta 2 2023.pdf", null],
+    ]);
+  });
+
+  it("leaves out solutions that can be of several mocks with the same number", () => {
+    const quiz = (url: string) => ({ ...mock("", "Övningsdugga 1.pdf"), url });
+    expect(pairFiles([quiz("a"), quiz("b"), mock("", "Lösning övningsdugga 1.pdf")])).toMatchObject([{ paper: "a", solution: null }]);
+  });
+
+  it("gives solutions without a number or year to the only mock that they can be of", () => {
+    expect(solved("Exempeltenta 1 HT19.pdf", "Lösningar-exempeltenta1.pdf")).toEqual([["1", "2019", true]]);
+    expect(solved("övningstenta.pdf", "övningstenta1_lösningar.pdf", "övningstenta2.pdf")).toEqual([
+      [undefined, null, true],
+      ["2", null, false],
+    ]);
+    expect(solved("Model Exam II.pdf", "Model Exam III.pdf", "Model Exam solutions.pdf")).toEqual([
+      ["2", null, false],
+      ["3", null, false],
+      [undefined, null, true],
     ]);
   });
 });

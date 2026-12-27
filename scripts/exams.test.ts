@@ -83,9 +83,10 @@ describe("chalmerstenta.se", () => {
   });
 });
 
+const ftekUrl = (path: string) => `https://ftek.se/wp-content/uploads/vbl-documents/abc123/${path}.pdf`;
+
 /** A course page of ftek.se with the files at `paths` below the course. */
-const ftekPage = (...paths: string[]) =>
-  paths.map((path) => `<li><a href='https://ftek.se/wp-content/uploads/vbl-documents/abc123/${path}.pdf'>x</a></li>`).join("");
+const ftekPage = (...paths: string[]) => paths.map((path) => `<li><a href='${ftekUrl(path)}'>x</a></li>`).join("");
 
 describe("ftek.se", () => {
   const papers = ftek.papersOfPage(fixture("ftek-course.html"));
@@ -134,7 +135,19 @@ describe("ftek.se", () => {
     ]);
   });
 
-  it("leaves out example exams, spans of years and exams of KTH", () => {
+  it("reads mock exams, also one that has a day in its name", () => {
+    const names = ["vektorOvningstenta_2009-10-01_TL", "momm_2012_exempeltenta_TL", "a_2026_modelltenta1_T", "a_2026_modelltenta1_L"];
+    const paths = [...names.map((name) => `Tentor/${name}`), "Duggor/kvant_2021_exempeldugga_TL", "Tentor/a_2009-10-01_T"];
+    expect(ftek.papersOfPage(ftekPage(...paths)).map((p) => [p.kind, p.date, p.variant, p.paper, p.solution])).toEqual([
+      ["exam", "2009-10-01", undefined, ftekUrl(paths[5]!), null],
+      ["mock-exam", "2009", undefined, ftekUrl(paths[0]!), ftekUrl(paths[0]!)],
+      ["mock-exam", "2012", undefined, ftekUrl(paths[1]!), ftekUrl(paths[1]!)],
+      ["mock-exam", "2026", "1", ftekUrl(paths[2]!), ftekUrl(paths[3]!)],
+      ["mock-quiz", "2021", undefined, ftekUrl(paths[4]!), ftekUrl(paths[4]!)],
+    ]);
+  });
+
+  it("leaves out example exams that do not say so, spans of years and exams of KTH", () => {
     const paths = ["Tentor/a_2022_exempel-3_TL", "Tentor/a_2012-2013_TL", "Tentor/a_-_okand1_TL", "KTH Tentor/a_2012-10-17_T"];
     expect(ftek.papersOfPage(ftekPage(...paths))).toEqual([]);
   });
@@ -196,18 +209,34 @@ describe("Python archives", () => {
     expect(["2310/python_exam_2310.pdf", "2303/q1.py"].flatMap(readPython)).toEqual([]);
   });
 
-  it("reads the exams in advanced Python for each code of the course, without extras and demos", () => {
+  it("reads the exams in advanced Python for each code of the course, without extras", () => {
     const solution = readAdvancedPythonPath("exams/solutions_2026_08.py");
     expect(solution.map(({ code, hasSolution }) => [code, hasSolution])).toEqual([
       ["DAT515", true],
       ["DAT516", true],
       ["DAT690", true],
     ]);
-    expect(["exams/exam_2026_04 Q4 API.pdf", "exams/demo_exam_HT26_1.md"].flatMap(readAdvancedPythonPath)).toEqual([]);
+    expect(readAdvancedPythonPath("exams/exam_2026_04 Q4 API.pdf")).toEqual([]);
+  });
+
+  it("reads the demo exams in advanced Python as mocks", () => {
+    expect(readAdvancedPythonPath("exams/demo_exam_HT26_2.md")[0]).toMatchObject({ kind: "mock-exam", date: "2026", variant: "2" });
   });
 });
 
 const readAll = (readPath: typeof readDslPath, ...paths: string[]) => paths.flatMap(readPath).map((f) => [f.code, f.date, f.hasSolution]);
+
+describe("practice exams on GitHub", () => {
+  it("are mocks of their year", () => {
+    const skipMock = readSkipPath("exams/DIT636/2023-03-99/Combined-DIT636_DAT560-230399-practice.pdf");
+    expect(skipMock.map((f) => [f.code, f.kind, f.date, f.hasPaper, f.hasSolution])).toEqual([
+      ["DIT636", "mock-exam", "2023", true, true],
+      ["DAT560", "mock-exam", "2023", true, true],
+    ]);
+    const files = ["Exam-2016-Practice.pdf", "PracticeExam.lhs", "PracticeExam.pdf"].flatMap((f) => readDslPath(`Exam/2016-Practice/${f}`));
+    expect(files.map((f) => [f.code, f.kind, f.date, f.hasSolution])).toEqual([["DAT326", "mock-exam", "2016", false]]);
+  });
+});
 
 describe("archives of one course", () => {
   it("reads the month in the names of the exams and their solutions, and nothing else in the repository", () => {
@@ -219,9 +248,7 @@ describe("archives of one course", () => {
         "previous_exams/problems_not_used_yet/q2_solar_surface/solar_surface.py",
       ),
     ).toEqual([["DAT171", "2024-08", false]]);
-    expect(
-      readAll(readDslPath, "Exam/2024-03/Solution_2024-03.pdf", "Exam/2023-08/Exam_2023_08.pdf", "Exam/2016-Practice/PracticeExam.pdf"),
-    ).toEqual([
+    expect(readAll(readDslPath, "Exam/2024-03/Solution_2024-03.pdf", "Exam/2023-08/Exam_2023_08.pdf", "Exam/2023-08/P1.pdf")).toEqual([
       ["DAT326", "2024-03", true],
       ["DAT326", "2023-08", false],
     ]);
@@ -315,7 +342,11 @@ describe("teachers' course pages", () => {
     const html = `<a href="MOP-EDA488%202022-03-14-Losningsforslag.pdf"></a><a href="MOP-2024-03-11-6hp-Losningsforslag.pdf"></a>
       <a href="MOP-2024-03-11-7,5hp-Losningsforslag.pdf"></a><a href="MOP-2026-Exempeltentamen-EDA488-Losningsforslag.pdf"></a>`;
     const papers = coursePages.papersOfPage(html, { codes: ["EDA488"], page: "https://a.example/exams/", together: /EDA488|-6hp/ });
-    expect(papers.map((p) => p.date)).toEqual(["2022-03-14", "2024-03-11"]);
+    expect(papers.map((p) => [p.kind, p.date])).toEqual([
+      ["exam", "2022-03-14"],
+      ["exam", "2024-03-11"],
+      ["mock-exam", "2026"],
+    ]);
     expect(papers.every((p) => p.paper === p.solution)).toBe(true);
   });
 });
@@ -332,6 +363,14 @@ describe("readMost", () => {
     expect(leftOut).toHaveBeenCalledOnce();
     await expect(readMost([1, 2, 3], 2, leftOut, failOn([2, 3]))).rejects.toThrow("page 3");
   });
+});
+
+const mock = (variant: string, url: string): SourcedPaper => ({
+  ...paper("a", "A1"),
+  date: null,
+  kind: "mock-exam",
+  variant,
+  paper: url,
 });
 
 describe("refreshPapers", () => {
@@ -361,6 +400,16 @@ describe("refreshPapers", () => {
     const { papers, failures } = await refreshPapers([partial], [paper("a", "A1"), paper("a", "B1")]);
     expect(papers).toEqual([{ ...paper("a", "A1"), paper: "https://a.example/new.pdf" }, paper("a", "B1")]);
     expect(failures).toEqual([]);
+  });
+
+  it("keeps each mock that it did not find when a source went on without a page", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const partial = source("a", async (onLeftOut) => {
+      onLeftOut(new Error("500"));
+      return [mock("1", "https://a.example/new.pdf")];
+    });
+    const { papers } = await refreshPapers([partial], [mock("1", "https://a.example/1.pdf"), mock("2", "https://a.example/2.pdf")]);
+    expect(papers.map((p) => p.paper)).toEqual(["https://a.example/new.pdf", "https://a.example/2.pdf"]);
   });
 
   it("keeps the previous papers of a source that fails, loses most of them or links to something other than the web", async () => {
