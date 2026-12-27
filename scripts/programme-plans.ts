@@ -3,12 +3,15 @@
  * chalmers.se and writes `data/programme-plans.json`: per academic year, programme and year of study, the courses with
  * their study periods and rules. Students follow the plan of the year they take a year of study in, so the planner
  * builds each start year's degree from them. The plans name no examiners or seats, so it also fetches the syllabus of
- * each course in the current plans for the examiners and seats of its rounds. The degree requirements of a programme, and the
+ * each course of the current year for the examiners and seats of its rounds. The degree requirements of a programme, and the
  * prerequisites of a master's programme, come from its programme syllabus of each year.
  * It also writes `data/names.json`, the English and Swedish names of every course and programme since 2021/2022, and the
- * newest academic year chalmers.se offers each course in.
+ * newest academic year chalmers.se offers each course in, and `data/examiners.json`, who examined each course round and
+ * when its exams were. It reads the rounds of the current and the previous year again, since they can still change, and
+ * keeps those of earlier years from the file.
  * A weekly GitHub Action runs it and commits the files when they change. The only code that knows that API.
  */
+import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import {
   academicYearOf,
@@ -26,9 +29,10 @@ import {
   type StudyPeriod,
   type Theme,
 } from "../src/domain/programme-plans.ts";
-import type { NamesFile } from "../src/domain/names.ts";
+import { examinersFileSchema, type ExaminedCourseYear, type ExaminedRound } from "../src/domain/examiners.ts";
+import { normalize, type NamesFile } from "../src/domain/names.ts";
 import { HEADERS, retry, TIMEOUT_MS } from "./http.ts";
-import { writeJsonLines } from "./io.ts";
+import { readOptionalJson, writeJsonLines } from "./io.ts";
 import { mapConcurrent, readMost } from "./map-concurrent.ts";
 import { paragraphsOf } from "./plain-text.ts";
 
@@ -48,6 +52,7 @@ const parseEnv = () =>
       API_URL: z.url().default("https://www.chalmers.se/api"),
       OUT_FILE: z.string().default("data/programme-plans.json"),
       NAMES_FILE: z.string().default("data/names.json"),
+      EXAMINERS_FILE: z.string().default("data/examiners.json"),
       ACADEMIC_YEAR: z
         .string()
         .regex(/^\d{4}\/\d{4}$/)
@@ -57,11 +62,10 @@ const parseEnv = () =>
     .parse(process.env);
 type Env = ReturnType<typeof parseEnv>;
 
+/** The API answers 403 to everything for a while after about 100 requests in a few seconds, so requests start this far apart. */
+const REQUEST_INTERVAL_MS = 200;
 const RETRIES = 6;
-/**
- * The API sometimes answers 403 to every request from GitHub's runners for a while. Retries back off long enough to
- * outlast it: 5 s, 10 s, 20 s, 40 s and 80 s.
- */
+/** Retries back off long enough to outlast a spell of 403: 5 s, 10 s, 20 s, 40 s and 80 s. */
 const RETRY_DELAY_MS = 5_000;
 /** Enough of an error response to tell an API error from a firewall page in the log. */
 const ERROR_BODY_LENGTH = 200;
@@ -71,6 +75,8 @@ const LIST_SIZE = 1000;
 const MIN_PROGRAMMES = 40;
 /** Fewer course names than this means the API answered with something other than every course since 2021/2022. */
 const MIN_COURSE_NAMES = 1500;
+/** Nearly every listed course has a round. With fewer than this share of a year's, the API left the rounds out. */
+const MIN_COURSES_WITH_ROUNDS = 0.8;
 
 const PERIOD_CODES: Record<string, StudyPeriod> = { LP1: "LP1", LP2: "LP2", LP3: "LP3", LP4: "LP4", LP5: "Summer" };
 const periodOf = (code: string | null) => PERIOD_CODES[code ?? ""] ?? "Other";
@@ -155,13 +161,32 @@ export const syllabusSchema = z.object({
 });
 type Syllabus = z.infer<typeof syllabusSchema>["search"]["results"][number];
 
+/** The code of a change of a round's examiner. */
+const EXAMINER_CHANGE = "EXAMINATOR";
+/** Changes name an examiner with their Chalmers id after the name, which stays out of what the script keeps. */
+const changedName = z
+  .string()
+  .nullable()
+  .transform((name) => (name ?? "").replace(/\s*\([^)]*\)/g, "").trim());
+
 export const courseSchema = z.object({
   search: z.object({
     results: z.array(
       z.object({
         courseCode: z.string(),
+        changes: z.array(
+          z.object({
+            code: z.string(),
+            decisionDate: z.string().transform((time) => time.slice(0, "2025-01-15".length)),
+            oldValue: changedName,
+            newValue: changedName,
+            /** Names the round, such as "[Course round 1]". */
+            presInfo: z.string().nullable(),
+          }),
+        ),
         courseRounds: z.array(
           z.object({
+            round: z.number().int(),
             cancelled: z.number(),
             blockSchedule: z.string().nullable(),
             /** Places on the round, or -1 when it takes everyone who qualifies. */
@@ -171,6 +196,8 @@ export const courseSchema = z.object({
                 mCode: z.string(),
                 credit: z.number().nullable(),
                 distribution: z.array(z.object({ code: z.string(), credit: z.number().nullable() })),
+                /** The day, half and place of each exam, such as "15 Jan 2025 pm J". One without a day has only the rest. */
+                examOccasions: z.array(z.object({ exam: z.string(), cancelled: z.number() })),
               }),
             ),
             examiners: z.array(z.object({ fName: z.string(), lName: z.string() })),
@@ -181,11 +208,22 @@ export const courseSchema = z.object({
   }),
 });
 
+let nextRequestAt = 0;
+
+/** Waits for this request's turn, {@link REQUEST_INTERVAL_MS} after the one before it. */
+async function takeTurn() {
+  const now = Date.now();
+  const turn = Math.max(now, nextRequestAt);
+  nextRequestAt = turn + REQUEST_INTERVAL_MS;
+  await sleep(turn - now);
+}
+
 async function get<T>(apiUrl: string, endpoint: string, variables: object, schema: z.ZodType<T>): Promise<T> {
   const url = `${apiUrl}/${endpoint}/?variables=${encodeURIComponent(JSON.stringify(variables))}`;
   try {
     return await retry(
       async () => {
+        await takeTurn();
         const response = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(TIMEOUT_MS) });
         if (!response.ok) {
           const body = (await response.text()).slice(0, ERROR_BODY_LENGTH);
@@ -314,27 +352,143 @@ async function syllabusOf(
 type SyllabusRound = CourseRound & Pick<PlanCourse, "modules" | "seats">;
 
 type CourseSyllabus = z.infer<typeof courseSchema>["search"]["results"][number];
+type Round = CourseSyllabus["courseRounds"][number];
+
+const periodsOf = (round: Round) => {
+  const periods = new Set(round.moments.flatMap((m) => m.distribution.filter((d) => d.credit).map((d) => periodOf(d.code))));
+  return STUDY_PERIODS.filter((p) => periods.has(p));
+};
+const examinersOf = (round: Round) => round.examiners.map((e) => `${e.fName} ${e.lName}`.trim());
 
 /** The rounds of a course that run, as the planner reads them. */
 export const toRounds = (course: CourseSyllabus | undefined): SyllabusRound[] =>
   (course?.courseRounds ?? [])
     .filter((r) => !r.cancelled)
-    .map((round) => {
-      const periods = new Set(round.moments.flatMap((m) => m.distribution.filter((d) => d.credit).map((d) => periodOf(d.code))));
-      return {
-        periods: STUDY_PERIODS.filter((p) => periods.has(p)),
-        block: round.blockSchedule?.trim() || null,
-        examiners: round.examiners.map((e) => `${e.fName} ${e.lName}`.trim()),
-        modules: round.moments.map((m) => ({ code: m.mCode, credits: m.credit ?? 0 })),
-        seats: round.maxAmount > 0 ? round.maxAmount : null,
-      };
-    });
+    .map((round) => ({
+      periods: periodsOf(round),
+      block: round.blockSchedule?.trim() || null,
+      examiners: examinersOf(round),
+      modules: round.moments.map((m) => ({ code: m.mCode, credits: m.credit ?? 0 })),
+      seats: round.maxAmount > 0 ? round.maxAmount : null,
+    }));
 
-/** The rounds of a course this academic year, from its syllabus. Empty when it has none. */
-async function roundsOf(env: Env, code: string): Promise<SyllabusRound[]> {
-  const filter = { acYear: { _eq: env.ACADEMIC_YEAR }, courseCode: { _eq: code } };
-  const { search } = await get(env.API_URL, "PewCourses", { language: "en", filter }, courseSchema);
-  return toRounds(search.results.find((c) => c.courseCode === code));
+/** The API writes "Okt" and "Maj" in English too. */
+const MONTHS = ["jan", "feb", "mar", "apr", "maj|may", "jun", "jul", "aug", "sep", "okt|oct", "nov", "dec"].map(
+  (names) => new RegExp(`^(${names})`, "i"),
+);
+
+/** The day of an exam such as "15 Jan 2025 pm J", or null for one without a day. */
+function examDay(exam: string): string | null {
+  const [, day = "", monthName = "", year] = /^\s*(\d{1,2}) (\p{L}+)\.? (\d{4})\b/u.exec(exam) ?? [];
+  const month = MONTHS.findIndex((name) => name.test(monthName)) + 1;
+  if (year && month) return `${year}-${String(month).padStart(2, "0")}-${day.padStart(2, "0")}`;
+  if (/\d{4}/.test(exam)) throw new Error(`Unknown exam day "${exam}"`);
+  return null;
+}
+
+type ExaminerChange = CourseSyllabus["changes"][number];
+
+/**
+ * Who examined a round, first to last, by undoing its changes from the examiners it has now. The log does not order the
+ * changes of a day, so each must lead to the examiner that the later ones start from. When none does, the log misses a
+ * change or disagrees with the round, and the examiner found so far counts from the start.
+ */
+function examinerHistory(examiners: string[], changes: readonly ExaminerChange[]): ExaminedRound["examiners"] {
+  const history: ExaminedRound["examiners"] = [];
+  const left = changes.toSorted((a, b) => b.decisionDate.localeCompare(a.decisionDate));
+  let names = examiners;
+  while (left[0]) {
+    const day = left[0].decisionDate;
+    const index = left.findIndex((c) => c.decisionDate === day && normalize(c.newValue) === normalize(names.join()));
+    const [change] = index < 0 ? [] : left.splice(index, 1);
+    // A change from nobody is of a round that got its first examiner.
+    if (!change?.oldValue) break;
+    history.unshift({ from: day, names });
+    names = [change.oldValue];
+  }
+  // Of several changes in a day only the last counts, and some lead back to the same examiner.
+  const lasting = [{ names }, ...history].filter(({ from }, i, all) => !from || from !== all[i + 1]?.from);
+  return lasting.filter((entry, i) => entry.names.join() !== lasting[i - 1]?.names.join());
+}
+
+/** Who examined each round of a course that ran in an academic year, and when its exams were. */
+export function toExaminedRounds(course: CourseSyllabus | undefined): ExaminedRound[] {
+  const changes = (course?.changes ?? []).filter((c) => c.code === EXAMINER_CHANGE);
+  return (course?.courseRounds ?? [])
+    .filter((r) => !r.cancelled)
+    .toSorted((a, b) => a.round - b.round)
+    .map((round) => {
+      const occasions = round.moments.flatMap((m) => m.examOccasions.filter((o) => !o.cancelled));
+      return {
+        periods: periodsOf(round),
+        exams: [...new Set(occasions.flatMap((o) => examDay(o.exam) ?? []))].toSorted(),
+        examiners: examinerHistory(
+          examinersOf(round),
+          changes.filter((c) => Number(/\d+/.exec(c.presInfo ?? "")?.[0]) === round.round),
+        ),
+      };
+    })
+    .toSorted((a, b) => comparePeriods(a.periods, b.periods));
+}
+
+type Syllabi = ReadonlyMap<string, CourseSyllabus | undefined>;
+
+/** The syllabus of each course in an academic year, by code. A course without one has none, and one that failed is missing. */
+async function syllabiOf(
+  { API_URL, CONCURRENCY }: Pick<Env, "API_URL" | "CONCURRENCY">,
+  academicYear: string,
+  codes: readonly string[],
+): Promise<Syllabi> {
+  console.log(`Fetching ${codes.length} course syllabi for ${academicYear}`);
+  const syllabi = await readMost(
+    codes,
+    CONCURRENCY,
+    (error) => console.warn(error instanceof Error ? error.message : String(error)),
+    async (code) => {
+      const filter = { acYear: { _eq: academicYear }, courseCode: { _eq: code } };
+      const { search } = await get(API_URL, "PewCourses", { language: "en", filter }, courseSchema);
+      return [code, search.results.find((c) => c.courseCode === code)] as const;
+    },
+  );
+  return new Map(syllabi);
+}
+
+const keyOf = ({ code, academicYear }: Pick<ExaminedCourseYear, "code" | "academicYear">) => `${code} ${academicYear}`;
+
+/**
+ * Writes who examined each listed course since the first year, taking the current year's from `current`. Fetches the
+ * previous year, and only what the file lacks of earlier ones. It writes the file after each year, so a run that fails
+ * leaves the finished years to the next.
+ */
+export async function updateExaminers(
+  env: Pick<Env, "API_URL" | "CONCURRENCY" | "EXAMINERS_FILE" | "ACADEMIC_YEAR">,
+  listed: readonly { courseCode: string; acYear: string }[],
+  current: Syllabi,
+): Promise<void> {
+  const file = await readOptionalJson(env.EXAMINERS_FILE, examinersFileSchema);
+  const known = new Map(file?.courseYears.map((courseYear) => [keyOf(courseYear), courseYear]));
+  const currentStart = startYearOf(env.ACADEMIC_YEAR);
+  for (let academicYear = currentStart; academicYear >= FIRST_START_YEAR; academicYear--) {
+    const isOpen = academicYear >= currentStart - 1;
+    const codes = listed
+      .filter((row) => startYearOf(row.acYear) === academicYear)
+      .map((row) => row.courseCode)
+      .filter((code) => isOpen || !known.has(keyOf({ code, academicYear })))
+      .toSorted();
+    if (!codes.length) continue;
+    const syllabi = academicYear === currentStart ? current : await syllabiOf(env, academicYearOf(academicYear), codes);
+    for (const [code, syllabus] of syllabi) {
+      known.set(keyOf({ code, academicYear }), { code, academicYear, rounds: toExaminedRounds(syllabus) });
+    }
+    const ofYear = [...known.values()].filter((courseYear) => courseYear.academicYear === academicYear);
+    const withRounds = ofYear.filter(({ rounds }) => rounds.length).length;
+    if (withRounds < ofYear.length * MIN_COURSES_WITH_ROUNDS) {
+      throw new Error(`Only ${withRounds} of ${ofYear.length} courses have rounds in ${academicYearOf(academicYear)}`);
+    }
+    const courseYears = [...known.values()].toSorted((a, b) => a.code.localeCompare(b.code) || a.academicYear - b.academicYear);
+    await writeJsonLines(env.EXAMINERS_FILE, {}, "courseYears", courseYears);
+  }
+  console.log(`Wrote the examiners of ${known.size} course years to ${env.EXAMINERS_FILE}`);
 }
 
 /** Every row of a list index, over all academic years the API holds, a page at a time. */
@@ -379,7 +533,8 @@ export function toCourseNames(rows: readonly z.infer<typeof courseNameRowSchema>
   }));
 }
 
-async function fetchNames(apiUrl: string): Promise<NamesFile> {
+/** The course list, and the names of every course and programme. */
+async function fetchNames(apiUrl: string) {
   const [courses, programmes] = await Promise.all([
     listAll(apiUrl, "PewCourses", courseNameRowSchema),
     listAll(apiUrl, "PewStudyprogrammes", programmeNameRowSchema),
@@ -389,7 +544,7 @@ async function fetchNames(apiUrl: string): Promise<NamesFile> {
     courses: toCourseNames(courses),
   };
   if (names.courses.length < MIN_COURSE_NAMES) throw new Error(`Only ${names.courses.length} course names`);
-  return names;
+  return { listed: courses, names };
 }
 
 /** Every programme plan of `academicYear` with its syllabus, without examiners. Records the name of each rule in `ruleNames`. */
@@ -431,7 +586,7 @@ async function plansOf(env: Env, academicYear: string, ruleNames: Map<string, st
 
 async function main() {
   const env = parseEnv();
-  const names = fetchNames(env.API_URL);
+  const listing = fetchNames(env.API_URL);
   const ruleNames = new Map<string, string>();
   const plans = [];
   // One academic year at a time, so the API sees no more than `CONCURRENCY` requests at once.
@@ -440,16 +595,11 @@ async function main() {
   }
 
   const current = plans.filter((p) => p.academicYear === env.ACADEMIC_YEAR);
-  const codes = [...new Set(current.flatMap((p) => p.years.flatMap((y) => y.courses.map((c) => c.code))))].toSorted();
-  console.log(`Fetching ${codes.length} course syllabi for their examiners and seats`);
-  const rounds = new Map(
-    await readMost(
-      codes,
-      env.CONCURRENCY,
-      (error) => console.warn(error instanceof Error ? error.message : String(error)),
-      async (code): Promise<[string, SyllabusRound[]]> => [code, await roundsOf(env, code)],
-    ),
-  );
+  const { listed, names } = await listing;
+  const planned = current.flatMap((p) => p.years.flatMap((y) => y.courses.map((c) => c.code)));
+  const offered = listed.filter((row) => row.acYear === env.ACADEMIC_YEAR).map((row) => row.courseCode);
+  const syllabi = await syllabiOf(env, env.ACADEMIC_YEAR, [...new Set([...planned, ...offered])].toSorted());
+  const rounds = new Map([...syllabi].map(([code, syllabus]) => [code, toRounds(syllabus)]));
 
   const file: ProgrammePlansFile = {
     academicYear: env.ACADEMIC_YEAR,
@@ -475,11 +625,13 @@ async function main() {
   await writeJsonLines(env.OUT_FILE, head, "programmes", lines);
   console.log(`Wrote ${file.programmes.length} programme plans to ${env.OUT_FILE}`);
 
-  const { courses, ...namesHead } = await names;
+  const { courses, ...namesHead } = names;
   await writeJsonLines(env.NAMES_FILE, namesHead, "courses", courses);
   console.log(
     `Wrote the names of ${courses.length} courses and ${Object.keys(namesHead.programmes).length} programmes to ${env.NAMES_FILE}`,
   );
+
+  await updateExaminers(env, listed, syllabi);
 }
 
 if (import.meta.main) await main();
