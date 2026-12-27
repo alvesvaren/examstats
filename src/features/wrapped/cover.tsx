@@ -27,15 +27,22 @@ export function Cover({ paper, points, children }: CoverProps) {
   return (
     <Sheet below={points ? 0 : QUESTION_COUNT}>
       <p className="text-sm text-muted-foreground">{t.wrapped.tagline}</p>
-      <div className="wrapped-print relative">
-        <p className="text-lg">{EXAM_CODE}</p>
-        <h1 ref={points && focusHeading} tabIndex={-1} className="text-4xl font-bold outline-none sm:text-5xl">
-          {t.wrapped.papers[paper]}
-        </h1>
-        <p className="text-2xl sm:text-3xl">{t.wrapped.subject(WRAPPED_YEAR)}</p>
+      <div className="wrapped-print flex items-center justify-between gap-2">
+        <div>
+          <p className="text-lg">{EXAM_CODE}</p>
+          {/* Narrow phones get a smaller title, so the longest one, "Omtentamen", has room beside the grade. */}
+          <h1
+            ref={points && focusHeading}
+            tabIndex={-1}
+            className="text-[clamp(1.5rem,15vw-1.5rem,2.25rem)] leading-tight font-bold outline-none sm:text-5xl"
+          >
+            {t.wrapped.papers[paper]}
+          </h1>
+          <p className="text-xl min-[360px]:text-2xl sm:text-3xl">{t.wrapped.subject(WRAPPED_YEAR)}</p>
+        </div>
         {grade && (
-          <span className="absolute top-0 right-0 grid size-22 place-items-center sm:right-2 sm:size-24">
-            <PenText text={grade} after={2.2} className="h-14" />
+          <span className="relative grid size-20 shrink-0 place-items-center sm:mr-2 sm:size-24">
+            <PenText text={grade} after={2.2} className="h-12 sm:h-14" />
             <PenLoop after={2.6} />
           </span>
         )}

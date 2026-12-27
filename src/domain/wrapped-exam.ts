@@ -1,13 +1,13 @@
 /** How the wrapped page's exam is taken and marked. The page keeps an `ExamState` and changes it only with `examStep`. */
+import { z } from "zod";
 import type { GRADES } from "./grades.ts";
-import type { CurvePoint, WrappedDay } from "./wrapped.ts";
-import { LARGE_DAY } from "./wrapped.ts";
+import { DUELS_PER_PAPER, LARGE_DAY, type CurvePoint, type WrappedDay } from "./wrapped.ts";
 
 export const QUESTION_COUNT = 5;
 export const QUESTION_POINTS = 6;
 export const MAX_POINTS = QUESTION_COUNT * QUESTION_POINTS;
-/** Points for each right answer in the duels, of which a paper has three. */
-export const DUEL_POINTS = 2;
+/** Points for each right answer in the duels of courses and the one duel that every programme gets. */
+export const DUEL_POINTS = QUESTION_POINTS / (DUELS_PER_PAPER + 1);
 
 /** The grades the exam gives, U first. */
 export const EXAM_GRADES = ["U", "3", "4", "5"] as const satisfies readonly (typeof GRADES)[number][];
@@ -104,32 +104,78 @@ export function splitCounts(split: Split, total: number): Record<ExamGrade, numb
 }
 
 /** The regular exam and the re-exam. Each is taken once. */
-export type PaperKind = "regular" | "reExam";
+const paperSchema = z.enum(["regular", "reExam"]);
+export type PaperKind = z.infer<typeof paperSchema>;
 
-export interface ExamResult {
-  paper: PaperKind;
+const pointsSchema = z.array(z.int().min(0).max(QUESTION_POINTS));
+
+const resultSchema = z.object({
+  paper: paperSchema,
   /** Points on each question, in order. */
-  points: readonly number[];
+  points: pointsSchema.length(QUESTION_COUNT),
   /** How long it took. */
-  seconds: number;
+  seconds: z.int().nonnegative(),
+});
+export type ExamResult = z.infer<typeof resultSchema>;
+
+const questionStageSchema = z
+  .object({
+    stage: z.literal("question"),
+    paper: paperSchema,
+    /** Points on the questions handed in so far. */
+    points: pointsSchema.max(QUESTION_COUNT),
+    /** The last question handed in is still on show, with its answer. */
+    marked: z.boolean(),
+    /** The answer to the question on show, or null while there is none. Each question has its own kind in `ANSWERS`. */
+    answer: z.unknown(),
+    startedAt: z.number(),
+    /** The regular exam's result, during the re-exam. */
+    earlier: resultSchema.nullable(),
+  })
+  .refine(({ points, marked }) => (marked ? points.length > 0 : points.length < QUESTION_COUNT));
+
+const examStateSchema = z.discriminatedUnion("stage", [
+  z.object({ stage: z.literal("cover") }),
+  questionStageSchema,
+  z.object({ stage: z.literal("result"), results: z.tuple([resultSchema], resultSchema) }),
+]);
+export type ExamState = z.infer<typeof examStateSchema>;
+
+/** What an answer to each kind of question is. */
+export const ANSWERS = {
+  /** How many seats are filled. */
+  hall: z.int().nonnegative(),
+  day: z.iso.date(),
+  split: z.object({ U: z.number(), "3": z.number(), "4": z.number(), "5": z.number() }),
+  /** The side picked in each duel, or null in those still open. */
+  duels: z.array(z.int().min(0).max(1).nullable()).length(DUELS_PER_PAPER + 1),
+  /** The rate at each point drawn so far, always from the first one on. */
+  curve: z.array(z.number()).min(1),
+};
+
+const examSessionSchema = z.object({
+  /** The programme picked on the cover, or null for all of Chalmers. */
+  programme: z.string().nullable(),
+  exam: examStateSchema,
+});
+/** An exam as the browser keeps it for as long as the tab is open. */
+export type ExamSession = z.infer<typeof examSessionSchema>;
+
+/** Reads a stored exam, or null when there is none that makes sense. */
+export function parseExamSession(stored: string | null): ExamSession | null {
+  try {
+    return examSessionSchema.parse(JSON.parse(stored ?? ""));
+  } catch {
+    return null;
+  }
 }
 
-export type ExamState =
-  | { stage: "cover" }
-  | {
-      stage: "question";
-      paper: PaperKind;
-      /** Points on the questions handed in so far. */
-      points: readonly number[];
-      /** The last question handed in is still on show, with its answer. */
-      marked: boolean;
-      startedAt: number;
-      /** The regular exam's result, during the re-exam. */
-      earlier: ExamResult | null;
-    }
-  | { stage: "result"; results: readonly [ExamResult, ...ExamResult[]] };
-
-export type ExamAction = { type: "start"; at: number } | { type: "handIn"; points: number } | { type: "next"; at: number };
+export type ExamAction =
+  | { type: "start"; at: number }
+  | { type: "answer"; update: (answer: unknown) => unknown }
+  | { type: "handIn"; points: number }
+  | { type: "next"; at: number }
+  | { type: "restart" };
 
 export function examStep(state: ExamState, action: ExamAction): ExamState {
   switch (action.type) {
@@ -140,20 +186,26 @@ export function examStep(state: ExamState, action: ExamAction): ExamState {
         paper: earlier ? "reExam" : "regular",
         points: [],
         marked: false,
+        answer: null,
         startedAt: action.at,
         earlier,
       };
     }
+    case "answer":
+      if (state.stage !== "question" || state.marked) return state;
+      return { ...state, answer: action.update(state.answer) };
     case "handIn":
       if (state.stage !== "question" || state.marked) return state;
       return { ...state, points: [...state.points, action.points], marked: true };
     case "next": {
       if (state.stage !== "question" || !state.marked) return state;
-      if (state.points.length < QUESTION_COUNT) return { ...state, marked: false };
+      if (state.points.length < QUESTION_COUNT) return { ...state, marked: false, answer: null };
       const { paper, points, startedAt, earlier } = state;
       const result: ExamResult = { paper, points, seconds: Math.round((action.at - startedAt) / 1000) };
       return { stage: "result", results: earlier ? [earlier, result] : [result] };
     }
+    case "restart":
+      return { stage: "cover" };
   }
 }
 

@@ -25,7 +25,9 @@ const DUEL_ATTEMPTS = 50;
 /** How far apart the fail rates of a duel's courses are at least. Closer ones are a coin toss. */
 const DUEL_GAP = 0.08;
 /** Questions 4a and 4b. Question 4c is the same for every programme. */
-const DUELS_PER_PAPER = 2;
+export const DUELS_PER_PAPER = 2;
+/** The months of Chalmers' re-exam periods after the winter one, which shares January with ordinary exams. */
+const RE_EXAM_MONTHS = ["04", "08"];
 
 const count = z.int().nonnegative();
 const courseSchema = namedSchema.extend({ code: z.string() });
@@ -128,6 +130,15 @@ function pairUp(courses: readonly DuelCourse[], limit: number): [DuelCourse, Due
     if (second) pairs.push(first.code < second.code ? [first, second] : [second, first]);
   }
   return pairs;
+}
+
+/** The two months of a year's curve with the lowest pass rates, in order, and whether both are months of re-exams. */
+export function dipsOf(curve: readonly CurvePoint[]) {
+  const dips = curve
+    .toSorted((a, b) => a.passRate - b.passRate)
+    .slice(0, 2)
+    .toSorted((a, b) => a.at.localeCompare(b.at));
+  return { dips, areReExams: dips.every(({ at }) => RE_EXAM_MONTHS.includes(at.slice("2026-".length))) };
 }
 
 export interface WrappedInputs {

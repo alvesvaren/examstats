@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { GradeBar } from "@/components/grade";
 import { passRateOf } from "@/domain/grades";
 import { inLanguage } from "@/domain/names";
@@ -27,7 +27,8 @@ interface Duel {
 }
 
 interface DuelQuestionProps {
-  turn: Turn;
+  /** The side picked in each duel, or null in those still open. */
+  turn: Turn<(number | null)[]>;
   wrapped: Wrapped;
   paper: PaperKind;
   /** The programme picked on the cover, or undefined for all of Chalmers. */
@@ -38,7 +39,6 @@ interface DuelQuestionProps {
 export function DuelQuestion({ turn, wrapped, paper, programme }: DuelQuestionProps) {
   const t = useMessages();
   const language = useLanguage();
-  const [picks, setPicks] = useState<Readonly<Record<number, number>>>({});
 
   const words = t.wrapped.duels;
   const courseSide = (course: DuelCourse): Side => {
@@ -78,10 +78,11 @@ export function DuelQuestion({ turn, wrapped, paper, programme }: DuelQuestionPr
   const asksOwnCourses = programme && (paper === "regular" || programme.reExamIsOwn);
   const isRight = ({ sides }: Duel, side: number) => sides[side]!.value === Math.max(...sides.map(({ value }) => value));
 
+  const picks = turn.answer ?? duels.map(() => null);
   const pick = (duel: number, side: number) => {
-    const next = { ...picks, [duel]: side };
-    setPicks(next);
-    if (Object.keys(next).length < duels.length) return;
+    const next = picks.with(duel, side);
+    turn.onAnswer(() => next);
+    if (next.includes(null)) return;
     turn.onHandIn(duels.filter((d, i) => isRight(d, next[i]!)).length * DUEL_POINTS);
   };
 
@@ -90,8 +91,8 @@ export function DuelQuestion({ turn, wrapped, paper, programme }: DuelQuestionPr
       {asksOwnCourses && <p className="-mt-2 text-sm text-muted-foreground">{words.compulsoryOn(inLanguage(programme, language).name)}</p>}
       <ol className="flex flex-col gap-3">
         {duels.map((duel, i) => {
-          const picked = picks[i];
-          const decided = picked !== undefined;
+          const picked = picks[i] ?? null;
+          const decided = picked !== null;
           return (
             <li key={i} className="flex flex-col gap-1.5">
               <div className="flex min-h-7 items-center justify-between gap-2">
@@ -121,7 +122,8 @@ export function DuelQuestion({ turn, wrapped, paper, programme }: DuelQuestionPr
                       decided && picked !== s && "cursor-default",
                     )}
                   >
-                    <span>{side.label}</span>
+                    {/* Only a word too long for the narrowest cards breaks, such as "samhällsbyggare". */}
+                    <span className="max-w-full wrap-anywhere hyphens-auto [hyphenate-limit-chars:14_5_5]">{side.label}</span>
                     {/* Takes its room from the start, so the page does not jump. */}
                     <span
                       className={cn("flex flex-col gap-1.5 font-medium tabular-nums transition-opacity", !decided && "invisible opacity-0")}

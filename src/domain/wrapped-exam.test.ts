@@ -8,6 +8,7 @@ import {
   examGrade,
   examStep,
   hallPoints,
+  parseExamSession,
   pointsToNextGrade,
   setShare,
   splitCounts,
@@ -111,7 +112,8 @@ describe("examStep", () => {
     expect(first).toMatchObject({ stage: "question", paper: "regular", points: [], marked: false });
     const marked = examStep(first, { type: "handIn", points: 4 });
     expect(marked).toMatchObject({ points: [4], marked: true });
-    // An answer handed in stays handed in.
+    // Nothing goes on before the answer is handed in, and an answer handed in stays handed in.
+    expect(examStep(first, { type: "next", at: 2000 })).toBe(first);
     expect(examStep(marked, { type: "handIn", points: 6 })).toBe(marked);
     expect(answerAll(first, 3, 121_000)).toEqual({
       stage: "result",
@@ -128,5 +130,53 @@ describe("examStep", () => {
       ["reExam", 30],
     ]);
     expect(bestResult(both.results).paper).toBe("regular");
+  });
+
+  it("counts the re-exam when it went better", () => {
+    const [regular, reExam] = [
+      { paper: "regular" as const, points: [1, 1, 1, 1, 1], seconds: 60 },
+      { paper: "reExam" as const, points: [1, 1, 1, 1, 2], seconds: 60 },
+    ];
+    expect(bestResult([regular, reExam])).toBe(reExam);
+  });
+});
+
+/** Adds to an answer that is a number. */
+const add = (by: number) => ({ type: "answer" as const, update: (answer: unknown) => Number(answer ?? 0) + by });
+
+describe("answers", () => {
+  const first = examStep({ stage: "cover" }, { type: "start", at: 0 });
+
+  it("changes from what they were, stay on the marked sheet and are gone on the next one", () => {
+    const answered = examStep(examStep(first, add(10)), add(8));
+    expect(answered).toMatchObject({ answer: 18, marked: false });
+    const marked = examStep(answered, { type: "handIn", points: 6 });
+    expect(marked).toMatchObject({ answer: 18, marked: true });
+    expect(examStep(marked, add(1))).toBe(marked);
+    expect(examStep(marked, { type: "next", at: 0 })).toMatchObject({ answer: null, marked: false });
+  });
+});
+
+/** Stores an exam and reads it back. */
+const read = (exam: unknown) => parseExamSession(JSON.stringify({ programme: "TKITE", exam }));
+
+describe("parseExamSession", () => {
+  const question = { stage: "question", paper: "regular", points: [4], marked: true, answer: 18, startedAt: 1000, earlier: null };
+  const result = { paper: "regular", points: [1, 2, 3, 4, 5], seconds: 60 };
+
+  it("reads back each stage of an exam", () => {
+    for (const exam of [{ stage: "cover" }, question, { stage: "result", results: [result, { ...result, paper: "reExam" }] }])
+      expect(read(exam)).toEqual({ programme: "TKITE", exam });
+  });
+
+  it("gives nothing for a missing, broken or impossible exam", () => {
+    expect(parseExamSession(null)).toBeNull();
+    expect(parseExamSession("{")).toBeNull();
+    // Marked before any answer was handed in, still asking after the last question, and more points than there are.
+    expect(read({ ...question, points: [] })).toBeNull();
+    expect(read({ ...question, points: [1, 1, 1, 1, 1], marked: false })).toBeNull();
+    expect(read({ ...question, points: [7] })).toBeNull();
+    expect(read({ stage: "result", results: [] })).toBeNull();
+    expect(read({ stage: "result", results: [{ ...result, points: [1] }] })).toBeNull();
   });
 });

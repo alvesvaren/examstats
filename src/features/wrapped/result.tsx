@@ -2,6 +2,7 @@ import { CheckIcon, Share2Icon } from "lucide-react";
 import { cn } from "cn";
 import { GRADE_STYLE } from "@/components/grade-style";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { attemptsOf, GRADES } from "@/domain/grades";
 import type { Wrapped } from "@/domain/wrapped";
 import { bestResult, examGrade, pointsToNextGrade, totalOf, type ExamGrade, type ExamResult } from "@/domain/wrapped-exam";
@@ -18,12 +19,14 @@ interface ResultProps {
   results: readonly [ExamResult, ...ExamResult[]];
   senderPoints: number | undefined;
   onRetake: () => void;
+  /** Puts a new exam on the table, for the next visitor. */
+  onRestart: () => void;
 }
 
 /** The cover after the exam, marked, with where the grade falls among the year's. */
-export function Result({ wrapped, results, senderPoints, onRetake }: ResultProps) {
+export function Result({ wrapped, results, senderPoints, onRetake, onRestart }: ResultProps) {
   const t = useMessages();
-  const { share, copied } = useShare();
+  const { share, outcome } = useShare();
   const words = t.wrapped.result;
   const latest = results.at(-1)!;
   const points = totalOf(latest.points);
@@ -33,8 +36,8 @@ export function Result({ wrapped, results, senderPoints, onRetake }: ResultProps
   const [regular, reExam] = results.map((result) => totalOf(result.points));
   const { august } = wrapped.reExam;
 
-  const shareResult = () =>
-    share(words.shareText(examGrade(best), best, wrapped.year), `${location.origin}${location.pathname}?points=${best}`);
+  const link = `${location.origin}${location.pathname}?points=${best}`;
+  const shareResult = () => share(words.shareText(examGrade(best), best, wrapped.year), link);
 
   return (
     <Cover paper={latest.paper} points={latest.points}>
@@ -48,8 +51,8 @@ export function Result({ wrapped, results, senderPoints, onRetake }: ResultProps
       </div>
       <div className="flex flex-col gap-2 sm:flex-row">
         <Button size="lg" className="h-11 text-base sm:flex-1" onClick={() => void shareResult()}>
-          {copied ? <CheckIcon /> : <Share2Icon />}
-          <span aria-live="polite">{copied ? words.copied : words.share}</span>
+          {outcome === "copied" ? <CheckIcon /> : <Share2Icon />}
+          <span aria-live="polite">{outcome === "copied" ? words.copied : words.share}</span>
         </Button>
         {results.length === 1 && (
           <Button size="lg" variant="outline" className="h-11 text-base sm:flex-1" onClick={onRetake}>
@@ -57,7 +60,20 @@ export function Result({ wrapped, results, senderPoints, onRetake }: ResultProps
           </Button>
         )}
       </div>
+      {outcome === "refused" && (
+        <label role="alert" className="flex flex-col gap-1.5 text-sm">
+          {words.copyByHand}
+          <Input readOnly value={link} onFocus={(event) => event.target.select()} />
+        </label>
+      )}
       {results.length === 1 && <p className="text-sm text-muted-foreground">{words.retakeHint[grade](august.passes / august.attempts)}</p>}
+      <button
+        type="button"
+        onClick={onRestart}
+        className="cursor-pointer self-start text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+      >
+        {words.restart}
+      </button>
     </Cover>
   );
 }

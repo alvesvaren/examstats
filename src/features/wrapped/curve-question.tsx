@@ -1,10 +1,11 @@
 import { cn } from "cn";
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { curvePoints, type PaperKind } from "@/domain/wrapped-exam";
-import { WRAPPED_YEAR, type CurvePoint } from "@/domain/wrapped";
+import { dipsOf, WRAPPED_YEAR, type CurvePoint } from "@/domain/wrapped";
 import { useElementSize } from "@/hooks/use-element-size";
 import { useMessages } from "@/hooks/use-messages";
 import { Comment, QuestionSheet, type Turn } from "./question-sheet";
+import { useDrag } from "./use-drag";
 import { writeAt } from "./write-at";
 
 /** Pass rates the paper has room for. A square is 5 percentage points tall. */
@@ -27,37 +28,44 @@ const TRUTH_SECONDS = 1.4;
 const clampRate = (rate: number) => Math.min(Math.max(rate, LOWEST), HIGHEST);
 
 interface CurveQuestionProps {
-  turn: Turn;
+  /** The rate at each point drawn so far, always from the first one on. */
+  turn: Turn<number[]>;
   curve: readonly CurvePoint[];
+  /** The last day with results. */
+  through: string;
   paper: PaperKind;
 }
 
 /** Squared paper with the first point given. The visitor draws the rest, and the red pen draws what happened. */
-export function CurveQuestion({ turn, curve, paper }: CurveQuestionProps) {
+export function CurveQuestion({ turn, curve, through, paper }: CurveQuestionProps) {
   const t = useMessages();
   const { ref, width } = useElementSize<HTMLDivElement>();
-  /** The rate at each point drawn so far, always from the first one on. */
-  const [drawn, setDrawn] = useState<readonly number[]>([curve[0]!.passRate]);
-  /** The point last drawn, or looked at once the answer is handed in. */
-  const [current, setCurrent] = useState(0);
-  const lastTouched = useRef(0);
-
   const words = t.wrapped.curve;
   const marked = turn.earned !== null;
   const byYear = paper === "regular";
   const first = curve[0]!;
   const last = curve.length - 1;
+  const drawn = turn.answer ?? [first.passRate];
+  /** The point last drawn, or looked at once the answer is handed in. */
+  const [current, setCurrent] = useState(Math.min(drawn.length - 1, last));
+  const lastTouched = useRef(current);
   const plotWidth = Math.max(width - LEFT - RIGHT, 0);
   const square = { width: plotWidth / last, height: Math.min(plotWidth / ROWS, TALLEST_SQUARE) };
   const height = TOP + ROWS * square.height + BOTTOM;
   const x = (i: number) => LEFT + i * square.width;
   const y = (rate: number) => TOP + ((HIGHEST - rate) / SQUARE_RATE) * square.height;
   const lineOf = (rates: readonly number[]) => rates.map((rate, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(rate).toFixed(1)}`).join("");
-  const nameOf = ({ at }: CurvePoint) => (byYear ? at : t.format.monthInYear(at));
+  const [throughYear, throughMonth] = through.split("-");
+  /** The year so far is no full year like the others, so it says how far it goes. */
+  const nameOf = ({ at }: CurvePoint) => {
+    if (!byYear) return t.format.monthInYear(at);
+    return at === throughYear && throughMonth !== "12" ? words.yearSoFar(at, through) : at;
+  };
 
   /** Draws a straight line from point `from`, or from the last point drawn when that comes before it, to `rate` at `to`. */
   const drawTo = (from: number, to: number, rate: number) => {
-    setDrawn((points) => {
+    turn.onAnswer((answer) => {
+      const points = answer ?? [first.passRate];
       const start = Math.min(from, points.length - 1);
       const startRate = points[start]!;
       const next = [...points];
@@ -83,13 +91,14 @@ export function CurveQuestion({ turn, curve, paper }: CurveQuestionProps) {
     drawTo(isStart ? i : lastTouched.current, i, rate);
     lastTouched.current = i;
   };
+  const drag = useDrag(touch);
 
   const onKeyDown = (event: KeyboardEvent) => {
-    const sideways = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    const target = { ArrowLeft: current - 1, ArrowRight: current + 1, Home: 0, End: last }[event.key];
     const up = { ArrowUp: KEY_STEP, ArrowDown: -KEY_STEP }[event.key];
-    if (sideways === undefined && up === undefined) return;
+    if (target === undefined && up === undefined) return;
     event.preventDefault();
-    const to = Math.min(Math.max(current + (sideways ?? 0), 0), last);
+    const to = Math.min(Math.max(target ?? current, 0), last);
     if (marked || to < drawn.length) setCurrent(to);
     // Going right past the end draws on at the same height.
     else drawTo(current, to, drawn[current]!);
@@ -99,24 +108,27 @@ export function CurveQuestion({ turn, curve, paper }: CurveQuestionProps) {
   const rates = curve.map(({ passRate }) => passRate);
   const [low, high] = [Math.min(...rates), Math.max(...rates)];
   const best = curve.find(({ passRate }) => passRate === high)!;
-  const dips = curve
-    .toSorted((a, b) => a.passRate - b.passRate)
-    .slice(0, 2)
-    .toSorted((a, b) => a.at.localeCompare(b.at));
+  const { dips, areReExams } = dipsOf(curve);
+  const title = byYear ? words.years(first.at) : words.months(WRAPPED_YEAR);
   const point = curve[current]!;
   const isLabelled = (i: number) => !byYear || i % YEAR_LABEL_STEP === 0 || i === last;
 
   return (
     <QuestionSheet
       turn={turn}
-      title={byYear ? words.years(first.at) : words.months(WRAPPED_YEAR)}
+      title={title}
       prompt={byYear ? words.askYears(first.at, first.passRate) : words.askMonths(first.at, first.passRate)}
       answer={drawn.length === 1 ? undefined : `${nameOf(point)}: ${t.format.percent(drawn[current] ?? null)}`}
       onSubmit={drawn.length <= last ? null : () => turn.onHandIn(curvePoints(drawn, curve))}
       correction={
         <>
           <Comment>
-            {byYear ? words.yearsAnswer(low, high, best.at) : words.monthsAnswer(dips.map(({ at, passRate }) => ({ at, rate: passRate })))}
+            {byYear
+              ? words.yearsAnswer(low, high, best.at)
+              : words.monthsAnswer(
+                  dips.map(({ at, passRate }) => ({ at, rate: passRate })),
+                  areReExams,
+                )}
           </Comment>
           <p className="text-sm text-muted-foreground tabular-nums first-letter:uppercase">
             {words.point(nameOf(point), point.passRate, drawn[current] ?? first.passRate)}
@@ -128,7 +140,7 @@ export function CurveQuestion({ turn, curve, paper }: CurveQuestionProps) {
         ref={ref}
         role="slider"
         tabIndex={0}
-        aria-label={nameOf(point)}
+        aria-label={title}
         aria-orientation="vertical"
         aria-valuemin={LOWEST * 100}
         aria-valuemax={HIGHEST * 100}
@@ -139,13 +151,9 @@ export function CurveQuestion({ turn, curve, paper }: CurveQuestionProps) {
             : `${nameOf(point)}: ${t.format.percent(drawn[current] ?? null)}`
         }
         onKeyDown={onKeyDown}
-        onPointerDown={(event) => {
-          event.currentTarget.setPointerCapture(event.pointerId);
-          touch(event, true);
-        }}
-        onPointerMove={(event) => event.currentTarget.hasPointerCapture(event.pointerId) && touch(event, false)}
+        {...drag}
         className={cn(
-          "-mx-1 touch-none outline-offset-2 select-none focus-visible:outline-2 focus-visible:outline-ring",
+          "-mx-1 touch-pan-y outline-offset-2 select-none focus-visible:outline-2 focus-visible:outline-ring",
           !marked && "cursor-crosshair",
         )}
       >

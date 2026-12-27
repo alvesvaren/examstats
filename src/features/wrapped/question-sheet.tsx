@@ -8,12 +8,16 @@ import { useMessages } from "@/hooks/use-messages";
 import { focusHeading } from "./focus-heading";
 import { PenLoop, PenText } from "./pen";
 
-/** Where the visitor is in the exam, and what a question tells it. */
-export interface Turn {
+/** Where the visitor is in the exam, and what a question tells it. `A` is what an answer to the question is. */
+export interface Turn<A> {
   /** From 1. */
   number: number;
   /** Points on this question once it is handed in. */
   earned: number | null;
+  /** The answer so far, or null while there is none. */
+  answer: A | null;
+  /** Changes the answer. Does nothing once it is handed in. */
+  onAnswer: (update: (answer: A | null) => A) => void;
   onHandIn: (points: number) => void;
   onNext: () => void;
 }
@@ -27,12 +31,13 @@ export function Sheet({ below = 0, className, children }: { below?: number; clas
     `${offset}px ${offset}px 0 0 var(--border)`,
   ]);
   return (
-    // The room on the right is for the edges of the sheets below.
+    // The room on the right is for the edges of the sheets below. The sheet slides in from the page's margin, so the
+    // page never gets wider than the screen.
     <div className="mx-auto w-full max-w-xl" style={{ paddingRight: below * SHEET_GAP }}>
       <div
         style={{ boxShadow: edges.join(", ") }}
         className={cn(
-          "flex animate-in flex-col gap-4 border bg-(--paper) p-4 duration-300 fade-in slide-in-from-right-6 motion-reduce:animate-none sm:p-6",
+          "flex animate-in flex-col gap-4 border bg-(--paper) p-4 duration-300 fade-in slide-in-from-right-4 motion-reduce:animate-none sm:p-6",
           className,
         )}
       >
@@ -43,7 +48,7 @@ export function Sheet({ below = 0, className, children }: { below?: number; clas
 }
 
 interface QuestionSheetProps {
-  turn: Turn;
+  turn: Pick<Turn<never>, "number" | "earned" | "onNext">;
   title: ReactNode;
   prompt: ReactNode;
   /** Where the answer is drawn. */

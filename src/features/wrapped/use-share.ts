@@ -1,18 +1,38 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
-/** Shares through the device's share sheet, or copies the text and link where there is none. */
+const COPIED_MS = 2500;
+
+/** What came of sharing. `refused` means that the browser neither shared nor copied, so the page has to show the link. */
+export type ShareOutcome = "copied" | "refused" | null;
+
+const isCancel = (error: unknown) => error instanceof DOMException && error.name === "AbortError";
+
+/** Shares through the device's share sheet, or copies the text and link where there is none or it fails. */
 export function useShare() {
-  const [copied, setCopied] = useState(false);
-  const share = async (text: string, url: string) => {
+  const [outcome, setOutcome] = useState<ShareOutcome>(null);
+  const reset = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const copy = async (text: string) => {
     try {
-      // Typed as always there, but desktop browsers often lack it.
-      const canShare = "share" in (navigator as object);
-      if (canShare) return await navigator.share({ text, url });
-      await navigator.clipboard.writeText(`${text} ${url}`);
-      setCopied(true);
+      await navigator.clipboard.writeText(text);
+      setOutcome("copied");
+      reset.current = setTimeout(() => setOutcome(null), COPIED_MS);
     } catch {
-      // The visitor closed the share sheet, or the browser refused the clipboard. Either way there is nothing to undo.
+      setOutcome("refused");
     }
   };
-  return { share, copied };
+  const share = async (text: string, url: string) => {
+    clearTimeout(reset.current);
+    // Typed as always there, but desktop browsers often lack it.
+    const canShare = "share" in (navigator as object);
+    if (!canShare) return copy(`${text} ${url}`);
+    try {
+      await navigator.share({ text, url });
+      setOutcome(null);
+    } catch (error) {
+      // Closing the share sheet is an answer too.
+      if (!isCancel(error)) await copy(`${text} ${url}`);
+    }
+  };
+  return { share, outcome };
 }

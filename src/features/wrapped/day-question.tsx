@@ -9,6 +9,7 @@ import { useLanguage } from "@/hooks/use-language";
 import { useMessages } from "@/hooks/use-messages";
 import { PenLoop } from "./pen";
 import { Comment, QuestionSheet, type Turn } from "./question-sheet";
+import { useDrag } from "./use-drag";
 
 const DAYS_IN_WEEK = 7;
 const JANUARY_FIRST = Date.UTC(WRAPPED_YEAR, 0, 1);
@@ -38,17 +39,19 @@ const KEY_STEPS: Partial<Record<string, number>> = {
 const KEYBOARD_START = indexOfDay(`${WRAPPED_YEAR}-06-15`);
 
 interface DayQuestionProps {
-  turn: Turn;
+  turn: Turn<string>;
   days: readonly WrappedDay[];
+  /** The last day with results. */
+  through: string;
   answer: string;
   /** Whether to ask for the day with the most results or the one with the lowest pass rate. */
   asks: "busiest" | "worst";
 }
 
 /** A calendar where the visitor picks a day. Marked, it shades every day and keeps answering for the day under the pointer. */
-export function DayQuestion({ turn, days, answer, asks }: DayQuestionProps) {
+export function DayQuestion({ turn, days, through, answer, asks }: DayQuestionProps) {
   const t = useMessages();
-  const [guess, setGuess] = useState<string | null>(null);
+  const { answer: guess, onAnswer } = turn;
   /** The day looked at once the answer is handed in. */
   const [looked, setLooked] = useState<string | null>(null);
 
@@ -57,9 +60,12 @@ export function DayQuestion({ turn, days, answer, asks }: DayQuestionProps) {
   const picked = (marked ? looked : null) ?? guess;
   const byDate = new Map(days.map((day) => [day.date, day]));
   const right = byDate.get(answer)!;
-  const pick = marked ? setLooked : setGuess;
+  const pick = (date: string) => (marked ? setLooked(date) : onAnswer(() => date));
 
+  /** Before the answer is in, a day only says its name, or that there is nothing to pick it for. */
   const describe = (date: string) => {
+    if (date > through) return words.noResultsYet(date);
+    if (!marked) return t.format.weekday(date);
     const day = byDate.get(date);
     if (!day) return words.noExams(date);
     return words.day(date, day.attempts, day.exams);
@@ -69,11 +75,14 @@ export function DayQuestion({ turn, days, answer, asks }: DayQuestionProps) {
     const date = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>("[data-date]")?.dataset.date;
     if (date) pick(date);
   };
+  const drag = useDrag(pickAt);
   const pickByKey = (event: KeyboardEvent) => {
+    const now = picked ? indexOfDay(picked) : null;
     const step = KEY_STEPS[event.key];
-    if (step === undefined) return;
+    const ends: Partial<Record<string, number>> = { Home: 0, End: DAYS_IN_YEAR - 1 };
+    const next = ends[event.key] ?? (step === undefined ? undefined : now === null ? KEYBOARD_START : now + step);
+    if (next === undefined) return;
     event.preventDefault();
-    const next = picked ? indexOfDay(picked) + step : KEYBOARD_START;
     pick(isoDay(Math.min(Math.max(next, 0), DAYS_IN_YEAR - 1)));
   };
 
@@ -83,14 +92,20 @@ export function DayQuestion({ turn, days, answer, asks }: DayQuestionProps) {
     if (asks === "busiest") return 0.12 + 0.88 * (day.attempts / right.attempts);
     return day.attempts < LARGE_DAY ? 0 : failRateOf(day) / failRateOf(right);
   };
-  const shade = asks === "busiest" ? "var(--foreground)" : "var(--grade-u)";
+  /** Shaded days need no edge, and days without results yet have a faint one. */
+  const edgeOf = (date: string, shade: number) => {
+    if (date === guess) return "border-(--ink) ring-1 ring-(--ink)";
+    if (date > through) return "border-(--paper-line)";
+    return shade > 0 ? "border-transparent" : "border-(--empty)";
+  };
+  const shadeColour = asks === "busiest" ? "var(--foreground)" : "var(--grade-u)";
 
   return (
     <QuestionSheet
       turn={turn}
       title={words[asks]}
       prompt={asks === "busiest" ? words.askBusiest(WRAPPED_YEAR) : words.askWorst(LARGE_DAY)}
-      answer={guess ? t.format.weekday(guess) : undefined}
+      answer={guess ? describe(guess) : undefined}
       onSubmit={guess ? () => turn.onHandIn((asks === "busiest" ? busyDayPoints : badDayPoints)(guess, days)) : null}
       correction={
         <>
@@ -112,10 +127,9 @@ export function DayQuestion({ turn, days, answer, asks }: DayQuestionProps) {
         aria-valuemin={0}
         aria-valuemax={DAYS_IN_YEAR - 1}
         aria-valuenow={picked ? indexOfDay(picked) : KEYBOARD_START}
-        aria-valuetext={picked ? (marked ? describe(picked) : t.format.weekday(picked)) : t.format.weekday(isoDay(KEYBOARD_START))}
+        aria-valuetext={describe(picked ?? isoDay(KEYBOARD_START))}
         onKeyDown={pickByKey}
-        onPointerDown={pickAt}
-        onPointerMove={(event) => event.buttons > 0 && pickAt(event)}
+        {...drag}
         className="grid cursor-pointer touch-pan-y grid-cols-3 gap-x-4 gap-y-2 outline-offset-4 select-none focus-visible:outline-2 focus-visible:outline-ring sm:grid-cols-4 sm:gap-x-5 sm:gap-y-3"
       >
         {MONTHS.map(({ month, days: dates, offset }) => (
@@ -125,6 +139,7 @@ export function DayQuestion({ turn, days, answer, asks }: DayQuestionProps) {
               {dates.map((date, i) => {
                 const isPicked = date === picked;
                 const isGuess = date === guess;
+                const shade = marked ? shadeOf(byDate.get(date)) : 0;
                 return (
                   <span
                     key={date}
@@ -133,15 +148,11 @@ export function DayQuestion({ turn, days, answer, asks }: DayQuestionProps) {
                     className="relative aspect-square p-[7%]"
                   >
                     <span
-                      style={
-                        marked
-                          ? { backgroundColor: `color-mix(in oklab, ${shade} ${shadeOf(byDate.get(date)) * 100}%, transparent)` }
-                          : undefined
-                      }
+                      style={marked ? { backgroundColor: `color-mix(in oklab, ${shadeColour} ${shade * 100}%, transparent)` } : undefined}
                       className={cn(
                         "block size-full rounded-[2px] border",
                         marked && "transition-colors duration-500 motion-reduce:transition-none",
-                        isGuess ? "border-(--ink) ring-1 ring-(--ink)" : "border-(--paper-line)",
+                        edgeOf(date, shade),
                         isGuess && !marked && "bg-(--ink)",
                         marked && isPicked && !isGuess && "ring-2 ring-ring",
                       )}

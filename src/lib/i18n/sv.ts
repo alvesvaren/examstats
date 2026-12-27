@@ -370,15 +370,15 @@ export const sv: Messages = {
       passed: (value) => `${f.count(value)} klarade sig`,
       gotFives: (value) => `${f.count(value)} fick en femma`,
       toughest: (passes, fives, large, year) =>
-        `${f.count(passes)} klarade sig${fives > 0 ? `, varav ${fives === 1 ? "en" : f.count(fives)} med en femma` : ""}. Ingen annan tenta med minst ${large} resultat gick så dåligt ${year}.`,
+        `${f.count(passes)} klarade sig${fives > 0 ? `, varav ${fives === 1 ? "en" : f.count(fives)} med en femma` : ""}. Ingen annan kurs hade en tenta med minst ${large} resultat som gick så dåligt ${year}.`,
       kindest: (fives, seats, fails, large) =>
-        `${f.count(fives)} av ${f.count(seats)} fick en femma och ${fails === 0 ? "ingen" : f.count(fails)} fick U. Ingen annan tenta med minst ${large} resultat hade så stor andel femmor.`,
+        `${f.count(fives)} av ${f.count(seats)} fick en femma och ${fails === 0 ? "ingen" : f.count(fails)} fick U. Ingen annan kurs hade så stor andel femmor på en tenta med minst ${large} resultat.`,
     },
 
     days: {
       calendar: (year) => `Kalender över ${year}`,
       busiest: "Årets största tentadag",
-      askBusiest: (year) => `Vilken dag ${year} skrevs det mest tenta på Chalmers? Peka ut den.`,
+      askBusiest: (year) => `Vilken dag ${year} var det flest som skrev tenta? Peka ut den.`,
       worst: "Årets sämsta tentadag",
       askWorst: (large) => `Vilken dag gick det sämst? Bara dagar med minst ${large} resultat räknas.`,
       busiestAnswer: (date, results, exams) => `${f.weekday(date)}: ${f.count(results)} resultat på ${f.count(exams)} tentor.`,
@@ -386,6 +386,7 @@ export const sv: Messages = {
         `${f.weekday(date)}: ${f.percent(passRate)} av ${f.count(results)} klarade sig.${date.endsWith("-01-05") ? " God fortsättning." : ""}`,
       explore: "Dra över kalendern för att se hur det gick andra dagar.",
       noExams: (date) => `${f.weekday(date)}: inga tentor`,
+      noResultsYet: (date) => `${f.weekday(date)}: inga resultat än`,
       day: (date, results, exams) => `${f.weekday(date)}: ${f.count(results)} resultat på ${counted(exams, "tenta", "tentor")}`,
       passed: (rate) => `${f.percent(rate)} godkända`,
       largest: (course) => `Störst: ${course}`,
@@ -418,13 +419,14 @@ export const sv: Messages = {
 
     curve: {
       years: (from) => `Andel godkända sedan ${from}`,
-      askYears: (from, rate) => `${from} klarades ${f.percent(rate)} av alla tentor. Rita hur det gick sedan.`,
+      askYears: (from, rate) => `${from} var ${f.percent(rate)} av alla tentaresultat godkända. Rita hur det gick sedan.`,
       months: (year) => `Andel godkända, månad för månad ${year}`,
-      askMonths: (from, rate) => `I ${f.monthInYear(from)} klarades ${f.percent(rate)} av alla tentor. Rita resten av året.`,
+      askMonths: (from, rate) => `I ${f.monthInYear(from)} var ${f.percent(rate)} av alla tentaresultat godkända. Rita resten av året.`,
       yearsAnswer: (low, high, best) =>
         `Mellan ${f.percent(low)} och ${f.percent(high)}, varje år. Toppen är ${best}. Mer än så händer inte.`,
-      monthsAnswer: (dips) =>
-        `Groparna är ${f.list(dips.map(({ at, rate }) => `${f.monthInYear(at)} (${f.percent(rate)})`))}, när det är omtentor.`,
+      monthsAnswer: (dips, areReExams) =>
+        `Svackorna är ${f.list(dips.map(({ at, rate }) => `${f.monthInYear(at)} (${f.percent(rate)})`))}${areReExams ? ", när det är omtentor" : ""}.`,
+      yearSoFar: (year, through) => `${year} till och med ${f.monthInYear(through)}`,
       point: (at, rate, drawn) => `${at}: ${f.percent(rate)}. Du ritade ${f.percent(drawn)}.`,
     },
 
@@ -443,13 +445,15 @@ export const sv: Messages = {
         `Tentan gav ${inPoints(regular)} och omtentan ${inPoints(reExam)}. Det högsta betyget gäller, precis som på Chalmers: ${grade}.`,
       retake: { U: "Skriv omtentan", "3": "Plussa", "4": "Plussa", "5": "Skriv omtentan ändå" },
       retakeHint: {
-        U: (augustRate) => `Fem nya uppgifter. I augusti klarades ${f.percent(augustRate)} av tentorna.`,
+        U: (augustRate) => `Fem nya uppgifter. I augusti var ${f.percent(augustRate)} av tentaresultaten godkända.`,
         "3": () => "Fem nya uppgifter. Du behåller det högsta betyget.",
         "4": () => "Fem nya uppgifter. Du behåller det högsta betyget.",
         "5": () => "Fem nya uppgifter, och inget att plussa.",
       },
       share: "Dela resultatet",
       copied: "Kopierat",
+      copyByHand: "Webbläsaren ville inte kopiera länken. Här är den:",
+      restart: "Börja om med en tom tenta",
       shareText: (grade, points, year) =>
         `${grade === "U" ? "Jag kuggade" : `Jag fick en ${grade}:a på`} tentan om Chalmers ${year}, med ${points} av ${MAX_POINTS} poäng.`,
     },

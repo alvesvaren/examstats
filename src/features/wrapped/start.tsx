@@ -11,7 +11,7 @@ import { Cover, CoverRow } from "./cover";
 interface StartProps {
   wrapped: Wrapped;
   programme: string | undefined;
-  onProgrammeChange: (code: string | undefined) => void;
+  onProgrammeChange: (code: string | null) => void;
   /** Points of whoever shared the link, when it says. */
   senderPoints: number | undefined;
   onStart: () => void;
@@ -34,7 +34,7 @@ export function Start({ wrapped, programme, onProgrammeChange, senderPoints, onS
             aria-label={t.wrapped.programme}
             aria-describedby="programme-hint"
             value={programme ?? ""}
-            onChange={(event) => onProgrammeChange(event.target.value || undefined)}
+            onChange={(event) => onProgrammeChange(event.target.value || null)}
             className="w-full"
           >
             <NativeSelectOption value="">{t.wrapped.allOfChalmers}</NativeSelectOption>

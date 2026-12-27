@@ -359,7 +359,7 @@ export const en = {
     /** The link on the course list. */
     entry: "The last exam of the year is about the year's exams",
     footer: (year: number) => `Wrapped ${year}`,
-    tagline: "Chalmers wrapped, except you get the grade",
+    tagline: "Like Spotify Wrapped, but you get a grade",
     papers: { regular: "Exam", reExam: "Re-exam" },
     subject: (year: number) => `Chalmers ${year}`,
 
@@ -405,15 +405,15 @@ export const en = {
       passed: (value: number) => `${f.count(value)} passed`,
       gotFives: (value: number) => `${f.count(value)} got a 5`,
       toughest: (passes: number, fives: number, large: number, year: number) =>
-        `${f.count(passes)} passed${fives > 0 ? `, ${fives === 1 ? "one" : f.count(fives)} of them with a 5` : ""}. No other exam with ${large} results or more went this badly in ${year}.`,
+        `${f.count(passes)} passed${fives > 0 ? `, ${fives === 1 ? "one" : f.count(fives)} of them with a 5` : ""}. No other course's exam with ${large} results or more went this badly in ${year}.`,
       kindest: (fives: number, seats: number, fails: number, large: number) =>
-        `${f.count(fives)} of ${f.count(seats)} got a 5, and ${fails === 0 ? "nobody" : f.count(fails)} failed. That is the largest share of 5s on any exam with ${large} results or more.`,
+        `${f.count(fives)} of ${f.count(seats)} got a 5, and ${fails === 0 ? "nobody" : f.count(fails)} failed. No other course's exam with ${large} results or more had as large a share of 5s.`,
     },
 
     days: {
       calendar: (year: number) => `Calendar of ${year}`,
       busiest: "The busiest exam day",
-      askBusiest: (year: number) => `On which day of ${year} did Chalmers sit the most exams? Pick a day.`,
+      askBusiest: (year: number) => `On which day of ${year} did the most people sit an exam? Pick a day.`,
       worst: "The worst exam day",
       askWorst: (large: number) => `On which day did it go the worst? Only days with ${large} results or more count.`,
       busiestAnswer: (date: string, results: number, exams: number) =>
@@ -422,6 +422,8 @@ export const en = {
         `${f.weekday(date)}: ${f.percent(passRate)} of ${f.count(results)} passed.${date.endsWith("-01-05") ? " Happy new year." : ""}`,
       explore: "Drag across the calendar to see the other days.",
       noExams: (date: string) => `${f.weekday(date)}: no exams`,
+      /** A day after the last one with results. */
+      noResultsYet: (date: string) => `${f.weekday(date)}: no results yet`,
       day: (date: string, results: number, exams: number) =>
         `${f.weekday(date)}: ${counted(results, "result", "results")} from ${counted(exams, "exam", "exams")}`,
       passed: (rate: number) => `${f.percent(rate)} passed`,
@@ -463,8 +465,11 @@ export const en = {
         `In ${f.monthInYear(from)}, ${f.percent(rate)} of all exam attempts were a pass. Draw the rest of the year.`,
       yearsAnswer: (low: number, high: number, best: string) =>
         `Between ${f.percent(low)} and ${f.percent(high)}, every single year. The peak is ${best}. That is all that happens.`,
-      monthsAnswer: (dips: readonly { at: string; rate: number }[]) =>
-        `The dips are ${f.list(dips.map(({ at, rate }) => `${f.monthInYear(at)} (${f.percent(rate)})`))}, when the re-exams are.`,
+      /** `areReExams` when both months have re-exam periods. */
+      monthsAnswer: (dips: readonly { at: string; rate: number }[], areReExams: boolean) =>
+        `The dips are ${f.list(dips.map(({ at, rate }) => `${f.monthInYear(at)} (${f.percent(rate)})`))}${areReExams ? ", when the re-exams are" : ""}.`,
+      /** The current year up to the month of `through`. */
+      yearSoFar: (year: string, through: string) => `${year}, to ${f.monthInYear(through)}`,
       point: (at: string, rate: number, drawn: number) => `${at}: ${f.percent(rate)}. You drew ${f.percent(drawn)}.`,
     },
 
@@ -492,6 +497,9 @@ export const en = {
       } satisfies Record<ExamGrade, (augustRate: number) => string>,
       share: "Share the result",
       copied: "Copied",
+      /** Above a field with the link, when the browser would neither share nor copy it. */
+      copyByHand: "Your browser would not copy the link. Here it is:",
+      restart: "Start over with an empty exam",
       shareText: (grade: ExamGrade, points: number, year: number) =>
         `${grade === "U" ? "I failed" : `I got a ${grade} on`} the exam about Chalmers ${year}, with ${points} of ${MAX_POINTS} points.`,
     },

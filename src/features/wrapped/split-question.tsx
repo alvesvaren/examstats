@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { useState, type CSSProperties, type PointerEvent } from "react";
+import type { CSSProperties } from "react";
 import { GradeChip } from "@/components/grade";
 import { GRADE_STYLE } from "@/components/grade-style";
 import { attemptsOf } from "@/domain/grades";
@@ -11,6 +11,7 @@ import { useIsPhone } from "@/hooks/use-media-query";
 import { useMessages } from "@/hooks/use-messages";
 import { Comment, ExamLink, QuestionSheet, type Turn } from "./question-sheet";
 import { moveSlider } from "./slider-keys";
+import { GRAB, useDrag } from "./use-drag";
 
 /** Squares side by side in a bar. */
 const BAR_SQUARES = 7;
@@ -18,9 +19,13 @@ const PHONE_SQUARE = 8;
 const WIDE_SQUARE = 9;
 /** The tallest bar a finger can draw, as a share of everyone. Taller ones would leave the others nothing to show. */
 const TALLEST = 0.62;
+/** How far above a bar a finger still grabs it, in pixels. This covers its number. */
+const GRAB_ABOVE = 28;
+
+const barHeight = (count: number, square: number) => Math.ceil(count / BAR_SQUARES) * square;
 
 interface SplitQuestionProps {
-  turn: Turn;
+  turn: Turn<Split>;
   exam: WrappedExam;
   /** What stands out in the answer. */
   shows: "split" | "withoutThrees";
@@ -31,7 +36,7 @@ export function SplitQuestion({ turn, exam, shows }: SplitQuestionProps) {
   const t = useMessages();
   const language = useLanguage();
   const square = useIsPhone() ? PHONE_SQUARE : WIDE_SQUARE;
-  const [split, setSplit] = useState<Split | null>(null);
+  const { answer: split, onAnswer } = turn;
 
   const words = t.wrapped.split;
   const { grades } = exam;
@@ -43,11 +48,13 @@ export function SplitQuestion({ turn, exam, shows }: SplitQuestionProps) {
   const height = Math.ceil((total * TALLEST) / BAR_SQUARES) * square;
 
   const change = (grade: ExamGrade, share: number) =>
-    setSplit((current) => setShare(current ?? EVEN_SPLIT, grade, Math.min(share, TALLEST)));
-  const dragTo = (grade: ExamGrade, event: PointerEvent<HTMLDivElement>) => {
+    onAnswer((current) => setShare(current ?? EVEN_SPLIT, grade, Math.min(share, TALLEST)));
+  const drag = useDrag((event) => {
+    const grade = EXAM_GRADES.find((g) => g === event.currentTarget.dataset.grade);
+    if (marked || !grade) return;
     const { bottom } = event.currentTarget.getBoundingClientRect();
     change(grade, (((bottom - event.clientY) / square) * BAR_SQUARES) / total);
-  };
+  });
 
   return (
     <QuestionSheet
@@ -81,15 +88,11 @@ export function SplitQuestion({ turn, exam, shows }: SplitQuestionProps) {
               onKeyDown={(event) =>
                 !marked && moveSlider(event, { value: guess[grade], max: total, page: 10 }, (value) => change(grade, value / total))
               }
-              onPointerDown={(event) => {
-                if (marked) return;
-                event.currentTarget.setPointerCapture(event.pointerId);
-                dragTo(grade, event);
-              }}
-              onPointerMove={(event) => !marked && event.currentTarget.hasPointerCapture(event.pointerId) && dragTo(grade, event)}
+              data-grade={grade}
+              {...drag}
               style={{ height: height + 3 * square, width: BAR_SQUARES * square + 1 }}
               className={cn(
-                "wrapped-squared relative touch-none border-b-2 border-foreground/60 outline-offset-4 select-none focus-visible:outline-2 focus-visible:outline-ring",
+                "wrapped-squared relative touch-pan-y border-b-2 border-foreground/60 outline-offset-4 select-none focus-visible:outline-2 focus-visible:outline-ring",
                 !marked && "cursor-ns-resize",
               )}
             >
@@ -110,6 +113,11 @@ export function SplitQuestion({ turn, exam, shows }: SplitQuestionProps) {
                   <Level at={guess[grade]} square={square} className="font-medium text-(--ink)">
                     {t.format.count(guess[grade])}
                   </Level>
+                  <div
+                    {...GRAB}
+                    className="absolute inset-x-0 bottom-0 touch-none"
+                    style={{ height: barHeight(guess[grade], square) + GRAB_ABOVE }}
+                  />
                 </>
               )}
             </div>
@@ -138,7 +146,7 @@ function Level({ at, square, className, children }: { at: number; square: number
   return (
     <span
       className={cn("absolute inset-x-0 mx-auto w-fit bg-(--paper) px-1 text-center text-sm leading-tight tabular-nums", className)}
-      style={{ bottom: Math.ceil(at / BAR_SQUARES) * square + 4 }}
+      style={{ bottom: barHeight(at, square) + 4 }}
     >
       {children}
     </span>

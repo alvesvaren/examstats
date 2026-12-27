@@ -5,6 +5,8 @@
 .wrapped {
   --paper: #fffefa;
   --paper-line: #d5e0ea;
+  /* The edge of an empty seat or day, dark enough to make out on the paper. */
+  --empty: #8494a4;
   /* The visitor's ballpoint. */
   --ink: #1e46c4;
   /* The marker's pen, which exam takers may not use. */
@@ -14,6 +16,7 @@
 .dark .wrapped {
   --paper: #1d1e20;
   --paper-line: #33393f;
+  --empty: #6c7680;
   --ink: #8fabff;
   --pen: #ff6f7d;
 }

@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { useState, type PointerEvent } from "react";
+import type { PointerEvent } from "react";
 import { GRADE_STYLE } from "@/components/grade-style";
 import { GradeTally } from "@/components/grade";
 import { attemptsOf, GRADES, passesOf } from "@/domain/grades";
@@ -11,6 +11,7 @@ import { useIsPhone } from "@/hooks/use-media-query";
 import { useMessages } from "@/hooks/use-messages";
 import { Comment, ExamLink, QuestionSheet, type Turn } from "./question-sheet";
 import { moveSlider } from "./slider-keys";
+import { useDrag } from "./use-drag";
 
 const PHONE_COLUMNS = 14;
 const WIDE_COLUMNS = 20;
@@ -21,7 +22,7 @@ const REVEAL_MS = 900;
 const FRONT_TO_BACK = GRADES.toReversed();
 
 interface HallQuestionProps {
-  turn: Turn;
+  turn: Turn<number>;
   exam: WrappedExam;
   /** Whether to ask how many passed or how many got a 5. */
   asks: "passed" | "fives";
@@ -32,7 +33,8 @@ export function HallQuestion({ turn, exam, asks }: HallQuestionProps) {
   const t = useMessages();
   const language = useLanguage();
   const columns = useIsPhone() ? PHONE_COLUMNS : WIDE_COLUMNS;
-  const [guess, setGuess] = useState<number | null>(null);
+  const { answer: guess, onAnswer } = turn;
+  const setGuess = (seats: number) => onAnswer(() => seats);
 
   const { grades } = exam;
   const { code, name } = inLanguage(exam.course, language);
@@ -44,7 +46,7 @@ export function HallQuestion({ turn, exam, asks }: HallQuestionProps) {
   const marked = turn.earned !== null;
   const seatGrades = FRONT_TO_BACK.flatMap((grade) => Array.from({ length: grades[grade] }, () => grade));
 
-  const fillTo = (event: PointerEvent<HTMLDivElement>) => {
+  const fillTo = (event: PointerEvent<HTMLElement>) => {
     const hall = event.currentTarget.getBoundingClientRect();
     const rows = Math.ceil(seats / columns);
     const row = Math.floor(((event.clientY - hall.top) / hall.height) * rows);
@@ -53,6 +55,7 @@ export function HallQuestion({ turn, exam, asks }: HallQuestionProps) {
     const seat = row < 0 ? 0 : Math.min(row, rows - 1) * columns + Math.min(Math.max(column, -1), columns - 1) + 1;
     setGuess(Math.min(seat, seats));
   };
+  const drag = useDrag((event) => !marked && fillTo(event));
 
   return (
     <QuestionSheet
@@ -84,15 +87,10 @@ export function HallQuestion({ turn, exam, asks }: HallQuestionProps) {
           aria-valuetext={say(guess ?? 0)}
           aria-disabled={marked}
           onKeyDown={(event) => !marked && moveSlider(event, { value: guess ?? 0, max: seats, page: columns }, setGuess)}
-          onPointerDown={(event) => {
-            if (marked) return;
-            event.currentTarget.setPointerCapture(event.pointerId);
-            fillTo(event);
-          }}
-          onPointerMove={(event) => !marked && event.currentTarget.hasPointerCapture(event.pointerId) && fillTo(event)}
+          {...drag}
           style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
           className={cn(
-            "grid touch-none rounded-sm outline-offset-4 select-none focus-visible:outline-2 focus-visible:outline-ring",
+            "grid touch-pan-y rounded-sm outline-offset-4 select-none focus-visible:outline-2 focus-visible:outline-ring",
             !marked && "cursor-pointer",
           )}
         >
@@ -104,7 +102,7 @@ export function HallQuestion({ turn, exam, asks }: HallQuestionProps) {
                   style={{ transitionDelay: marked ? `${(i / seats) * REVEAL_MS}ms` : undefined }}
                   className={cn(
                     "block size-full rounded-[3px] transition-colors motion-reduce:transition-none",
-                    filled ? "border-2 border-(--ink)" : "border-[1.5px] border-(--paper-line)",
+                    filled ? "border-2 border-(--ink)" : "border-[1.5px] border-(--empty)",
                     marked ? GRADE_STYLE[grade].bg : filled && "wrapped-hatch",
                   )}
                 />
