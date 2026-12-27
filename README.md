@@ -11,6 +11,7 @@ GitHub Actions fetch the sources and commit them to `data/`:
 - `data/programme-plans.json`: a weekly Action runs `pnpm programme-plans` and commits when a plan changes. It holds every academic year since 2021/2022. The current one switches in July.
 - `data/exams.json`: a weekly Action runs `pnpm exams`. It holds links to old exams, mock exams and solutions that students and teachers share on other sites, not the papers themselves.
 - `data/names.json`: the Action of the programme plans writes the English and Swedish names of every course and programme on chalmers.se since 2021/2022, and the newest academic year chalmers.se offers each course in.
+- `data/examiners.json`: the same Action writes who examined each course round since 2021/2022, with any change of examiner during it, and the days of its exams.
 
 `data/shared-exams.json` is made by hand from the first pages of the exams. It says which courses sat the same exam, so each of them links to it.
 
@@ -39,15 +40,16 @@ stats.ftek.se, course surveys, chalmers.se, Chalmers' eligibility guide, sites o
   → the app (src/data/queries.ts), api/og.tsx and scripts/page-meta-plugin.ts
 ```
 
-Each fetch script is the only code that knows its source. It exports its pure transforms, which the tests run on recorded responses in `scripts/fixtures`. Its `main` runs only when the script is started directly. `buildSnapshot` joins the seven data files and does no I/O, so its test covers every join.
+Each fetch script is the only code that knows its source. It exports its pure transforms, which the tests run on recorded responses in `scripts/fixtures`. Its `main` runs only when the script is started directly. `buildSnapshot` joins the data files and does no I/O, so its test covers every join.
 
 ### Modules
 
 These files are in `src/domain` unless the path says otherwise.
 
 - `snapshot.ts` holds the schemas of `public/data`. The build writes files in that shape, and every reader parses them with these schemas.
-- Each data file has its schema in the module of its source: `course-stats.ts` for results, `evaluation.ts` for surveys, `programme-plans.ts` for plans, `names.ts` for names, `exam-papers.ts` for old exams and `eligibility.ts` for the eligibility guide.
+- Each data file has its schema in the module of its source: `course-stats.ts` for results, `evaluation.ts` for surveys, `programme-plans.ts` for plans, `names.ts` for names, `exam-papers.ts` for old exams, `examiners.ts` for past examiners and `eligibility.ts` for the eligibility guide.
 - `grades.ts` and `spread.ts` hold the grade and distribution maths. `names.ts` also holds name matching.
+- `examiners.ts` also says who examined a survey round and an exam. Read its comments before you join its rounds with dates, since Chalmers lists some re-exams under the next year's round, and examiners can change during a round.
 - `catalog.ts` turns the snapshot into the course list: search, scopes and sorting, for courses with and without results.
 - `programme-plans.ts` places courses in plans and builds one year of a programme with `planYear`. `degree.ts` holds degree requirements and progress. `eligibility.ts` checks the first three years of a plan against what Chalmers' eligibility guide asks for admission to a master's programme. `planner.ts` holds the candidates, clashes and `yearView`, which is everything a year of the planner shows.
 - `planner-state.ts` holds the planner's state: what the URL and the device memory say together (`resolvePlanner`), and what each action changes in both (`plannerStep`). `src/features/planner/use-planner.ts` is the only code that applies those changes.

@@ -3,8 +3,10 @@
     "results": [
       {
         "courseCode": "TDA357",
+        "changes": [],
         "courseRounds": [
           {
+            "round": 1,
             "cancelled": 0,
             "blockSchedule": "D+",
             "maxAmount": 185,
@@ -37,7 +39,8 @@
                     "code": "OTH",
                     "credit": null
                   }
-                ]
+                ],
+                "examOccasions": []
               },
               {
                 "mCode": "0106",
@@ -67,7 +70,8 @@
                     "code": "OTH",
                     "credit": null
                   }
-                ]
+                ],
+                "examOccasions": []
               }
             ],
             "examiners": [
@@ -78,6 +82,7 @@
             ]
           },
           {
+            "round": 2,
             "cancelled": 0,
             "blockSchedule": "B+",
             "maxAmount": 165,
@@ -110,7 +115,8 @@
                     "code": "OTH",
                     "credit": null
                   }
-                ]
+                ],
+                "examOccasions": []
               },
               {
                 "mCode": "0106",
@@ -140,7 +146,8 @@
                     "code": "OTH",
                     "credit": null
                   }
-                ]
+                ],
+                "examOccasions": []
               }
             ],
             "examiners": [
@@ -154,8 +161,10 @@
       },
       {
         "courseCode": "DAT151",
+        "changes": [],
         "courseRounds": [
           {
+            "round": 1,
             "cancelled": 0,
             "blockSchedule": "B",
             "maxAmount": -1,
@@ -188,7 +197,8 @@
                     "code": "OTH",
                     "credit": null
                   }
-                ]
+                ],
+                "examOccasions": []
               },
               {
                 "mCode": "0112",
@@ -218,7 +228,8 @@
                     "code": "OTH",
                     "credit": null
                   }
-                ]
+                ],
+                "examOccasions": []
               }
             ],
             "examiners": [

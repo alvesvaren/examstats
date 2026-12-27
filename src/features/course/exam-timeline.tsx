@@ -4,6 +4,7 @@ import { GradeChip, GradeTally } from "@/components/grade";
 import { GRADE_STYLE } from "@/components/grade-style";
 import { GRADES, attemptsOf, passRateOf, type GradeCounts } from "@/domain/grades";
 import type { Part } from "@/domain/course-stats";
+import type { ExaminersByDay } from "@/domain/examiners";
 import type { ExamPaper } from "@/domain/exam-papers";
 import { layoutColumns, stackSegments, yearMarks } from "@/domain/timeline";
 import { useBringIntoView } from "@/hooks/use-bring-into-view";
@@ -46,6 +47,8 @@ interface ExamTimelineProps {
   part: Part;
   /** The papers of the part's exams. */
   papers: readonly ExamPaper[];
+  /** Who examined the part's exams. */
+  examiners: ExaminersByDay;
   /** The day of the picked sitting. A day without one picks none. */
   selected: string | undefined;
   onSelect: (date: string | undefined) => void;
@@ -55,7 +58,7 @@ interface ExamTimelineProps {
  * One column per sitting, oldest first. Width shows attempts, height splits them by grade, and a mark under a column says
  * that its paper is available. Picking a column shows its numbers and links below.
  */
-export function ExamTimeline({ part, papers, selected, onSelect }: ExamTimelineProps) {
+export function ExamTimeline({ part, papers, examiners, selected, onSelect }: ExamTimelineProps) {
   // The tooltip lives outside the scrolling box, so it records the scroll offset it was opened at.
   const t = useMessages();
   const [hovered, setHovered] = useState<{ index: number; scrollLeft: number } | null>(null);
@@ -202,6 +205,7 @@ export function ExamTimeline({ part, papers, selected, onSelect }: ExamTimelineP
           ref={detailsRef}
           sitting={picked}
           papers={papers.filter((paper) => paper.date === picked.date)}
+          examiners={examiners[picked.date] ?? []}
           expectsPaper={papers.length > 0}
           onPrevious={items[previousIndex] && (() => select(previousIndex))}
           onNext={items[nextIndex] && (() => select(nextIndex))}

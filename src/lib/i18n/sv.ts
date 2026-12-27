@@ -178,6 +178,7 @@ export const sv: Messages = {
     allGrades: (attemptCount) => `Betyg, alla ${f.count(attemptCount)} försök`,
     otherInstances: "Samma kurs under andra koder",
     examiners: (academicYear) => `Examinatorer ${academicYear}`,
+    examiner: (count) => (f.isOne(count) ? "Examinator" : "Examinatorer"),
     programmeYears: (name, years) => `${name}, år ${f.list(years.map(String))}`,
     sittings: (count, from, to) => `${f.count(count)} tentatillfällen från ${f.day(from)} till ${f.day(to)}`,
     passed: (rate) => `${f.percent(rate)} godkända`,
