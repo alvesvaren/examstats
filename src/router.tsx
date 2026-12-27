@@ -1,12 +1,14 @@
-import { createRootRouteWithContext, createRoute, createRouter, notFound, redirect } from "@tanstack/react-router";
+import { createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent, notFound, redirect } from "@tanstack/react-router";
 import type { QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { AppLayout, CourseNotFound, ErrorState, PageNotFound, PageSkeleton } from "@/components/app-layout";
-import { courseQuery, eligibilityQuery, plansQuery, queryClient, snapshotQuery } from "@/data/queries";
+import { courseQuery, eligibilityQuery, plansQuery, queryClient, snapshotQuery, wrappedQuery } from "@/data/queries";
 import { SORT_KEYS, toCatalogCourse } from "@/domain/catalog";
 import { plannerSearchSchema } from "@/domain/planner-state";
 import { OTHER_QUESTIONS } from "@/domain/evaluation";
 import { cohortOf, STUDY_PERIODS } from "@/domain/programme-plans";
+import { WRAPPED_YEAR } from "@/domain/wrapped";
+import { MAX_POINTS } from "@/domain/wrapped-exam";
 import { getLanguage } from "@/hooks/use-language";
 import { getMessages } from "@/hooks/use-messages";
 import { CoursePage } from "@/features/course/course-page";
@@ -93,8 +95,27 @@ const plannerRoute = createRoute({
   pendingComponent: PlannerSkeleton,
 });
 
+const wrappedRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/wrapped/2026",
+  /** The points of whoever shared the link. */
+  validateSearch: z.object({ points: opt(z.int().min(0).max(MAX_POINTS)) }),
+  loader: ({ context }) => context.queryClient.ensureQueryData(wrappedQuery),
+  head: () => ({ meta: [{ title: pageTitle(getMessages().wrapped.title(WRAPPED_YEAR)) }] }),
+  component: lazyRouteComponent(() => import("@/features/wrapped/wrapped-page"), "WrappedPage"),
+});
+
+/** The newest wrapped year. */
+const newestWrappedRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/wrapped",
+  beforeLoad: () => {
+    throw redirect({ to: "/wrapped/2026", replace: true });
+  },
+});
+
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([listRoute, courseRoute, plannerRoute]),
+  routeTree: rootRoute.addChildren([listRoute, courseRoute, plannerRoute, wrappedRoute, newestWrappedRoute]),
   context: { queryClient },
   basepath: import.meta.env.BASE_URL,
   defaultPreload: "intent",

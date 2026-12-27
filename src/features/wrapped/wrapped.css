@@ -1,0 +1,82 @@
+@import "@fontsource/cmu-serif/latin-500.css";
+@import "@fontsource/cmu-serif/latin-700.css";
+
+/* The exam's paper and pens. This file loads with the page, so no other page pays for the font. */
+.wrapped {
+  --paper: #fffefa;
+  --paper-line: #d5e0ea;
+  /* The visitor's ballpoint. */
+  --ink: #1e46c4;
+  /* The marker's pen, which exam takers may not use. */
+  --pen: #d11432;
+}
+
+.dark .wrapped {
+  --paper: #1d1e20;
+  --paper-line: #33393f;
+  --ink: #8fabff;
+  --pen: #ff6f7d;
+}
+
+/* What LaTeX sets exams in. Its strokes are thin, so small text stays in the site's own font. */
+.wrapped-print {
+  font-family: "CMU Serif", serif;
+}
+
+/* Squared exam paper. `--square` is the size of a square. */
+.wrapped-squared {
+  background-image:
+    linear-gradient(to right, var(--paper-line) 1px, transparent 1px), linear-gradient(to bottom, var(--paper-line) 1px, transparent 1px);
+  background-size: var(--square, 20px) var(--square, 20px);
+}
+
+/* Filled in by hand. */
+.wrapped-hatch {
+  background-image: repeating-linear-gradient(-45deg, var(--ink) 0 1.5px, transparent 1.5px 4px);
+}
+
+/* Squares of `--square`, one per result, cut out of the bar's colour. */
+.wrapped-units {
+  mask-image: linear-gradient(to right, transparent 1px, black 1px), linear-gradient(to bottom, transparent 1px, black 1px);
+  mask-size: var(--square) var(--square);
+  mask-composite: intersect;
+}
+
+.wrapped-stroke {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1 2;
+  animation: wrapped-write var(--write-for, 0.25s) ease-out var(--write-after, 0s) backwards;
+}
+
+@keyframes wrapped-write {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  1% {
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes wrapped-grow {
+  from {
+    clip-path: inset(100% 0 0 0);
+  }
+}
+
+.wrapped-grow {
+  animation: wrapped-grow 0.6s ease-out backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wrapped-stroke,
+  .wrapped-grow {
+    animation: none;
+  }
+}

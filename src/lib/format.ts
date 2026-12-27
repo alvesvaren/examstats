@@ -18,6 +18,9 @@ function createFormat(locale: string) {
   // A date without a time is midnight UTC, which is the day before in time zones west of it.
   const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   const month = new Intl.DateTimeFormat(locale, { month: "short", year: "numeric", timeZone: "UTC" });
+  const weekday = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  const dayInYear = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: "UTC" });
+  const monthInYear = new Intl.DateTimeFormat(locale, { month: "long", timeZone: "UTC" });
   const and = new Intl.ListFormat(locale, { style: "long", type: "conjunction" });
   const or = new Intl.ListFormat(locale, { style: "long", type: "disjunction" });
   const plural = new Intl.PluralRules(locale);
@@ -32,6 +35,14 @@ function createFormat(locale: string) {
     number: (value: number) => number.format(value),
     credits: (value: number) => credits.format(value),
     day: (isoDate: string) => day.format(new Date(isoDate)),
+    /** "Monday 12 January", for a page about one year. */
+    weekday: (isoDate: string) => weekday.format(new Date(isoDate)),
+    /** "12 January", kept on one line. */
+    dayInYear: (isoDate: string) => dayInYear.format(new Date(isoDate)).replaceAll(" ", "\u00a0"),
+    /** "January". */
+    monthInYear: (isoDate: string) => monthInYear.format(new Date(isoDate)),
+    /** "3 min 20 s", and only the seconds under a minute. */
+    duration: (seconds: number) => `${seconds < 60 ? "" : `${Math.floor(seconds / 60)} min `}${seconds % 60} s`,
     month: (isoDate: string | null) => (isoDate === null ? EMPTY : month.format(new Date(isoDate))),
     /** A day, month or year, as exact as `isoDate` is: "2026-01-15", "2026-01" or "2026". */
     partialDate: (isoDate: string) => {

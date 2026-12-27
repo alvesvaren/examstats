@@ -1,20 +1,23 @@
 /**
  * Writes each page's title, description and Open Graph tags into its HTML. Link previews in chat apps read the HTML
  * and run no JavaScript, so the build writes one `course/<code>.html` per course, which Vercel serves at
- * `/course/<code>`. Unknown paths still fall back to `index.html`.
+ * `/course/<code>`, and one for the wrapped page. Unknown paths still fall back to `index.html`.
  */
 import path from "node:path";
 import type { Plugin } from "vite";
 import { z } from "zod";
 import { snapshotSchema } from "../src/domain/snapshot.ts";
+import { WRAPPED_YEAR } from "../src/domain/wrapped.ts";
 import {
-  COURSE_IMAGE_SIZE,
+  DRAWN_IMAGE_SIZE,
   courseDescription,
   courseHeading,
   HOME_DESCRIPTION,
   HOME_HEADING,
   pageTitle,
   SITE_NAME,
+  WRAPPED_DESCRIPTION,
+  WRAPPED_HEADING,
 } from "../src/lib/page-meta.ts";
 import { readOptionalJson } from "./io.ts";
 
@@ -59,9 +62,9 @@ const HOME: PageMeta = {
 };
 
 /** Drawn on request by `api/og.tsx`. `v` changes with each build, so caches never serve an image from older data. */
-const courseImage = (code: string, version: string): PageImage => ({
-  path: `api/og?${new URLSearchParams({ code, v: version }).toString()}`,
-  ...COURSE_IMAGE_SIZE,
+const drawnImage = (page: Record<string, string>, version: string): PageImage => ({
+  path: `api/og?${new URLSearchParams({ ...page, v: version }).toString()}`,
+  ...DRAWN_IMAGE_SIZE,
   card: "summary_large_image",
 });
 
@@ -115,10 +118,18 @@ export function pageMeta(): Plugin {
             heading: courseHeading(course),
             description: courseDescription(course),
             path: `course/${encodeURIComponent(course.code)}`,
-            image: courseImage(course.code, version),
+            image: drawnImage({ code: course.code }, version),
           });
           this.emitFile({ type: "asset", fileName: `course/${course.code}.html`, source: source.replace(homeTags, () => tags) });
         }
+        const wrappedPath = `wrapped/${WRAPPED_YEAR}`;
+        const wrappedTags = headTags({
+          heading: WRAPPED_HEADING,
+          description: WRAPPED_DESCRIPTION,
+          path: wrappedPath,
+          image: drawnImage({ wrapped: String(WRAPPED_YEAR) }, version),
+        });
+        this.emitFile({ type: "asset", fileName: `${wrappedPath}.html`, source: source.replace(homeTags, () => wrappedTags) });
       },
     },
   };

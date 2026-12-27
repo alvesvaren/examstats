@@ -17,6 +17,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { catalogQuery } from "@/data/queries";
 import { LANGUAGES, languageSchema } from "@/domain/names";
+import { WRAPPED_YEAR } from "@/domain/wrapped";
 import { setLanguage, useLanguage } from "@/hooks/use-language";
 import { useMessages } from "@/hooks/use-messages";
 import { usePlannerMemory } from "@/hooks/use-planner-memory";
@@ -178,7 +179,10 @@ export function AppLayout() {
           <FooterLink href="https://chalmerstenta.se">chalmerstenta.se</FooterLink>, {t.layout.examContributors}.
         </p>
         <p>
-          <FooterLink href="https://github.com/alvesvaren/examstats">GitHub</FooterLink>
+          <FooterLink href="https://github.com/alvesvaren/examstats">GitHub</FooterLink> ·{" "}
+          <Link to="/wrapped/2026" className={FOOTER_LINK}>
+            {t.wrapped.footer(WRAPPED_YEAR)}
+          </Link>
         </p>
       </footer>
       <ScrollToTop />
@@ -186,8 +190,10 @@ export function AppLayout() {
   );
 }
 
+const FOOTER_LINK = "underline underline-offset-4 hover:text-foreground";
+
 function FooterLink({ className, ...props }: ComponentProps<"a">) {
-  return <a className={cn("underline underline-offset-4 hover:text-foreground", className)} {...props} />;
+  return <a className={cn(FOOTER_LINK, className)} {...props} />;
 }
 
 export function PageSkeleton() {

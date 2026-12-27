@@ -4,14 +4,19 @@
  * know no language, so the build writes English. The build imports this file, so imports use relative paths.
  */
 import type { CourseSummary } from "../domain/snapshot.ts";
+import { WRAPPED_YEAR } from "../domain/wrapped.ts";
 import { en } from "./i18n/en.ts";
 
 export const SITE_NAME = "U345";
 export const HOME_HEADING = en.layout.siteHeading;
 export const HOME_DESCRIPTION = "Pass rate, grades, every exam date on record and course survey ratings for every Chalmers course.";
 
-/** The size of a course page's link preview image, drawn by `api/og.tsx`. */
-export const COURSE_IMAGE_SIZE = { width: 1200, height: 630 } as const;
+export const WRAPPED_HEADING = en.wrapped.title(WRAPPED_YEAR);
+export const WRAPPED_DESCRIPTION =
+  "Five questions about the year's exam results, answered by hand and marked in red. The grade is U, 3, 4 or 5.";
+
+/** The size of the link preview images that `api/og.tsx` draws. */
+export const DRAWN_IMAGE_SIZE = { width: 1200, height: 630 } as const;
 
 export const pageTitle = (heading: string) => `${heading} · ${SITE_NAME}`;
 

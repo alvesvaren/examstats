@@ -3,6 +3,7 @@ import { LARGE_COURSE_ATTEMPTS, TREND_BASELINE_YEARS } from "@/domain/catalog";
 import { RECENT_YEARS } from "@/domain/course-stats";
 import { ANSWER_SCALE, BALANCED_WORKLOAD, EVALUATION_YEARS, RATING_YEARS, type Question } from "@/domain/evaluation";
 import type { Requirement, Theme, TrackKind } from "@/domain/programme-plans";
+import { GRADE_LIMITS, MAX_POINTS } from "@/domain/wrapped-exam";
 import { FORMATS, periodsWith } from "@/lib/format";
 import type { Messages } from "./en";
 
@@ -11,6 +12,8 @@ const f = FORMATS.sv;
 const credits = (value: number) => `${f.credits(value)} hp`;
 const counted = (value: number, one: string, many: string) => `${f.count(value)} ${f.isOne(value) ? one : many}`;
 const courses = (value: number) => counted(value, "kurs", "kurser");
+/** Points on the wrapped page's exam. */
+const inPoints = (value: number) => `${value}\u00a0p`;
 
 const RECENT = `tentan de senaste ${RECENT_YEARS} läsåren`;
 const SURVEY_WINDOW = `(${ANSWER_SCALE.min}–${ANSWER_SCALE.max}) de senaste ${RATING_YEARS} läsåren, viktat mot senaste året`;
@@ -314,6 +317,137 @@ export const sv: Messages = {
         alternatives: (master) => `De markerade kurserna i ett av guidens alternativ, för antagning till ${master}`,
       },
       mark: (master) => `En av kurserna för antagning till ${master}`,
+    },
+  },
+
+  wrapped: {
+    title: (year) => `Chalmers wrapped ${year}: tentan`,
+    entry: "Årets sista tenta handlar om årets tentor",
+    footer: (year) => `Wrapped ${year}`,
+    tagline: "Chalmers wrapped, fast du får betyg",
+    papers: { regular: "Tentamen", reExam: "Omtentamen" },
+    subject: (year) => `Chalmers ${year}`,
+
+    time: "Skrivtid",
+    minutes: "4 minuter",
+    aids: "Hjälpmedel",
+    gutFeeling: "Magkänsla",
+    limits: "Betygsgränser",
+    limitsValue: `${inPoints(GRADE_LIMITS["3"])}\u00a0för\u00a03, ${inPoints(GRADE_LIMITS["4"])}\u00a0för\u00a04, ${inPoints(GRADE_LIMITS["5"])}\u00a0för\u00a05`,
+    basis: "Underlag",
+    basisValue: (results, through) => `${f.count(results)} tentaresultat, till och med ${f.dayInYear(through)}`,
+    programme: "Program",
+    allOfChalmers: "Hela Chalmers",
+    programmeHint: "Uppgift 4 jämför programmets egna kurser.",
+    rules: "Röd penna och nötter är förbjudna, enligt",
+    rulesLink: "Chalmers regler",
+    rulesUrl: "https://www.chalmers.se/utbildning/dina-studier/tentamen-och-ovrig-examination/pa-tentamensdagen/",
+    disclaimer: "Gjord av U345. Varken Chalmers eller Spotify har något med den att göra.",
+    start: "Börja skriva",
+    senderGot: (points) => `Den som skickade länken fick ${points} av ${MAX_POINTS} poäng.`,
+
+    question: (number) => `Uppgift ${number}`,
+    questionLabel: "Uppgift",
+    pointsLabel: "Poäng",
+    points: inPoints,
+    pointsOf: (value, of) => `${value} av ${of} poäng`,
+    total: "Summa",
+    grade: "Betyg",
+    handIn: "Lämna in",
+    next: "Nästa uppgift",
+    finish: "Se betyget",
+    seeCourse: (code) => `${code} på U345`,
+    seePaper: "Där finns tentan också, om du vill testa.",
+
+    hall: {
+      askPassed: (seats, date) => `${f.count(seats)} skrev den ${f.dayInYear(date)}. Hur många klarade sig? Dra över platserna i salen.`,
+      askFives: (seats, date) => `${f.count(seats)} skrev den ${f.dayInYear(date)}. Hur många fick en femma? Dra över platserna i salen.`,
+      front: "Tavlan",
+      passed: (value) => `${f.count(value)} klarade sig`,
+      gotFives: (value) => `${f.count(value)} fick en femma`,
+      toughest: (passes, fives, large, year) =>
+        `${f.count(passes)} klarade sig${fives > 0 ? `, varav ${fives === 1 ? "en" : f.count(fives)} med en femma` : ""}. Ingen annan tenta med minst ${large} resultat gick så dåligt ${year}.`,
+      kindest: (fives, seats, fails, large) =>
+        `${f.count(fives)} av ${f.count(seats)} fick en femma och ${fails === 0 ? "ingen" : f.count(fails)} fick U. Ingen annan tenta med minst ${large} resultat hade så stor andel femmor.`,
+    },
+
+    days: {
+      calendar: (year) => `Kalender över ${year}`,
+      busiest: "Årets största tentadag",
+      askBusiest: (year) => `Vilken dag ${year} skrevs det mest tenta på Chalmers? Peka ut den.`,
+      worst: "Årets sämsta tentadag",
+      askWorst: (large) => `Vilken dag gick det sämst? Bara dagar med minst ${large} resultat räknas.`,
+      busiestAnswer: (date, results, exams) => `${f.weekday(date)}: ${f.count(results)} resultat på ${f.count(exams)} tentor.`,
+      worstAnswer: (date, passRate, results) =>
+        `${f.weekday(date)}: ${f.percent(passRate)} av ${f.count(results)} klarade sig.${date.endsWith("-01-05") ? " God fortsättning." : ""}`,
+      explore: "Dra över kalendern för att se hur det gick andra dagar.",
+      noExams: (date) => `${f.weekday(date)}: inga tentor`,
+      day: (date, results, exams) => `${f.weekday(date)}: ${f.count(results)} resultat på ${counted(exams, "tenta", "tentor")}`,
+      passed: (rate) => `${f.percent(rate)} godkända`,
+      largest: (course) => `Störst: ${course}`,
+    },
+
+    split: {
+      ask: (seats, date) => `${f.count(seats)} skrev den ${f.dayInYear(date)}. Hur föll betygen ut? Dra i staplarna.`,
+      grade: (grade) => `Antal som fick ${grade}`,
+      youSaid: (value) => `du: ${f.count(value)}`,
+      splitAnswer: (fails, between, fives) =>
+        `${f.count(fails)} fick U och ${f.count(fives)} fick en femma. Däremellan: ${f.count(between)}.`,
+      withoutThrees: (fails, threes, fours, fives) =>
+        `${f.count(fives)} femmor, ${f.count(fours)} fyror och ${f.count(fails)} U. Och ${threes === 1 ? "en enda trea" : `${f.count(threes)} treor`}.`,
+    },
+
+    duels: {
+      title: "Var gick det sämst?",
+      ask: (year) => `Vilken kurs hade störst andel U ${year}?`,
+      compulsoryOn: (programme) => `Obligatoriska kurser på ${programme}.`,
+      failed: (rate) => `${f.percent(rate)} U`,
+      askSizes: (year) => `Vad var vanligast ${year}?`,
+      largeExam: (large) => `En tenta med minst ${large} resultat`,
+      singleExam: "En tenta med ett enda resultat",
+      exams: (value) => counted(value, "tenta", "tentor"),
+      sizesAnswer: (single, passed) => `${f.count(single)} tentor hade ett enda resultat. ${f.count(passed)} av dem blev godkända.`,
+      askMonths: "Vilken månad gavs flest tentor?",
+      monthsAnswer: (perAugustExam, perJanuaryExam) =>
+        `En augustitenta hade ${f.count(Math.round(perAugustExam))} resultat i snitt. En januaritenta hade ${f.count(Math.round(perJanuaryExam))}.`,
+    },
+
+    curve: {
+      years: (from) => `Andel godkända sedan ${from}`,
+      askYears: (from, rate) => `${from} klarades ${f.percent(rate)} av alla tentor. Rita hur det gick sedan.`,
+      months: (year) => `Andel godkända, månad för månad ${year}`,
+      askMonths: (from, rate) => `I ${f.monthInYear(from)} klarades ${f.percent(rate)} av alla tentor. Rita resten av året.`,
+      yearsAnswer: (low, high, best) =>
+        `Mellan ${f.percent(low)} och ${f.percent(high)}, varje år. Toppen är ${best}. Mer än så händer inte.`,
+      monthsAnswer: (dips) =>
+        `Groparna är ${f.list(dips.map(({ at, rate }) => `${f.monthInYear(at)} (${f.percent(rate)})`))}, när det är omtentor.`,
+      point: (at, rate, drawn) => `${at}: ${f.percent(rate)}. Du ritade ${f.percent(drawn)}.`,
+    },
+
+    result: {
+      you: "Du",
+      sameGrade: {
+        U: (share) => `Underkänt. Det blev ${f.percent(share)} av årets tentaresultat också.`,
+        "3": (share) => `Godkänt är godkänt. ${f.percent(share)} av årets tentaresultat var också treor.`,
+        "4": (share) => `En fyra, precis som ${f.percent(share)} av årets tentaresultat.`,
+        "5": (share) => `En femma. Det var ${f.percent(share)} av årets tentaresultat.`,
+      },
+      nearMiss: (grade) => `En poäng från en ${grade}:a. Omprövning söks hos examinatorn, som är ett skript.`,
+      time: (seconds) => `Inlämnad efter ${f.duration(seconds)}. På en riktig tenta måste man sitta kvar i minst en timme.`,
+      sender: (theirs, yours) => `Den som skickade länken fick ${inPoints(theirs)}. Du fick ${inPoints(yours)}.`,
+      both: (regular, reExam, grade) =>
+        `Tentan gav ${inPoints(regular)} och omtentan ${inPoints(reExam)}. Det högsta betyget gäller, precis som på Chalmers: ${grade}.`,
+      retake: { U: "Skriv omtentan", "3": "Plussa", "4": "Plussa", "5": "Skriv omtentan ändå" },
+      retakeHint: {
+        U: (augustRate) => `Fem nya uppgifter. I augusti klarades ${f.percent(augustRate)} av tentorna.`,
+        "3": () => "Fem nya uppgifter. Du behåller det högsta betyget.",
+        "4": () => "Fem nya uppgifter. Du behåller det högsta betyget.",
+        "5": () => "Fem nya uppgifter, och inget att plussa.",
+      },
+      share: "Dela resultatet",
+      copied: "Kopierat",
+      shareText: (grade, points, year) =>
+        `${grade === "U" ? "Jag kuggade" : `Jag fick en ${grade}:a på`} tentan om Chalmers ${year}, med ${points} av ${MAX_POINTS} poäng.`,
     },
   },
 };

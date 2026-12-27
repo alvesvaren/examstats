@@ -1,8 +1,8 @@
 /**
  * Builds the static data the app reads, `public/data/index.json`, one `public/data/plans/<start year>.json` per year
  * that programmes admitted students in, and one per year of upcoming master's programmes, one
- * `public/data/courses/<code>.json` per course, and `public/data/eligibility.json`, from the committed files in
- * `data/`. It reads no network, so builds never depend on the sources being up.
+ * `public/data/courses/<code>.json` per course, `public/data/eligibility.json`, and `public/data/wrapped-<year>.json`,
+ * from the committed files in `data/`. It reads no network, so builds never depend on the sources being up.
  */
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -55,7 +55,7 @@ async function main() {
     readJson(env.SHARED_EXAMS_FILE, sharedExamsFileSchema),
   ]);
   const built = buildSnapshot({ results, evaluations, plans, names, upcoming, eligibility, exams, sharedExams }, new Date());
-  const { index, courses, plans: publishedPlans } = built;
+  const { index, courses, plans: publishedPlans, wrapped } = built;
 
   // Write beside the output and swap it in last, so a crash leaves either the old or the new data in place.
   const tmpDir = `${env.OUT_DIR}.tmp`;
@@ -67,6 +67,7 @@ async function main() {
   const files = [
     [path.join(tmpDir, "index.json"), JSON.stringify(index, roundNumbers)],
     [path.join(tmpDir, "eligibility.json"), JSON.stringify(built.eligibility)],
+    ...(wrapped ? [[path.join(tmpDir, `wrapped-${wrapped.year}.json`), JSON.stringify(wrapped)] as const] : []),
     ...courses.map((course) => [path.join(coursesDir, `${course.code}.json`), JSON.stringify(course)] as const),
     ...[...publishedPlans].map(([start, cohort]) => [path.join(plansDir, `${start}.json`), JSON.stringify(cohort)] as const),
   ];

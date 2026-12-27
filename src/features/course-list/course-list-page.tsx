@@ -107,6 +107,14 @@ export function CourseListPage() {
   return (
     <div className="flex flex-col gap-4">
       {!scoped && <h1 className="sr-only">{t.allCourses}</h1>}
+      {!scoped && (
+        <Link
+          to="/wrapped/2026"
+          className="-my-2 self-start py-1 text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+        >
+          {t.wrapped.entry}
+        </Link>
+      )}
       {programme && (
         <ScopeHeading title={snapshot.programmes[programme]?.name ?? programme} onClear={clearScope}>
           {programme} · {t.courses(scopeTotal)}

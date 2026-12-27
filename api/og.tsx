@@ -1,5 +1,6 @@
 /**
- * The link preview image of a course page, at `/api/og?code=<code>`. The page's HTML adds a `v` parameter that changes
+ * The link preview images of course pages, at `/api/og?code=<code>`, and of the wrapped page, at `/api/og?wrapped=<year>`.
+ * The page's HTML adds a `v` parameter that changes
  * with each build, so caches keep an image for as long as its URL is in use.
  *
  * Satori draws the image and supports a subset of CSS: every element with more than one child needs `display: flex`,
@@ -13,14 +14,18 @@ import satori from "satori";
 import type { ReactNode } from "react";
 import { toCatalogCourse } from "../src/domain/catalog.ts";
 import { RECENT_YEARS } from "../src/domain/course-stats.ts";
-import { GRADES } from "../src/domain/grades.ts";
+import { attemptsOf, GRADES } from "../src/domain/grades.ts";
 import { snapshotSchema, type CourseSummary } from "../src/domain/snapshot.ts";
 import { ANSWER_SCALE, answerFrequencies } from "../src/domain/evaluation.ts";
 import type { Frequencies } from "../src/domain/spread.ts";
+import { WRAPPED_YEAR, wrappedSchema, type Wrapped } from "../src/domain/wrapped.ts";
+import { QUESTION_COUNT } from "../src/domain/wrapped-exam.ts";
 import { distributionMark } from "../src/lib/distribution-mark.ts";
 import { FORMATS } from "../src/lib/format.ts";
 import { GRADE_COLOURS } from "../src/lib/grade-colours.ts";
-import { COURSE_IMAGE_SIZE } from "../src/lib/page-meta.ts";
+import { en } from "../src/lib/i18n/en.ts";
+import { DRAWN_IMAGE_SIZE, SITE_NAME } from "../src/lib/page-meta.ts";
+import { GLYPH_HEIGHT, GLYPH_WIDTH, PEN_GLYPHS, PEN_LOOPS, type PenGlyph } from "../src/lib/pen-strokes.ts";
 
 /** Link previews know no language, so the image is in English, like the page meta the build writes. */
 const FORMAT = FORMATS.en;
@@ -118,7 +123,7 @@ function CourseImage({ course, programme }: CourseImageProps) {
   return (
     <div
       style={{
-        ...COURSE_IMAGE_SIZE,
+        ...DRAWN_IMAGE_SIZE,
         display: "flex",
         flexDirection: "column",
         justifyContent: "space-between",
@@ -152,9 +157,107 @@ function CourseImage({ course, programme }: CourseImageProps) {
   );
 }
 
+const PAPER = "#fffefa";
+const PAPER_LINE = "#d5e0ea";
+const PEN = "#d11432";
+const RULE = "#d4d4d4";
+const SQUARE = 30;
+const SHEET_EDGES = [24, 16, 8];
+
+/** One character in the marker's handwriting. */
+function PenCharacter({ character, height }: { character: PenGlyph; height: number }) {
+  return (
+    <svg width={(height * GLYPH_WIDTH) / GLYPH_HEIGHT} height={height} viewBox={`-3 -3 ${GLYPH_WIDTH + 6} ${GLYPH_HEIGHT + 6}`}>
+      {PEN_GLYPHS[character].map((stroke) => (
+        <path key={stroke} d={stroke} fill="none" stroke={PEN} strokeWidth={5} strokeLinecap="round" strokeLinejoin="round" />
+      ))}
+    </svg>
+  );
+}
+
+/** A column of the cover's table of points. */
+function PointsColumn({ label, isLast, children }: { label: string; isLast?: boolean; children?: ReactNode }) {
+  return (
+    <div
+      style={{ display: "flex", flexDirection: "column", flexGrow: 1, flexBasis: 0, borderRight: isLast ? "none" : `2px solid ${RULE}` }}
+    >
+      <span
+        style={{
+          display: "flex",
+          justifyContent: "center",
+          padding: "8px 0",
+          fontSize: 24,
+          color: MUTED,
+          borderBottom: `2px solid ${RULE}`,
+        }}
+      >
+        {label}
+      </span>
+      <div style={{ display: "flex", height: 84, alignItems: "center", justifyContent: "center" }}>{children}</div>
+    </div>
+  );
+}
+
+/** The exam's cover sheet with the grade still open, since the one who opens the link is to get it. */
+function WrappedImage({ wrapped }: { wrapped: Wrapped }) {
+  const t = en.wrapped;
+  const { round } = PEN_LOOPS;
+  const sheet = {
+    position: "absolute",
+    left: 96,
+    top: 56,
+    width: 984,
+    height: 508,
+    backgroundColor: PAPER,
+    border: `2px solid ${RULE}`,
+  } as const;
+  return (
+    <div
+      style={{
+        ...DRAWN_IMAGE_SIZE,
+        display: "flex",
+        position: "relative",
+        backgroundColor: "white",
+        backgroundImage: `linear-gradient(to right, ${PAPER_LINE} 1px, transparent 1px), linear-gradient(to bottom, ${PAPER_LINE} 1px, transparent 1px)`,
+        backgroundSize: `${SQUARE}px ${SQUARE}px`,
+        color: FOREGROUND,
+        fontFamily: "Geist",
+      }}
+    >
+      {SHEET_EDGES.map((offset) => (
+        <div key={offset} style={{ ...sheet, left: sheet.left + offset, top: sheet.top + offset }} />
+      ))}
+      <div style={{ ...sheet, display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "40px 52px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div style={{ display: "flex", flexDirection: "column" }}>
+            <span style={{ fontSize: 34 }}>{SITE_NAME}</span>
+            <span style={{ fontSize: 112, fontWeight: 600, letterSpacing: -4, lineHeight: 1.05 }}>{t.papers.regular}</span>
+            <span style={{ fontSize: 50 }}>{t.subject(wrapped.year)}</span>
+          </div>
+          <div style={{ display: "flex", position: "relative", width: 220, height: 220, alignItems: "center", justifyContent: "center" }}>
+            <svg width={220} height={220} viewBox={`0 0 ${round.width} ${round.height}`} style={{ position: "absolute", top: 0, left: 0 }}>
+              <path d={round.path} fill="none" stroke={PEN} strokeWidth={3} strokeLinecap="round" />
+            </svg>
+            <PenCharacter character="?" height={120} />
+          </div>
+        </div>
+        <div style={{ display: "flex", border: `2px solid ${RULE}` }}>
+          {Array.from({ length: QUESTION_COUNT }, (_, i) => (
+            <PointsColumn key={i} label={String(i + 1)} />
+          ))}
+          <PointsColumn label={t.total} />
+          <PointsColumn label={t.grade} isLast />
+        </div>
+        <span style={{ fontSize: 28, color: MUTED }}>{`${t.basis} ${t.basisValue(attemptsOf(wrapped.grades), wrapped.through)}`}</span>
+      </div>
+    </div>
+  );
+}
+
 /** Files the function reads at run time. `includeFiles` in vercel.json must match them. */
 const FILES = {
   snapshot: "public/data/index.json",
+  wrapped: `public/data/wrapped-${WRAPPED_YEAR}.json`,
   /** Satori needs WOFF or TTF, so the static Geist files rather than the variable WOFF2 the site uses. */
   regular: "node_modules/@fontsource/geist/files/geist-latin-400-normal.woff",
   semibold: "node_modules/@fontsource/geist/files/geist-latin-600-normal.woff",
@@ -164,28 +267,41 @@ const CACHE_FOREVER = "public, max-age=31536000, s-maxage=31536000, immutable";
 
 const read = (file: string) => readFile(path.join(process.cwd(), file));
 
-async function load() {
-  const [snapshot, regular, semibold] = await Promise.all([read(FILES.snapshot), read(FILES.regular), read(FILES.semibold)]);
-  return {
-    snapshot: snapshotSchema.parse(JSON.parse(snapshot.toString())),
-    fonts: [
-      { name: "Geist", data: regular, weight: 400 as const },
-      { name: "Geist", data: semibold, weight: 600 as const },
-    ],
-  };
+async function loadFonts() {
+  const [regular, semibold] = await Promise.all([read(FILES.regular), read(FILES.semibold)]);
+  return [
+    { name: "Geist", data: regular, weight: 400 as const },
+    { name: "Geist", data: semibold, weight: 600 as const },
+  ];
 }
 
-/** Loaded on the first request, then kept for the life of the instance. Each deploy starts new instances. */
-let loaded: ReturnType<typeof load> | undefined;
+const loadSnapshot = async () => snapshotSchema.parse(JSON.parse((await read(FILES.snapshot)).toString()));
+const loadWrapped = async () => wrappedSchema.parse(JSON.parse((await read(FILES.wrapped)).toString()));
+
+/** Each loads on the first request that needs it, and stays for the life of the instance. Each deploy starts new instances. */
+const loaded: {
+  fonts?: ReturnType<typeof loadFonts>;
+  snapshot?: ReturnType<typeof loadSnapshot>;
+  wrapped?: ReturnType<typeof loadWrapped>;
+} = {};
+
+async function draw(image: ReactNode) {
+  const fonts = await (loaded.fonts ??= loadFonts());
+  const svg = await satori(image, { ...DRAWN_IMAGE_SIZE, fonts });
+  const png = new Resvg(svg).render().asPng();
+  return new Response(new Uint8Array(png), { headers: { "Content-Type": "image/png", "Cache-Control": CACHE_FOREVER } });
+}
 
 export async function GET(request: Request) {
-  const code = new URL(request.url).searchParams.get("code");
+  const { searchParams } = new URL(request.url);
+  if (searchParams.get("wrapped") === String(WRAPPED_YEAR)) {
+    return draw(<WrappedImage wrapped={await (loaded.wrapped ??= loadWrapped())} />);
+  }
+  const code = searchParams.get("code");
   if (code === null) return new Response("Missing course code", { status: 400 });
-  const { snapshot, fonts } = await (loaded ??= load());
+  const snapshot = await (loaded.snapshot ??= loadSnapshot());
   const course = snapshot.courses.find((c) => c.code === code);
   if (!course) return new Response("No such course", { status: 404 });
   const programme = course.programme && (snapshot.programmes[course.programme]?.name ?? course.programme);
-  const svg = await satori(<CourseImage course={course} programme={programme} />, { ...COURSE_IMAGE_SIZE, fonts });
-  const png = new Resvg(svg).render().asPng();
-  return new Response(new Uint8Array(png), { headers: { "Content-Type": "image/png", "Cache-Control": CACHE_FOREVER } });
+  return draw(<CourseImage course={course} programme={programme} />);
 }

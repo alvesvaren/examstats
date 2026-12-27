@@ -8,6 +8,7 @@ import { ANSWER_SCALE, BALANCED_WORKLOAD, EVALUATION_YEARS, RATING_YEARS, type Q
 import type { Requirement, StudyPeriod, Theme, TrackKind } from "../../domain/programme-plans.ts";
 import type { TrendPoint } from "../../domain/evaluation.ts";
 import type { Spread } from "../../domain/spread.ts";
+import { GRADE_LIMITS, MAX_POINTS, type ExamGrade } from "../../domain/wrapped-exam.ts";
 import { FORMATS, periodsWith } from "../format.ts";
 import { partLabel } from "./part-label.ts";
 
@@ -16,6 +17,8 @@ const f = FORMATS.en;
 const credits = (value: number) => `${f.credits(value)} credits`;
 const counted = (value: number, one: string, many: string) => `${f.count(value)} ${f.isOne(value) ? one : many}`;
 const courses = (value: number) => counted(value, "course", "courses");
+/** Points on the wrapped page's exam. */
+const inPoints = (value: number) => `${value}\u00a0p`;
 
 const RECENT = `the main exam over the last ${RECENT_YEARS} years`;
 const SURVEY_WINDOW = `(${ANSWER_SCALE.min}–${ANSWER_SCALE.max}) over the last ${RATING_YEARS} years, weighted toward recent rounds`;
@@ -342,6 +345,149 @@ export const en = {
         alternatives: (master: string) => `The marked courses of one of the guide's alternatives, for admission to ${master}`,
       },
       mark: (master: string) => `One of the courses for admission to ${master}`,
+    },
+  },
+
+  wrapped: {
+    title: (year: number) => `Chalmers wrapped ${year}: the exam`,
+    /** The link on the course list. */
+    entry: "The last exam of the year is about the year's exams",
+    footer: (year: number) => `Wrapped ${year}`,
+    tagline: "Chalmers wrapped, except you get the grade",
+    papers: { regular: "Exam", reExam: "Re-exam" },
+    subject: (year: number) => `Chalmers ${year}`,
+
+    time: "Time",
+    minutes: "4 minutes",
+    aids: "Permitted aids",
+    gutFeeling: "Gut feeling",
+    limits: "Grade limits",
+    limitsValue: `${inPoints(GRADE_LIMITS["3"])}\u00a0for\u00a0a\u00a03, ${inPoints(GRADE_LIMITS["4"])}\u00a0for\u00a0a\u00a04, ${inPoints(GRADE_LIMITS["5"])}\u00a0for\u00a0a\u00a05`,
+    basis: "Based on",
+    basisValue: (results: number, through: string) => `${f.count(results)} exam results, through ${f.dayInYear(through)}`,
+    programme: "Programme",
+    allOfChalmers: "All of Chalmers",
+    programmeHint: "Question 4 compares the programme's own courses.",
+    /** Two real rules of Chalmers' exam halls, before a link to them. */
+    rules: "Red pens and nuts are not allowed, as per",
+    rulesLink: "Chalmers' rules",
+    rulesUrl: "https://www.chalmers.se/en/education/your-studies/examinations-and-other-summative-assessments/on-examination-day/",
+    disclaimer: "Made by U345. Neither Chalmers nor Spotify has anything to do with it.",
+    start: "Start writing",
+    senderGot: (points: number) => `Whoever sent you the link got ${points} of ${MAX_POINTS} points.`,
+
+    question: (number: number) => `Question ${number}`,
+    /** Heads the cover's table of points per question. */
+    questionLabel: "Question",
+    pointsLabel: "Points",
+    points: inPoints,
+    pointsOf: (value: number, of: number) => `${value} of ${of} points`,
+    total: "Total",
+    grade: "Grade",
+    handIn: "Hand in",
+    next: "Next question",
+    finish: "See the grade",
+    seeCourse: (code: string) => `${code} on U345`,
+    seePaper: "The exam is there too, if you want to try it.",
+
+    hall: {
+      askPassed: (seats: number, date: string) =>
+        `${f.count(seats)} students sat it on ${f.dayInYear(date)}. How many passed? Drag across the seats.`,
+      askFives: (seats: number, date: string) =>
+        `${f.count(seats)} students sat it on ${f.dayInYear(date)}. How many got a 5? Drag across the seats.`,
+      front: "Front of the hall",
+      passed: (value: number) => `${f.count(value)} passed`,
+      gotFives: (value: number) => `${f.count(value)} got a 5`,
+      toughest: (passes: number, fives: number, large: number, year: number) =>
+        `${f.count(passes)} passed${fives > 0 ? `, ${fives === 1 ? "one" : f.count(fives)} of them with a 5` : ""}. No other exam with ${large} results or more went this badly in ${year}.`,
+      kindest: (fives: number, seats: number, fails: number, large: number) =>
+        `${f.count(fives)} of ${f.count(seats)} got a 5, and ${fails === 0 ? "nobody" : f.count(fails)} failed. That is the largest share of 5s on any exam with ${large} results or more.`,
+    },
+
+    days: {
+      calendar: (year: number) => `Calendar of ${year}`,
+      busiest: "The busiest exam day",
+      askBusiest: (year: number) => `On which day of ${year} did Chalmers sit the most exams? Pick a day.`,
+      worst: "The worst exam day",
+      askWorst: (large: number) => `On which day did it go the worst? Only days with ${large} results or more count.`,
+      busiestAnswer: (date: string, results: number, exams: number) =>
+        `${f.weekday(date)}: ${f.count(results)} results from ${f.count(exams)} exams.`,
+      worstAnswer: (date: string, passRate: number, results: number) =>
+        `${f.weekday(date)}: ${f.percent(passRate)} of ${f.count(results)} passed.${date.endsWith("-01-05") ? " Happy new year." : ""}`,
+      explore: "Drag across the calendar to see the other days.",
+      noExams: (date: string) => `${f.weekday(date)}: no exams`,
+      day: (date: string, results: number, exams: number) =>
+        `${f.weekday(date)}: ${counted(results, "result", "results")} from ${counted(exams, "exam", "exams")}`,
+      passed: (rate: number) => `${f.percent(rate)} passed`,
+      largest: (course: string) => `Largest: ${course}`,
+    },
+
+    split: {
+      ask: (seats: number, date: string) =>
+        `${f.count(seats)} students sat it on ${f.dayInYear(date)}. How did the grades turn out? Drag the bars.`,
+      grade: (grade: ExamGrade) => `Number who got ${grade}`,
+      youSaid: (value: number) => `you: ${f.count(value)}`,
+      splitAnswer: (fails: number, between: number, fives: number) =>
+        `${f.count(fails)} failed and ${f.count(fives)} got a 5. In between: ${f.count(between)}.`,
+      withoutThrees: (fails: number, threes: number, fours: number, fives: number) =>
+        `${f.count(fives)} got a 5, ${f.count(fours)} got a 4 and ${f.count(fails)} failed. ${threes === 1 ? "Exactly one person" : f.count(threes)} got a 3.`,
+    },
+
+    duels: {
+      title: "Which was worse?",
+      ask: (year: number) => `Which course had the larger share of fails in ${year}?`,
+      compulsoryOn: (programme: string) => `Compulsory courses on ${programme}.`,
+      failed: (rate: number) => `${f.percent(rate)} failed`,
+      askSizes: (year: number) => `Which was more common in ${year}?`,
+      largeExam: (large: number) => `An exam with ${large} results or more`,
+      singleExam: "An exam with a single result",
+      exams: (value: number) => counted(value, "exam", "exams"),
+      sizesAnswer: (single: number, passed: number) =>
+        `${f.count(single)} exams had a single result. ${f.count(passed)} of those were a pass.`,
+      askMonths: "Which month had more exams?",
+      monthsAnswer: (perAugustExam: number, perJanuaryExam: number) =>
+        `An August exam had ${f.count(Math.round(perAugustExam))} results on average. One in January had ${f.count(Math.round(perJanuaryExam))}.`,
+    },
+
+    curve: {
+      years: (from: string) => `Share of passes since ${from}`,
+      askYears: (from: string, rate: number) => `In ${from}, ${f.percent(rate)} of all exam attempts were a pass. Draw what happened next.`,
+      months: (year: number) => `Share of passes, month by month in ${year}`,
+      askMonths: (from: string, rate: number) =>
+        `In ${f.monthInYear(from)}, ${f.percent(rate)} of all exam attempts were a pass. Draw the rest of the year.`,
+      yearsAnswer: (low: number, high: number, best: string) =>
+        `Between ${f.percent(low)} and ${f.percent(high)}, every single year. The peak is ${best}. That is all that happens.`,
+      monthsAnswer: (dips: readonly { at: string; rate: number }[]) =>
+        `The dips are ${f.list(dips.map(({ at, rate }) => `${f.monthInYear(at)} (${f.percent(rate)})`))}, when the re-exams are.`,
+      point: (at: string, rate: number, drawn: number) => `${at}: ${f.percent(rate)}. You drew ${f.percent(drawn)}.`,
+    },
+
+    result: {
+      /** Points out the visitor's grade among the year's. */
+      you: "You",
+      /** `share` of the year's results had the same grade. */
+      sameGrade: {
+        U: (share: number) => `A fail. So were ${f.percent(share)} of the year's exam results.`,
+        "3": (share: number) => `A pass is a pass. ${f.percent(share)} of the year's exam results were a 3 too.`,
+        "4": (share: number) => `A 4, like ${f.percent(share)} of the year's exam results.`,
+        "5": (share: number) => `A 5. ${f.percent(share)} of the year's exam results were.`,
+      } satisfies Record<ExamGrade, (share: number) => string>,
+      nearMiss: (grade: ExamGrade) => `One point short of a ${grade}. Appeals go to the examiner, which is a script.`,
+      time: (seconds: number) => `Handed in after ${f.duration(seconds)}. In a real exam you have to stay for the first hour.`,
+      sender: (theirs: number, yours: number) => `Whoever sent you the link got ${inPoints(theirs)}. You got ${inPoints(yours)}.`,
+      both: (regular: number, reExam: number, grade: ExamGrade) =>
+        `The exam gave you ${inPoints(regular)} and the re-exam ${inPoints(reExam)}. The higher grade counts, as it does at Chalmers: ${grade}.`,
+      retake: { U: "Sit the re-exam", "3": "Retake for a higher grade", "4": "Retake for a higher grade", "5": "Sit the re-exam anyway" },
+      retakeHint: {
+        U: (augustRate: number) => `Five new questions. In August, ${f.percent(augustRate)} of attempts were a pass.`,
+        "3": () => "Five new questions. You keep the higher grade.",
+        "4": () => "Five new questions. You keep the higher grade.",
+        "5": () => "Five new questions, and nothing to gain.",
+      } satisfies Record<ExamGrade, (augustRate: number) => string>,
+      share: "Share the result",
+      copied: "Copied",
+      shareText: (grade: ExamGrade, points: number, year: number) =>
+        `${grade === "U" ? "I failed" : `I got a ${grade} on`} the exam about Chalmers ${year}, with ${points} of ${MAX_POINTS} points.`,
     },
   },
 };

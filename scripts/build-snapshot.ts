@@ -23,6 +23,7 @@ import {
 } from "../src/domain/programme-plans.ts";
 import type { CourseDetail, NewCourse, Snapshot } from "../src/domain/snapshot.ts";
 import { upcomingMasters, type UpcomingMastersFile } from "../src/domain/upcoming-masters.ts";
+import { WRAPPED_YEAR, wrappedOf, type Wrapped } from "../src/domain/wrapped.ts";
 
 /** The parsed files of `data/`. `upcoming` is null when there is no file of upcoming master's programmes. */
 export interface SnapshotInputs {
@@ -42,6 +43,8 @@ export interface BuiltSnapshot {
   /** Published plans by the year of the cohort that follows them, with the upcoming master's programmes under their start year. */
   plans: Map<number, PublishedPlan[]>;
   eligibility: PublishedEligibility;
+  /** What the wrapped page asks about its year, or null while the data has too little of the year. */
+  wrapped: Wrapped | null;
 }
 
 /** Joins the files of `data/` into what the app reads. Reads no clock and does no I/O. */
@@ -167,5 +170,11 @@ export function buildSnapshot(
       return named ? [[code, nameOf(named, code)] as const] : [];
     }),
   );
-  return { index, courses: details, plans: published, eligibility: { ...eligibility, names: Object.fromEntries(guideNames) } };
+  return {
+    index,
+    courses: details,
+    plans: published,
+    eligibility: { ...eligibility, names: Object.fromEntries(guideNames) },
+    wrapped: wrappedOf({ results, plans, names, papersByCourse: papersByCode }, WRAPPED_YEAR),
+  };
 }

@@ -5,6 +5,7 @@ import { publishedEligibilitySchema } from "@/domain/eligibility";
 import type { Language } from "@/domain/names";
 import { planInLanguage, publishedPlanSchema } from "@/domain/programme-plans";
 import { courseDetailSchema, snapshotSchema } from "@/domain/snapshot";
+import { WRAPPED_YEAR, wrappedSchema } from "@/domain/wrapped";
 
 const DATA_URL = `${import.meta.env.BASE_URL}data`;
 
@@ -37,6 +38,12 @@ export const catalogQuery = perLanguage((language) =>
 export const eligibilityQuery = queryOptions({
   queryKey: ["eligibility"],
   queryFn: ({ signal }) => getJson(`${DATA_URL}/eligibility.json`, publishedEligibilitySchema, signal),
+});
+
+/** The year of exams that the wrapped page asks about. Only that page loads it. */
+export const wrappedQuery = queryOptions({
+  queryKey: ["wrapped", WRAPPED_YEAR],
+  queryFn: ({ signal }) => getJson(`${DATA_URL}/wrapped-${WRAPPED_YEAR}.json`, wrappedSchema, signal),
 });
 
 export const courseQuery = (code: string) =>
