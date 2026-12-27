@@ -96,11 +96,12 @@ export async function refreshPapers(sources: readonly ExamSource[], previous: re
         for (const error of leftOut) console.warn(`${name}: went on without a page.`, error);
         // Nobody knows which papers a page that failed has, so none leave until all pages can be read.
         const read = new Set(papers.map(keyOf));
-        const links = new Set(papers.map(linkOf));
+        const links = new Set(papers.flatMap(({ code, paper, solution }) => [`${code} ${paper}`, `${code} ${solution}`]));
         const mocks = Map.groupBy(kept.filter(isMock), keyOf);
-        // Only the links tell mocks with the same number apart.
+        // Only the links tell mocks with the same number apart, and a mock has its day only while others share its year.
         const isRead = (paper: SourcedPaper) =>
-          read.has(keyOf(paper)) && ((mocks.get(keyOf(paper))?.length ?? 0) <= 1 || links.has(linkOf(paper)));
+          (isMock(paper) && links.has(`${paper.code} ${linkOf(paper)}`)) ||
+          (read.has(keyOf(paper)) && (mocks.get(keyOf(paper))?.length ?? 0) <= 1);
         const unread = leftOut.length > 0 ? kept.filter((paper) => !isRead(paper)) : [];
         return { papers: examPapersFileSchema.parse({ papers: [...papers, ...unread] }).papers, failures: [] };
       } catch (error) {

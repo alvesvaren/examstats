@@ -393,6 +393,10 @@ describe("readMockName", () => {
     [["Övningstenta_01.pdf"], { variant: "1" }],
     [["Övningstenta 24.pdf"], { variant: undefined }],
     [["Övningstenta 12 maj 2023.pdf"], { variant: undefined }],
+    [["Övningstenta 12:e maj 2023.pdf"], { variant: undefined }],
+    [["Övningstenta 12 05 2023.pdf"], { date: "2023-05-12", variant: undefined }],
+    [["ovningstenta18.pdf"], { variant: undefined }],
+    [["Övningstenta nr12.pdf"], { variant: "12" }],
     // The year of the mock, and not its number.
     [["oevnten15.pdf", "Övningstenta september 2015"], { date: "2015-09", variant: undefined }],
     [["Övningstenta i matematik.pdf"], { variant: undefined }],
@@ -423,6 +427,9 @@ describe("readMockName", () => {
 
 const mock = (page: string, name: string): LinkedMock => ({ ...readMockName([name])!, code: "ABC123", url: `${page}/${name}`, page });
 
+/** A link with `text` to the mock at `url`. */
+const link = (url: string, text: string): LinkedMock => ({ ...readMockName([url, text])!, code: "TDA362", url, page: "2025" });
+
 const solved = (...names: string[]) => pairFiles(names.map((name) => mock("", name))).map((p) => [p.variant, p.date, p.solution !== null]);
 
 describe("pairFiles of mocks", () => {
@@ -440,6 +447,43 @@ describe("pairFiles of mocks", () => {
       ["2", null, null, "2025/Övningstenta 2 lösningar.pdf"],
       ["2", "2023", "2024/Övningstenta 2 2023.pdf", null],
     ]);
+  });
+
+  it("takes the mock of the newest page with its solutions, also when an older one lists it twice", () => {
+    // From the pages of MVE655, whose three papers are the same.
+    const files = ["41591", "16042/a", "16042/b"].flatMap((folder) =>
+      ["Övningstenta.pdf", "Övningstenta lösningar.pdf"].map((name) => ({ ...mock(folder.slice(0, 5), name), url: `${folder}/${name}` })),
+    );
+    // The two of the older page have a line each.
+    const listed = files.map((one) => (one.hasPaper ? one : { ...one, isOnLine: true as const }));
+    expect(pairFiles(listed)).toMatchObject([{ paper: "41591/Övningstenta.pdf", solution: "41591/Övningstenta lösningar.pdf" }]);
+  });
+
+  it("gives a paper without answers one row with the other copy, which has them", () => {
+    // From the page of TDA362 of 2025.
+    const withAnswers = [link("exam-example.pdf", "tenta 1"), link("tenta-example2.pdf", "tenta 3")];
+    const without = [link("exam-example-no-facit.pdf", "tenta 1 w/o answers"), link("tenta-example2-no-facit.pdf", "tenta 3 w/o answers")];
+    expect(pairFiles([...withAnswers, ...without])).toMatchObject([
+      { variant: "1", paper: "exam-example-no-facit.pdf", solution: "exam-example.pdf" },
+      { variant: "3", paper: "tenta-example2-no-facit.pdf", solution: "tenta-example2.pdf" },
+    ]);
+    // From the page of TDA293 of 2015, where only the line of the second link has a year.
+    const trial = link("trialExamA.pdf", "without solutions");
+    const solvedTrial = { ...link("trialExamA-Solutions.pdf", "with solutions"), date: "2015" };
+    expect(pairFiles([trial, solvedTrial])).toMatchObject([
+      { date: "2015", paper: "trialExamA.pdf", solution: "trialExamA-Solutions.pdf" },
+    ]);
+    expect(pairFiles([{ ...trial, date: "2014" }, solvedTrial])).toHaveLength(2);
+    // Any of two other copies can be the one with answers.
+    const unclear = pairFiles([...withAnswers, link("exam-example4.pdf", "tenta 1"), ...without]).filter((p) => p.variant === "1");
+    expect(unclear.map((p) => p.solution)).toEqual([null, null, null]);
+  });
+
+  it("keeps each of several mocks with the same number that have their solutions in them", () => {
+    const names = ["Övningstenta med lösningar.pdf", "Exempeltenta med lösningar.pdf"];
+    expect(pairFiles(names.map((name) => mock("", name))).map((p) => [p.paper, p.solution])).toEqual(
+      names.map((name) => [`/${name}`, `/${name}`]),
+    );
   });
 
   it("keeps each of several mocks with the same number, without the solutions that can be of any of them", () => {
@@ -467,6 +511,8 @@ describe("pairFiles of mocks", () => {
     expect(pairFiles(files)).toMatchObject([{ date: "2016", paper: "2025/Övningstenta 2016.pdf" }]);
     const withOther = [...files, mock("2024", "Övningstenta oktober 2016.pdf")];
     expect(pairFiles(withOther).map((p) => p.date)).toEqual(["2016", "2016-09", "2016-10"]);
+    const withBoth = [...files, mock("2025", "Exempeltenta september 2016.pdf")];
+    expect(pairFiles(withBoth).map((p) => p.date)).toEqual(["2016", "2016-09"]);
   });
 
   it("gives a file one row, with the number that any link to it says", () => {
@@ -481,7 +527,18 @@ describe("pairFiles of mocks", () => {
     ]);
   });
 
+  it("gives a file one row, with the day that any link to it says", () => {
+    const [may, onlyYear, august] = ["Övningstenta 2016-05-14.pdf", "Övningstenta 2016.pdf", "Övningstenta 2016-08-20.pdf"];
+    const files = [{ ...mock("", onlyYear), url: `/${may}` }, mock("", may), mock("", august)];
+    expect(pairFiles(files).map((p) => [p.date, p.paper])).toEqual([
+      ["2016-05-14", `/${may}`],
+      ["2016-08-20", `/${august}`],
+    ]);
+  });
+
   it("gives solutions without a number or year to the only mock that they can be of", () => {
+    expect(solved("Övningstenta 1 2016.pdf", "Övningstenta 1 2016-05-14 lösningar.pdf")).toEqual([["1", "2016", true]]);
+    expect(solved("Övningstenta 1 2016-05-14.pdf", "Övningstenta 1 2016 lösningar.pdf")).toEqual([["1", "2016", true]]);
     expect(solved("Exempeltenta 1 HT19.pdf", "Lösningar-exempeltenta1.pdf")).toEqual([["1", "2019", true]]);
     expect(solved("övningstenta.pdf", "övningstenta1_lösningar.pdf", "övningstenta2.pdf")).toEqual([
       [undefined, null, true],

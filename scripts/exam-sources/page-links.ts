@@ -11,12 +11,13 @@ import {
   digitOrderOf,
   isDocument,
   isPractice,
+  isSameDate,
   mentionsExams,
-  mockKeyOf,
   pairFiles,
   readFileName,
   readMockName,
   YEAR_LENGTH,
+  yearKeyOf,
   type ExamFile,
   type LinkedMock,
   type LinkedPaper,
@@ -425,9 +426,9 @@ function withoutVaguerDates(files: readonly LinkedPaper[]): LinkedPaper[] {
   });
 }
 
-/** Files of the same exam have the same key. Without a day, only their labels tell exams apart. */
+/** Files of the same exam have the same key, and so do mocks of a year. Without a day, only their labels tell exams apart. */
 const examKeyOf = (file: LinkedPaper) => {
-  if (isMock(file)) return mockKeyOf(file);
+  if (isMock(file)) return yearKeyOf(file);
   const { code, date, kind, variant, label } = file;
   return `${code} ${date} ${kind} ${date.length === YEAR_LENGTH ? label : (variant ?? "")}`;
 };
@@ -449,7 +450,9 @@ export async function papersWithAccess(linked: readonly LinkedPaper[], check: (u
     const usable = existing.filter((file) => {
       const open = accessOf(file.url) === "login" ? (openByExam.get(examKeyOf(file)) ?? []) : [];
       // A page can have several mocks with the same number, so only another page has a copy.
-      const others = open.filter((other) => !isMock(file) || !isMock(other) || other.page !== file.page);
+      const others = open.filter(
+        (other) => !isMock(file) || !isMock(other) || (other.page !== file.page && isSameDate(other.date, file.date)),
+      );
       return !(["hasPaper", "hasSolution"] as const).every((part) => !file[part] || others.some((other) => other[part]));
     });
     const papers = pairFiles(usable);

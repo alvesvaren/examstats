@@ -216,12 +216,14 @@ describe("papersOf with mocks", () => {
       mock("1A", null, { kind: "mock-quiz" }),
       mock("2", "2024"),
       mock("1", "2024"),
-      mock("1", "2026"),
+      mock("1", "2026-04-27"),
+      mock("1", "2026-05-18"),
       paper("2019-01-15"),
     ];
     expect(papersOf(papers, []).map((p) => [p.kind, p.date, p.variant])).toEqual([
       ["exam", "2019-01-15", undefined],
-      ["mock-exam", "2026", "1"],
+      ["mock-exam", "2026-05-18", "1"],
+      ["mock-exam", "2026-04-27", "1"],
       ["mock-exam", "2024", "1"],
       ["mock-exam", "2024", "2"],
       ["mock-exam", null, "2"],
@@ -253,6 +255,7 @@ describe("papersOf with mocks", () => {
     expect(datesOf(undated, dated)).toEqual(["2026"]);
     expect(datesOf(undated, { ...dated, source: "canvas" })).toEqual(["2026", null]);
     expect(datesOf(undated, dated, mock("2", "2025"))).toEqual(["2026", "2025", null]);
+    expect(datesOf(undated, { ...dated, kind: "mock-quiz" })).toEqual([null, "2026"]);
     expect(datesOf({ ...undated, variant: undefined }, { ...dated, variant: undefined })).toEqual(["2026", null]);
   });
 

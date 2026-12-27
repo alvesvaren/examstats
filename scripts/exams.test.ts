@@ -422,6 +422,18 @@ describe("refreshPapers", () => {
     expect((await refreshPapers([partial], [first, second])).papers).toEqual([first, second]);
   });
 
+  it("keeps no mock that it found with another date when a source went on without a page", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const [first, second] = [mock("1", "https://a.example/1.pdf"), { ...mock("1", "https://a.example/2.pdf"), code: "B1" }];
+    const read = { ...first, date: "2024-05-18", paper: "https://a.example/1-no-facit.pdf", solution: first.paper };
+    const partial = source("a", async (onLeftOut) => {
+      onLeftOut(new Error("500"));
+      return [read];
+    });
+    const sameFile = { ...second, paper: first.paper };
+    expect((await refreshPapers([partial], [{ ...first, date: "2024" }, sameFile])).papers).toEqual([read, sameFile]);
+  });
+
   it("keeps the previous papers of a source that fails, loses most of them or links to something other than the web", async () => {
     const previous = ["down", "shrunk", "odd"].flatMap((name) => ["A1", "A2", "A3"].map((code) => paper(name, code)));
     const sources = [

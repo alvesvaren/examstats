@@ -404,6 +404,14 @@ describe("papersWithAccess", () => {
     expect(await linksOf(mock("locked", "2025"), mock("open", "2024"))).toEqual(["open"]);
   });
 
+  it("links an open copy of a mock that needs a login when only one of the pages has its day", async () => {
+    const [ofYear, ofDay] = [{ date: "2024" }, { date: "2024-04-27" }];
+    expect(await linksOf({ ...mock("locked", "2025"), ...ofYear }, { ...mock("open", "2024"), ...ofDay })).toEqual(["open"]);
+    expect(await linksOf({ ...mock("locked", "2025"), ...ofDay }, { ...mock("open", "2024"), ...ofYear })).toEqual(["open"]);
+    const otherDay = { ...mock("open", "2024"), date: "2024-05-18" };
+    expect(await linksOf({ ...mock("locked", "2025"), ...ofDay }, otherDay)).toEqual(["locked", "open"]);
+  });
+
   it("drops a file under only its year when another page has its month", async () => {
     const both = { ...file("MVE090", "ht11a"), hasSolution: true };
     const papers = await papersWithAccess(
