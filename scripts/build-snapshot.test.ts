@@ -304,19 +304,32 @@ describe("buildSnapshot", () => {
   });
 
   describe("survey rounds", () => {
-    it("rates a course on the rounds of the last three years up to the newest year of any course's surveys", () => {
-      // The newest survey year is 2026, so the rounds of 2024 and 2025 count and the one of 2023 does not.
-      expect(detailOf("TDA357").evaluations.map((r) => [r.academicYear, r.periods])).toEqual([
-        [2025, "LP2"],
-        [2025, "LP1"],
-        [2024, "LP2"],
+    it("lists every round, and rates the course on those of the last three years up to the newest year of any course's surveys", () => {
+      // The newest survey year is 2026, so the rounds of 2024 and 2025 count and the older ones do not.
+      expect(detailOf("TDA357").evaluations.map((r) => [r.academicYear, r.periods, r.isRated])).toEqual([
+        [2025, "LP2", true],
+        [2025, "LP1", true],
+        [2024, "LP2", true],
+        [2023, "LP2", false],
+        [2022, "LP2", false],
+        [2021, "LP2", false],
       ]);
       expect(summaryOf("TDA357").surveyAnswers).toEqual({ overall: [0, 0, 0, 4, 19] });
     });
 
     it("leaves the course code out of a round", () => {
       expect(detailOf("NEW001").evaluations).toEqual([
-        { academicYear: 2026, periods: null, respondents: 50, answers: 5, minutes: null, means: {}, answerCounts: {}, examiners: [] },
+        {
+          academicYear: 2026,
+          periods: null,
+          respondents: 50,
+          answers: 5,
+          minutes: null,
+          means: {},
+          answerCounts: {},
+          isRated: true,
+          examiners: [],
+        },
       ]);
     });
 
@@ -325,6 +338,9 @@ describe("buildSnapshot", () => {
         [2025, "LP2", ["Ada Examiner"]],
         [2025, "LP1", []],
         [2024, "LP2", []],
+        [2023, "LP2", []],
+        [2022, "LP2", []],
+        [2021, "LP2", []],
       ]);
     });
 

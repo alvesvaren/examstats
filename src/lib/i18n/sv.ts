@@ -126,15 +126,15 @@ export const sv: Messages = {
     meanAnswer: `Medelsvar ${SURVEY_WINDOW}. ${SPREAD_HELP}`,
     hints: HINTS,
     workloadScale: `${ANSWER_SCALE.min} för låg, ${BALANCED_WORKLOAD} lagom, ${ANSWER_SCALE.max} för hög`,
-    none: `Inga kursenkäter under de senaste ${RATING_YEARS} läsåren.`,
-    rounds: (count) => `alla ${f.count(count)} omgångar`,
+    none: `Inga kursenkäter under de senaste ${EVALUATION_YEARS} läsåren.`,
+    rounds: (count) => `${f.count(count)} omgångar`,
     answered: (answers, respondents) => `${f.count(answers)} av ${f.count(respondents)} svarade`,
     answers: (count) => counted(count, "svar", "svar"),
     tooFewAnswers: "För få svar",
     veryPoor: "Mycket dåligt",
     excellent: "Utmärkt",
     columns: { round: "Omgång", overall: "Helhet", answers: "Svar", minutes: "Protokoll" },
-    allRounds: "Alla omgångar",
+    ratedRounds: `Senaste ${RATING_YEARS} läsåren`,
   },
 
   list: {
