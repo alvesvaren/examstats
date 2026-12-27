@@ -7,15 +7,20 @@ import { partSchema } from "./course-stats.ts";
 import { namedSchema } from "./names.ts";
 import { coursePlacementSchema, publishedPlanInfoSchema, STUDY_PERIODS } from "./programme-plans.ts";
 
-/** A course survey round with who examined it. Empty when chalmers.se does not tell. */
-const examinedSurveySchema = evaluationRoundSchema.extend({ examiners: z.array(z.string()) });
+/** A course survey round as the course page lists it. */
+const listedSurveySchema = evaluationRoundSchema.extend({
+  /** Whether it is recent enough to count towards the course's rating. */
+  isRated: z.boolean(),
+  /** Who examined it. Empty when chalmers.se does not tell. */
+  examiners: z.array(z.string()),
+});
 
 export const courseDetailSchema = z.object({
   code: z.string(),
   /** Main part first, then the rest by attempts. */
   parts: z.array(partSchema),
   /** Course survey rounds, newest first. */
-  evaluations: z.array(examinedSurveySchema),
+  evaluations: z.array(listedSurveySchema),
   /** Who examined the course's exams, by day. An exam that chalmers.se does not list is missing. */
   examExaminers: examinersByDaySchema,
   /** Where this academic year's programme plans place the course, compulsory first. Empty when no plan has it. */
@@ -74,7 +79,7 @@ export const snapshotSchema = z.object({
 });
 
 export type CourseDetail = z.infer<typeof courseDetailSchema>;
-export type ExaminedSurvey = z.infer<typeof examinedSurveySchema>;
+export type ListedSurvey = z.infer<typeof listedSurveySchema>;
 export type CourseSummary = z.infer<typeof courseSummarySchema>;
 export type NewCourse = z.infer<typeof newCourseSchema>;
 export type Snapshot = z.infer<typeof snapshotSchema>;

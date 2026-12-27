@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { examPagesOfText, itemsOfModules, sharedCoursesOf } from "./canvas.ts";
-import { pairFiles } from "./file-name.ts";
+import { pairFiles, type LinkedMock } from "./file-name.ts";
 import { examFilesOf, linksOfText, papersWithAccess } from "./page-links.ts";
 
 const SITE = "https://canvas.chalmers.se";
@@ -105,6 +105,40 @@ describe("mock exams on Canvas", () => {
     ]);
   });
 
+  it("keeps two mocks with the same name, each with the solutions after it on its line", () => {
+    // From the pages of MVE655.
+    const html = `<p>${linkTo(1, "Övningstenta")} (med ${linkTo(2, "lösningsförslag")})</p><p>${linkTo(3, "Övningstenta")} med ${linkTo(4, "lösningsförslag")}</p>`;
+    const mocks = pairFiles(examFilesOf(linksOfText(html, "", SITE), { course_code: "MVE655", name: "", page: "1" }));
+    expect(mocks.map(({ paper, solution }) => [paper, solution])).toEqual([
+      [fileUrl(1, 1), fileUrl(2, 1)],
+      [fileUrl(3, 1), fileUrl(4, 1)],
+    ]);
+  });
+
+  it("reads the number of a mock from the words before its link", () => {
+    // From a page of MVE120.
+    const html = `<p>En första ${linkTo(1, "övningstentamen")}</p><p>En andra ${linkTo(2, "övningstentamen")} med ${linkTo(3, "lösningar.")}</p>`;
+    const mocks = pairFiles(examFilesOf(linksOfText(html, "", SITE), { course_code: "MVE120", name: "", page: "0607" }));
+    expect(mocks.map(({ variant, paper, solution }) => [variant, paper, solution])).toEqual([
+      ["1", fileUrl(1, 1), null],
+      ["2", fileUrl(2, 1), fileUrl(3, 1)],
+    ]);
+  });
+
+  it("reads no year for a mock from digits that say a year after the page was in use", () => {
+    // October 2009, from a page of 2011. As six digits it can be 10 September 2020.
+    const links = linksOfText('<p><a title="200910ovningstenta.pdf" href="/courses/1/files/1">Övningstenta</a></p>', "", SITE);
+    const dates = (created_at?: string) => examFilesOf(links, { course_code: "MVE120", name: "", created_at }).map((f) => f.date);
+    expect(dates("2011-08-01T00:00:00Z")).toEqual([null]);
+    expect(dates()).toEqual(["2020"]);
+  });
+
+  it("keeps the day of a mock from the last year that a page was in use", () => {
+    const links = linksOfText(`<p>${linkTo(1, "Övningstenta 2016-05-14")}</p>`, "", SITE);
+    const [mock] = examFilesOf(links, { course_code: "MVE120", name: "", created_at: "2011-08-01T00:00:00Z" });
+    expect(mock!.date).toBe("2016-05-14");
+  });
+
   it("takes a file that another link dates for the real exam that it is", () => {
     const html = `<p>${linkTo(1, "Tentamen 2023-01-10")}</p><p>Övningstenta: ${linkTo(1, "här")}</p>`;
     expect(papersOn(html, "MVE780").map((f) => [f.kind, f.date])).toEqual([["exam", "2023-01-10"]]);
@@ -143,7 +177,7 @@ describe("examFilesOf", () => {
 
   it("reads the line when the link says nothing itself", () => {
     expect(read(["Länk", "pdf-fil"], "", "MVE635-tenta 2 juni 2023 med lösningar")[0]).toEqual(["TDA357", "2023-06-02", true, true]);
-    expect(read(["Länk", "pdf-fil"], "", "Övningstenta 27 april 2024 med lösningar")[0]).toEqual(["TDA357", "2024", true, true]);
+    expect(read(["Länk", "pdf-fil"], "", "Övningstenta 27 april 2024 med lösningar")[0]).toEqual(["TDA357", "2024-04-27", true, true]);
   });
 
   it("takes a file named by its date for an exam only when its place or name says so", () => {
@@ -347,6 +381,9 @@ const access = (url: string) => {
   return Promise.resolve(url === "gone" ? ("gone" as const) : ("open" as const));
 };
 
+const mock = (url: string, page: string) => ({ ...file("MVE635", url), kind: "mock-exam" as const, date: null, variant: "1", page });
+const linksOf = async (...files: LinkedMock[]) => (await papersWithAccess(files, access)).map((p) => p.paper);
+
 describe("papersWithAccess", () => {
   it("links the next copy of an exam when the newest needs a login, and keeps an exam without an open copy", async () => {
     const files = [file("MVE575", "locked"), file("MVE575", "older"), file("MVE335", "locked"), file("MVE090", "gone")];
@@ -360,6 +397,19 @@ describe("papersWithAccess", () => {
   it("takes from a file that needs a login only what no open file has", async () => {
     const files = [{ ...file("MVE575", "locked"), hasSolution: true }, file("MVE575", "open")];
     expect(await papersWithAccess(files, access)).toMatchObject([{ paper: "open", solution: "locked", needsLogin: ["solution"] }]);
+  });
+
+  it("keeps a mock that needs a login beside another with the same number on its page, and links an open copy on another page", async () => {
+    expect(await linksOf(mock("locked", "2025"), mock("open", "2025"))).toEqual(["locked", "open"]);
+    expect(await linksOf(mock("locked", "2025"), mock("open", "2024"))).toEqual(["open"]);
+  });
+
+  it("links an open copy of a mock that needs a login when only one of the pages has its day", async () => {
+    const [ofYear, ofDay] = [{ date: "2024" }, { date: "2024-04-27" }];
+    expect(await linksOf({ ...mock("locked", "2025"), ...ofYear }, { ...mock("open", "2024"), ...ofDay })).toEqual(["open"]);
+    expect(await linksOf({ ...mock("locked", "2025"), ...ofDay }, { ...mock("open", "2024"), ...ofYear })).toEqual(["open"]);
+    const otherDay = { ...mock("open", "2024"), date: "2024-05-18" };
+    expect(await linksOf({ ...mock("locked", "2025"), ...ofDay }, otherDay)).toEqual(["locked", "open"]);
   });
 
   it("drops a file under only its year when another page has its month", async () => {

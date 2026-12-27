@@ -139,15 +139,15 @@ export const en = {
     meanAnswer: `Mean answer ${SURVEY_WINDOW}. ${SPREAD_HELP}`,
     hints: HINTS,
     workloadScale: `${ANSWER_SCALE.min} too low, ${BALANCED_WORKLOAD} balanced, ${ANSWER_SCALE.max} too high`,
-    none: `No course surveys in the last ${RATING_YEARS} academic years.`,
-    rounds: (count: number) => `all ${f.count(count)} rounds`,
+    none: `No course surveys in the last ${EVALUATION_YEARS} academic years.`,
+    rounds: (count: number) => `${f.count(count)} rounds`,
     answered: (answers: number, respondents: number) => `${f.count(answers)} of ${f.count(respondents)} answered`,
     answers: (count: number) => counted(count, "answer", "answers"),
     tooFewAnswers: "Too few answers",
     veryPoor: "Very poor",
     excellent: "Excellent",
     columns: { round: "Round", overall: "Overall", answers: "Answers", minutes: "Minutes" },
-    allRounds: "All rounds",
+    ratedRounds: `Last ${RATING_YEARS} years`,
   },
 
   list: {

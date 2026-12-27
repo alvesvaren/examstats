@@ -29,10 +29,10 @@ const ANSWER_OPTIONS = ANSWER_SCALE.max - ANSWER_SCALE.min + 1;
 /** Workload runs from too low to too high, so the middle is best and it stays out of the score. */
 export const BALANCED_WORKLOAD = (ANSWER_SCALE.min + ANSWER_SCALE.max) / 2;
 
-/** Academic years of course surveys that `pnpm evaluations` fetches. The trend shows them all. */
+/** Academic years of course surveys that `pnpm evaluations` fetches. The trend and the course page show them all. */
 export const EVALUATION_YEARS = 5;
 
-/** The newest academic years of course surveys that ratings and the course page use. Courses change, so older rounds stay out. */
+/** The newest academic years of course surveys that ratings use. Courses change, so older rounds stay out. */
 export const RATING_YEARS = 3;
 
 /** Fewer answers than this over all rounds give no rating. */

@@ -7,8 +7,8 @@
  * prerequisites of a master's programme, come from its programme syllabus of each year.
  * It also writes `data/names.json`, the English and Swedish names of every course and programme since 2021/2022, and the
  * newest academic year chalmers.se offers each course in, and `data/examiners.json`, who examined each course round and
- * when its exams were. It reads the rounds of the current and the previous year again, since they can still change, and
- * keeps those of earlier years from the file.
+ * when its exams were. It reads the rounds of the current year again each time, and those of the year before until its
+ * last re-exams, and keeps the rest from the file.
  * A weekly GitHub Action runs it and commits the files when they change. The only code that knows that API.
  */
 import { setTimeout as sleep } from "node:timers/promises";
@@ -77,6 +77,10 @@ const MIN_PROGRAMMES = 40;
 const MIN_COURSE_NAMES = 1500;
 /** Nearly every listed course has a round. With fewer than this share of a year's, the API left the rounds out. */
 const MIN_COURSES_WITH_ROUNDS = 0.8;
+/** With more than this share of a year's exam days unreadable, the API writes them in a new way. */
+const MAX_UNREADABLE_DAYS = 0.02;
+/** The last re-exams of an academic year are in August, after the next one has become the current year in July. */
+const isPreviousYearOpen = (today: Date) => today.getMonth() + 1 >= ACADEMIC_YEAR_START_MONTH && today.getMonth() + 1 <= 9;
 
 const PERIOD_CODES: Record<string, StudyPeriod> = { LP1: "LP1", LP2: "LP2", LP3: "LP3", LP4: "LP4", LP5: "Summer" };
 const periodOf = (code: string | null) => PERIOD_CODES[code ?? ""] ?? "Other";
@@ -163,11 +167,20 @@ type Syllabus = z.infer<typeof syllabusSchema>["search"]["results"][number];
 
 /** The code of a change of a round's examiner. */
 const EXAMINER_CHANGE = "EXAMINATOR";
-/** Changes name an examiner with their Chalmers id after the name, which stays out of what the script keeps. */
-const changedName = z
+/**
+ * A change writes all examiners of the round in one text, such as "Ada Lovelace (ada), Grace Hopper (grace)". Their
+ * Chalmers ids stay out of what the script keeps.
+ */
+const changedNames = z
   .string()
   .nullable()
-  .transform((name) => (name ?? "").replace(/\s*\([^)]*\)/g, "").trim());
+  .transform((names) =>
+    (names ?? "")
+      .replace(/\s*\([^)]*\)/g, "")
+      .split(",")
+      .map((name) => name.trim())
+      .filter(Boolean),
+  );
 
 export const courseSchema = z.object({
   search: z.object({
@@ -178,8 +191,8 @@ export const courseSchema = z.object({
           z.object({
             code: z.string(),
             decisionDate: z.string().transform((time) => time.slice(0, "2025-01-15".length)),
-            oldValue: changedName,
-            newValue: changedName,
+            oldValue: changedNames,
+            newValue: changedNames,
             /** Names the round, such as "[Course round 1]". */
             presInfo: z.string().nullable(),
           }),
@@ -358,7 +371,9 @@ const periodsOf = (round: Round) => {
   const periods = new Set(round.moments.flatMap((m) => m.distribution.filter((d) => d.credit).map((d) => periodOf(d.code))));
   return STUDY_PERIODS.filter((p) => periods.has(p));
 };
-const examinersOf = (round: Round) => round.examiners.map((e) => `${e.fName} ${e.lName}`.trim());
+/** By name, since the API gives them in no fixed order. */
+const inOrder = (names: readonly string[]) => names.toSorted((a, b) => a.localeCompare(b, "sv"));
+const examinersOf = (round: Round) => inOrder(round.examiners.map((e) => `${e.fName} ${e.lName}`.trim()));
 
 /** The rounds of a course that run, as the planner reads them. */
 export const toRounds = (course: CourseSyllabus | undefined): SyllabusRound[] =>
@@ -377,16 +392,17 @@ const MONTHS = ["jan", "feb", "mar", "apr", "maj|may", "jun", "jul", "aug", "sep
   (names) => new RegExp(`^(${names})`, "i"),
 );
 
-/** The day of an exam such as "15 Jan 2025 pm J", or null for one without a day. */
+/** The day of an exam such as "15 Jan 2025 pm J", or null for one that names no day of the calendar. */
 function examDay(exam: string): string | null {
   const [, day = "", monthName = "", year] = /^\s*(\d{1,2}) (\p{L}+)\.? (\d{4})\b/u.exec(exam) ?? [];
   const month = MONTHS.findIndex((name) => name.test(monthName)) + 1;
-  if (year && month) return `${year}-${String(month).padStart(2, "0")}-${day.padStart(2, "0")}`;
-  if (/\d{4}/.test(exam)) throw new Error(`Unknown exam day "${exam}"`);
-  return null;
+  const date = z.iso.date().safeParse(`${year}-${String(month).padStart(2, "0")}-${day.padStart(2, "0")}`);
+  return date.success ? date.data : null;
 }
 
 type ExaminerChange = CourseSyllabus["changes"][number];
+
+const haveSameNames = (a: readonly string[], b: readonly string[]) => normalize(a.toSorted().join()) === normalize(b.toSorted().join());
 
 /**
  * Who examined a round, first to last, by undoing its changes from the examiners it has now. The log does not order the
@@ -395,33 +411,44 @@ type ExaminerChange = CourseSyllabus["changes"][number];
  */
 function examinerHistory(examiners: string[], changes: readonly ExaminerChange[]): ExaminedRound["examiners"] {
   const history: ExaminedRound["examiners"] = [];
-  const left = changes.toSorted((a, b) => b.decisionDate.localeCompare(a.decisionDate));
+  const left = changes.toSorted(
+    (a, b) => b.decisionDate.localeCompare(a.decisionDate) || a.oldValue.join().localeCompare(b.oldValue.join()),
+  );
   let names = examiners;
   while (left[0]) {
     const day = left[0].decisionDate;
-    const index = left.findIndex((c) => c.decisionDate === day && normalize(c.newValue) === normalize(names.join()));
+    const index = left.findIndex((c) => c.decisionDate === day && haveSameNames(c.newValue, names));
     const [change] = index < 0 ? [] : left.splice(index, 1);
     // A change from nobody is of a round that got its first examiner.
-    if (!change?.oldValue) break;
+    if (!change?.oldValue.length) break;
     history.unshift({ from: day, names });
-    names = [change.oldValue];
+    names = inOrder(change.oldValue);
   }
   // Of several changes in a day only the last counts, and some lead back to the same examiner.
   const lasting = [{ names }, ...history].filter(({ from }, i, all) => !from || from !== all[i + 1]?.from);
   return lasting.filter((entry, i) => entry.names.join() !== lasting[i - 1]?.names.join());
 }
 
-/** Who examined each round of a course that ran in an academic year, and when its exams were. */
-export function toExaminedRounds(course: CourseSyllabus | undefined): ExaminedRound[] {
+/**
+ * Who examined each round of a course that ran in an academic year, and when its exams were. Leaves out an exam whose
+ * day it cannot read, and passes it to `onUnreadable`.
+ */
+export function toExaminedRounds(course: CourseSyllabus | undefined, onUnreadable?: (exam: string) => void): ExaminedRound[] {
   const changes = (course?.changes ?? []).filter((c) => c.code === EXAMINER_CHANGE);
   return (course?.courseRounds ?? [])
     .filter((r) => !r.cancelled)
     .toSorted((a, b) => a.round - b.round)
     .map((round) => {
-      const occasions = round.moments.flatMap((m) => m.examOccasions.filter((o) => !o.cancelled));
+      // Many exams have no day, only a half and a place, such as "am J".
+      const dated = round.moments.flatMap((m) => m.examOccasions.filter((o) => !o.cancelled && /\d/.test(o.exam)));
+      const days = dated.flatMap(({ exam }) => {
+        const day = examDay(exam);
+        if (!day) onUnreadable?.(exam);
+        return day ?? [];
+      });
       return {
         periods: periodsOf(round),
-        exams: [...new Set(occasions.flatMap((o) => examDay(o.exam) ?? []))].toSorted(),
+        exams: [...new Set(days)].toSorted(),
         examiners: examinerHistory(
           examinersOf(round),
           changes.filter((c) => Number(/\d+/.exec(c.presInfo ?? "")?.[0]) === round.round),
@@ -455,21 +482,25 @@ async function syllabiOf(
 
 const keyOf = ({ code, academicYear }: Pick<ExaminedCourseYear, "code" | "academicYear">) => `${code} ${academicYear}`;
 
+const hasExaminers = ({ rounds }: ExaminedCourseYear) => rounds.some((r) => r.examiners.some(({ names }) => names.length > 0));
+
 /**
  * Writes who examined each listed course since the first year, taking the current year's from `current`. Fetches the
- * previous year, and only what the file lacks of earlier ones. It writes the file after each year, so a run that fails
- * leaves the finished years to the next.
+ * previous year while it is open, and only what the file lacks of closed ones. It writes the file after each year, so a
+ * run that fails leaves the finished years to the next.
  */
 export async function updateExaminers(
   env: Pick<Env, "API_URL" | "CONCURRENCY" | "EXAMINERS_FILE" | "ACADEMIC_YEAR">,
   listed: readonly { courseCode: string; acYear: string }[],
   current: Syllabi,
+  today: Date,
 ): Promise<void> {
   const file = await readOptionalJson(env.EXAMINERS_FILE, examinersFileSchema);
   const known = new Map(file?.courseYears.map((courseYear) => [keyOf(courseYear), courseYear]));
   const currentStart = startYearOf(env.ACADEMIC_YEAR);
+  const openYears = isPreviousYearOpen(today) ? [currentStart, currentStart - 1] : [currentStart];
   for (let academicYear = currentStart; academicYear >= FIRST_START_YEAR; academicYear--) {
-    const isOpen = academicYear >= currentStart - 1;
+    const isOpen = openYears.includes(academicYear);
     const codes = listed
       .filter((row) => startYearOf(row.acYear) === academicYear)
       .map((row) => row.courseCode)
@@ -477,18 +508,36 @@ export async function updateExaminers(
       .toSorted();
     if (!codes.length) continue;
     const syllabi = academicYear === currentStart ? current : await syllabiOf(env, academicYearOf(academicYear), codes);
-    for (const [code, syllabus] of syllabi) {
-      known.set(keyOf({ code, academicYear }), { code, academicYear, rounds: toExaminedRounds(syllabus) });
-    }
-    const ofYear = [...known.values()].filter((courseYear) => courseYear.academicYear === academicYear);
-    const withRounds = ofYear.filter(({ rounds }) => rounds.length).length;
-    if (withRounds < ofYear.length * MIN_COURSES_WITH_ROUNDS) {
-      throw new Error(`Only ${withRounds} of ${ofYear.length} courses have rounds in ${academicYearOf(academicYear)}`);
+    const unreadable: string[] = [];
+    const read = [...syllabi].map(([code, syllabus]) => ({
+      code,
+      academicYear,
+      rounds: toExaminedRounds(syllabus, (exam) => unreadable.push(`${code} "${exam}"`)),
+    }));
+    checkExaminers(academicYear, isOpen ? read : [...known.values(), ...read].filter((c) => c.academicYear === academicYear), unreadable);
+    for (const courseYear of read) {
+      const stored = known.get(keyOf(courseYear));
+      // The API at times answers without the rounds that it had before.
+      if (stored && hasExaminers(stored) && !hasExaminers(courseYear)) console.warn(`Kept the examiners of ${keyOf(stored)}: none now`);
+      else known.set(keyOf(courseYear), courseYear);
     }
     const courseYears = [...known.values()].toSorted((a, b) => a.code.localeCompare(b.code) || a.academicYear - b.academicYear);
     await writeJsonLines(env.EXAMINERS_FILE, {}, "courseYears", courseYears);
   }
   console.log(`Wrote the examiners of ${known.size} course years to ${env.EXAMINERS_FILE}`);
+}
+
+/** Warns of each unreadable exam day, and throws when they or the courses without rounds are too many to be mistakes in single courses. */
+function checkExaminers(academicYear: number, courseYears: readonly ExaminedCourseYear[], unreadable: readonly string[]) {
+  for (const exam of unreadable) console.warn(`Exam day not read: ${exam}`);
+  const days = courseYears.flatMap((c) => c.rounds.flatMap((r) => r.exams)).length;
+  if (unreadable.length > Math.max(1, days * MAX_UNREADABLE_DAYS)) {
+    throw new Error(`Could not read ${unreadable.length} exam days in ${academicYearOf(academicYear)}`);
+  }
+  const withRounds = courseYears.filter(({ rounds }) => rounds.length).length;
+  if (withRounds < courseYears.length * MIN_COURSES_WITH_ROUNDS) {
+    throw new Error(`Only ${withRounds} of ${courseYears.length} courses have rounds in ${academicYearOf(academicYear)}`);
+  }
 }
 
 /** Every row of a list index, over all academic years the API holds, a page at a time. */
@@ -631,7 +680,7 @@ async function main() {
     `Wrote the names of ${courses.length} courses and ${Object.keys(namesHead.programmes).length} programmes to ${env.NAMES_FILE}`,
   );
 
-  await updateExaminers(env, listed, syllabi);
+  await updateExaminers(env, listed, syllabi, new Date());
 }
 
 if (import.meta.main) await main();
