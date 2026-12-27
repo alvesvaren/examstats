@@ -6,6 +6,7 @@ import {
   QUESTIONS,
   ratedRounds,
   ratingTrend,
+  yearRuns,
   summarizeEvaluations,
   surveyAnswersOf,
   type EvaluationRound,
@@ -98,6 +99,36 @@ describe("ratingTrend", () => {
 
   it("leaves out years with fewer than five answers", () => {
     expect(ratingTrend([round(2024, 4, { overall: 4.5 }, [0, 0, 0, 2, 2])])).toEqual([]);
+  });
+
+  it("counts a round whose report shows the mean but not how the answers spread", () => {
+    expect(ratingTrend([round(2014, 6, { overall: 3 }), round(2014, 2, { overall: 5 }, [0, 0, 0, 0, 2])])).toEqual([[2014, 3.5]]);
+  });
+
+  it("leaves out rounds that did not ask for the overall impression", () => {
+    expect(ratingTrend([round(2014, 40, { teaching: 3 }), round(2014, 4, { overall: 5 })])).toEqual([]);
+  });
+});
+
+describe("yearRuns", () => {
+  it("splits a trend where a year is missing", () => {
+    expect(
+      yearRuns([
+        [2014, 3],
+        [2015, 4],
+        [2018, 3.5],
+      ]),
+    ).toEqual([
+      [
+        [2014, 3],
+        [2015, 4],
+      ],
+      [[2018, 3.5]],
+    ]);
+  });
+
+  it("has no runs without years", () => {
+    expect(yearRuns([])).toEqual([]);
   });
 });
 

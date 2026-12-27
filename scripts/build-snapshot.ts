@@ -3,7 +3,7 @@ import { guideCourses, type EligibilityFile, type PublishedEligibility } from ".
 import {
   compareRounds,
   ratedRounds,
-  ratingTrend,
+  listTrend,
   surveyAnswersOf,
   type EvaluationFile,
   type EvaluationRound,
@@ -113,7 +113,7 @@ export function buildSnapshot(
       ...summary,
       ended: hasEnded(summary.lastResult, { planned: coursePlacements.length > 0, discontinued }, today),
       surveyAnswers: surveyAnswersOf(rated),
-      trend: ratingTrend(allRounds),
+      trend: listTrend(allRounds, latestSurveyYear),
       ...courseThisYear(coursePlacements),
       paperCount: papers.filter((paper) => !isMock(paper)).length,
     });

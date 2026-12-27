@@ -2,7 +2,7 @@ import { useState, type KeyboardEvent, type PointerEvent } from "react";
 import { cn } from "cn";
 import { GradeChip, GradeTally } from "@/components/grade";
 import { GRADE_STYLE } from "@/components/grade-style";
-import { GRADES, attemptsOf, passRateOf, type GradeCounts } from "@/domain/grades";
+import { GRADES, attemptsOf, passRateOf } from "@/domain/grades";
 import type { Part } from "@/domain/course-stats";
 import type { ExaminersByDay } from "@/domain/examiners";
 import type { ExamPaper } from "@/domain/exam-papers";
@@ -12,6 +12,7 @@ import { useElementSize } from "@/hooks/use-element-size";
 import { useCanHover } from "@/hooks/use-media-query";
 import { useMessages } from "@/hooks/use-messages";
 import { useScrollToX } from "@/hooks/use-scroll-to-x";
+import { ChartTooltip } from "./chart-tooltip";
 import { SittingDetails } from "./sitting-details";
 
 /** The chart draws in real pixels, so the gaps below are exact at every width. */
@@ -38,8 +39,6 @@ const YEAR_TICK_HEIGHT = 16;
 const YEAR_TICK_GAP = 4;
 /** The label, the gap to its tick and some space before the next one. */
 const YEAR_LABEL_WIDTH = 38;
-/** Near an edge the tooltip anchors to that edge instead of centring on the column. */
-const TOOLTIP_EDGE_SHARE = 0.2;
 
 const y = (share: number) => Math.round(TOP + PLOT_HEIGHT * (1 - share));
 
@@ -115,12 +114,16 @@ export function ExamTimeline({ part, papers, examiners, selected, onSelect }: Ex
     <div className="flex flex-col gap-3">
       <div className="relative flex">
         {active && (
-          <SittingTooltip
-            date={active.item.date}
-            grades={active.item.grades}
+          <ChartTooltip
+            title={t.format.day(active.item.date)}
             center={AXIS_WIDTH + centerOf(hovered.index) - hovered.scrollLeft}
             viewportWidth={AXIS_WIDTH + viewportWidth}
-          />
+          >
+            <div className="text-muted-foreground tabular-nums">
+              {t.course.passed(passRateOf(active.item.grades))} · {t.attempts(attemptsOf(active.item.grades))}
+            </div>
+            <GradeTally grades={active.item.grades} className="mt-2 flex-nowrap" />
+          </ChartTooltip>
         )}
         <svg width={AXIS_WIDTH} height={HEIGHT} className="shrink-0" aria-hidden>
           {GRID_SHARES.map((share) => (
@@ -212,35 +215,6 @@ export function ExamTimeline({ part, papers, examiners, selected, onSelect }: Ex
           onClose={() => onSelect(undefined)}
         />
       )}
-    </div>
-  );
-}
-
-interface SittingTooltipProps {
-  date: string;
-  grades: GradeCounts;
-  /** Column centre relative to the visible part of the chart. */
-  center: number;
-  viewportWidth: number;
-}
-
-function SittingTooltip({ date, grades, center, viewportWidth }: SittingTooltipProps) {
-  const t = useMessages();
-  const share = viewportWidth ? center / viewportWidth : 0;
-  const align = share < TOOLTIP_EDGE_SHARE ? "translate-x-0" : share > 1 - TOOLTIP_EDGE_SHARE ? "-translate-x-full" : "-translate-x-1/2";
-  return (
-    <div
-      className={cn(
-        "pointer-events-none absolute bottom-full z-30 mb-2 rounded-md border bg-popover px-3 py-2 text-sm whitespace-nowrap text-popover-foreground shadow-md",
-        align,
-      )}
-      style={{ left: center }}
-    >
-      <div className="font-medium">{t.format.day(date)}</div>
-      <div className="text-muted-foreground tabular-nums">
-        {t.course.passed(passRateOf(grades))} · {t.attempts(attemptsOf(grades))}
-      </div>
-      <GradeTally grades={grades} className="mt-2 flex-nowrap" />
     </div>
   );
 }

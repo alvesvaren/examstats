@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
 import { cn } from "cn";
 import { DistributionCell } from "@/components/course-cells";
 import { DistributionMark } from "@/components/marks";
 import { MetricLabel } from "@/components/metric-label";
+import { Button } from "@/components/ui/button";
 import {
   ANSWER_SCALE,
   OTHER_QUESTIONS,
@@ -18,6 +20,7 @@ import { useMessages } from "@/hooks/use-messages";
 import { useRowLink } from "@/hooks/use-row-link";
 import { SectionTitle } from "./course-sections";
 import { ExaminerNames } from "./examiner-names";
+import { SurveyTrend } from "./survey-trend";
 
 const QUESTION_GRID = "grid grid-cols-[minmax(0,1fr)_2rem_5rem] items-center gap-x-3";
 
@@ -26,6 +29,8 @@ const sumOf = (rounds: readonly EvaluationRound[], key: "answers" | "respondents
 
 /** Names a round within a course, such as "2025-LP3". Picked rounds go by it in the URL. */
 const roundKey = ({ academicYear, periods }: EvaluationRound) => (periods ? `${academicYear}-${periods}` : String(academicYear));
+/** The newest rounds, which the list shows until the reader asks for all of them. */
+const MAX_COLLAPSED = 8;
 /** The key of the rounds that count towards the rating, together. */
 const RATED_ROUNDS = "all";
 
@@ -51,10 +56,13 @@ export function CourseSurvey({ rounds, selected, onSelect }: CourseSurveyProps) 
       {!shown.length ? (
         <p className="text-sm text-muted-foreground">{t.survey.none}</p>
       ) : (
-        <div className="grid gap-8 md:grid-cols-2 md:gap-10">
-          <SurveyRounds rounds={rounds} shown={shown} onSelect={onSelect} />
-          <SurveySummary rounds={shown} />
-        </div>
+        <>
+          <SurveyTrend rounds={rounds} />
+          <div className="grid gap-8 md:grid-cols-2 md:gap-10">
+            <SurveyRounds rounds={rounds} shown={shown} onSelect={onSelect} />
+            <SurveySummary rounds={shown} />
+          </div>
+        </>
       )}
     </section>
   );
@@ -155,12 +163,15 @@ interface SurveyRoundsProps {
   onSelect: (key: string) => void;
 }
 
-/** Every round, newest first, then the rated ones together, whose score is the course's rating. Picking one shows it in the summary. */
+/** The newest rounds, or all of them, then the rated ones together, whose score is the course's rating. Picking one shows it in the summary. */
 function SurveyRounds({ rounds, shown, onSelect }: SurveyRoundsProps) {
   const t = useMessages();
+  const [expanded, setExpanded] = useState(false);
   const rated = rounds.filter((r) => r.isRated);
   // One round is picked at a time, or all the rated ones.
   const isPooled = shown.length > 1;
+  // An older round that the link picks shows too, after the newest ones.
+  const listed = rounds.filter((round, index) => expanded || index < MAX_COLLAPSED || (!isPooled && shown.includes(round)));
   return (
     <div className="self-start">
       <div className={cn(ROUND_GRID, "border-b px-2 pb-2 text-xs text-muted-foreground")}>
@@ -170,7 +181,7 @@ function SurveyRounds({ rounds, shown, onSelect }: SurveyRoundsProps) {
         <span className="text-right">{t.survey.columns.minutes}</span>
       </div>
       <ul className="flex flex-col text-sm tabular-nums">
-        {rounds.map((round) => (
+        {listed.map((round) => (
           <RoundRow
             key={roundKey(round)}
             label={t.format.academicYear(round.academicYear)}
@@ -198,6 +209,11 @@ function SurveyRounds({ rounds, shown, onSelect }: SurveyRoundsProps) {
           />
         )}
       </ul>
+      {rounds.length > listed.length && (
+        <Button variant="ghost" size="sm" className="mt-2 -ml-2" onClick={() => setExpanded(true)}>
+          {t.survey.showAll(rounds.length)}
+        </Button>
+      )}
     </div>
   );
 }

@@ -4,7 +4,7 @@
  */
 import { LARGE_COURSE_ATTEMPTS, TREND_BASELINE_YEARS } from "../../domain/catalog.ts";
 import { RECENT_YEARS } from "../../domain/course-stats.ts";
-import { ANSWER_SCALE, BALANCED_WORKLOAD, EVALUATION_YEARS, RATING_YEARS, type Question } from "../../domain/evaluation.ts";
+import { ANSWER_SCALE, BALANCED_WORKLOAD, LIST_TREND_YEARS, RATING_YEARS, type Question } from "../../domain/evaluation.ts";
 import type { Requirement, StudyPeriod, Theme, TrackKind } from "../../domain/programme-plans.ts";
 import type { TrendPoint } from "../../domain/evaluation.ts";
 import type { Spread } from "../../domain/spread.ts";
@@ -118,7 +118,7 @@ export const en = {
       passRate: `Passed attempts on ${RECENT}. Retakes count as new attempts.`,
       averageGrade: `Mean of grades 3–5 on ${RECENT}. Fails are excluded.`,
       attemptsPerYear: `Attempts per year on ${RECENT}.`,
-      trend: `Overall impression (${ANSWER_SCALE.min}–${ANSWER_SCALE.max}) per year over the last ${EVALUATION_YEARS} years. The number compares the latest year with the ${TREND_BASELINE_YEARS} before it.`,
+      trend: `Overall impression (${ANSWER_SCALE.min}–${ANSWER_SCALE.max}) per year over the last ${LIST_TREND_YEARS} years. The number compares the latest year with the ${TREND_BASELINE_YEARS} before it.`,
       rating: `Overall impression ${SURVEY_WINDOW}. ${SPREAD_HELP}`,
     },
     recent: `Main exam, last ${RECENT_YEARS} years`,
@@ -136,7 +136,11 @@ export const en = {
     meanAnswer: `Mean answer ${SURVEY_WINDOW}. ${SPREAD_HELP}`,
     hints: HINTS,
     workloadScale: `${ANSWER_SCALE.min} too low, ${BALANCED_WORKLOAD} balanced, ${ANSWER_SCALE.max} too high`,
-    none: `No course surveys in the last ${EVALUATION_YEARS} academic years.`,
+    none: "No course surveys.",
+    /** The chart of the overall impression in each year with surveys. */
+    trend: "Overall impression per academic year",
+    trendSummary: ([firstYear, firstRating]: TrendPoint, [lastYear, lastRating]: TrendPoint) =>
+      `Overall impression per academic year: ${f.score(firstRating)} in ${f.academicYear(firstYear)}, ${f.score(lastRating)} in ${f.academicYear(lastYear)}`,
     rounds: (count: number) => `${f.count(count)} rounds`,
     answered: (answers: number, respondents: number) => `${f.count(answers)} of ${f.count(respondents)} answered`,
     answers: (count: number) => counted(count, "answer", "answers"),
@@ -144,6 +148,7 @@ export const en = {
     veryPoor: "Very poor",
     excellent: "Excellent",
     columns: { round: "Round", overall: "Overall", answers: "Answers", minutes: "Minutes" },
+    showAll: (count: number) => `Show all ${f.count(count)} rounds`,
     ratedRounds: `Last ${RATING_YEARS} years`,
   },
 

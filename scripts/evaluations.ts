@@ -1,12 +1,14 @@
 /**
- * Crawls Chalmers' public course survey reports and writes `data/evaluations.json`: one row per course round over
- * the last few academic years. A monthly GitHub Action runs it and commits the file, and `pnpm snapshot` reads it.
+ * Crawls Chalmers' public course survey reports into `data/evaluations.json`: one row per course round. It fetches the
+ * newest academic years and keeps the older ones from the file. A monthly GitHub Action runs it and commits the file,
+ * and `pnpm snapshot` reads it.
  *
  * Reports render one at a time in one session. The site keys charts by render time, so reports rendered at once can
  * serve each other's charts. Charts need no session, so they download several at a time while later reports render.
  */
 import { z } from "zod";
-import { EVALUATION_YEARS, missingQuestions, QUESTIONS, type EvaluationFile, type Question } from "../src/domain/evaluation.ts";
+import { evaluationFileSchema, missingQuestions, QUESTIONS, type EvaluationFile, type Question } from "../src/domain/evaluation.ts";
+import { startYearOf } from "../src/domain/programme-plans.ts";
 import {
   CHART_WIDTH,
   parseAnswerChart,
@@ -17,14 +19,17 @@ import {
   type Category,
 } from "./evaluation-pages.ts";
 import { HEADERS as BASE_HEADERS, retry, TIMEOUT_MS } from "./http.ts";
-import { writeJsonLines } from "./io.ts";
+import { readOptionalJson, writeJsonLines } from "./io.ts";
+
+/** The newest academic years to fetch. Surveys of older years no longer change. */
+const DEFAULT_YEARS = 5;
 
 const parseEnv = () =>
   z
     .object({
       EVAL_URL: z.url().default("https://course-eval.portal.chalmers.se"),
       OUT_FILE: z.string().default("data/evaluations.json"),
-      YEARS: z.coerce.number().int().positive().default(EVALUATION_YEARS),
+      YEARS: z.coerce.number().int().positive().default(DEFAULT_YEARS),
     })
     .parse(process.env);
 type Env = ReturnType<typeof parseEnv>;
@@ -33,6 +38,8 @@ type Env = ReturnType<typeof parseEnv>;
 const REPORT_IDS = [4257, 4248];
 /** The search form accepts at most this many programmes at once. */
 const PROGRAMMES_PER_SEARCH = 5;
+/** A search over more academic years than this finds nothing. */
+const YEARS_PER_SEARCH = 5;
 const RETRIES = 3;
 const RETRY_DELAY_MS = 2000;
 /** Chart downloads at a time. The site serves requests outside a session in parallel. */
@@ -183,14 +190,17 @@ async function readAnswerCounts(baseUrl: string, { base, charts, answers, means 
   return Object.fromEntries((await Promise.all(QUESTIONS.map(read))).flat());
 }
 
-async function crawlReport(env: Env, reportId: number): Promise<Round[]> {
+/** The rounds of one report, and the first calendar years of the academic years it was searched for. */
+async function crawlReport(env: Env, reportId: number) {
   let report = await openReport(env.EVAL_URL, reportId);
   const years = report.years.toSorted((a, b) => a.label.localeCompare(b.label)).slice(-env.YEARS);
   console.log(`Report ${reportId}: ${report.programmes.length} programmes, ${years.map((y) => y.label).join(", ")}`);
 
   const titles = new Map<number, string>();
   for (const programmes of chunk(report.programmes, PROGRAMMES_PER_SEARCH)) {
-    for (const { id, title } of await report.search(programmes, years)) titles.set(id, title);
+    for (const searched of chunk(years, YEARS_PER_SEARCH)) {
+      for (const { id, title } of await report.search(programmes, searched)) titles.set(id, title);
+    }
   }
   const surveys = [...titles].flatMap(([id, title]) => {
     const course = parseTitle(title);
@@ -229,7 +239,7 @@ async function crawlReport(env: Env, reportId: number): Promise<Round[]> {
   await Promise.all(downloading);
   const skipped = surveys.length - rounds.length;
   if (skipped > surveys.length * MAX_SKIPPED_SHARE) throw new Error(`Report ${reportId}: ${skipped} of ${surveys.length} surveys failed`);
-  return rounds;
+  return { rounds, years: years.map((y) => startYearOf(y.label)) };
 }
 
 /** Positive when `a` is the better copy of a round: one with more questions' answer counts, then more answers. */
@@ -249,18 +259,29 @@ export function dedupe(rounds: readonly Round[]): Round[] {
   );
 }
 
+/** The crawled rounds, and the `kept` ones of academic years outside the `crawledYears`. */
+export function mergeRounds(kept: readonly Round[], crawled: readonly Round[], crawledYears: ReadonlySet<number>): Round[] {
+  return dedupe([...crawled, ...kept.filter((round) => !crawledYears.has(round.academicYear))]);
+}
+
 async function main() {
   const env = parseEnv();
+  const kept = (await readOptionalJson(env.OUT_FILE, evaluationFileSchema))?.rounds ?? [];
   const crawled: Round[] = [];
-  for (const reportId of REPORT_IDS) crawled.push(...(await crawlReport(env, reportId)));
-  const rounds = dedupe(crawled);
-  const missing = missingQuestions(rounds, MAX_MISSING_QUESTION_SHARE);
+  const crawledYears = new Set<number>();
+  for (const reportId of REPORT_IDS) {
+    const { rounds, years } = await crawlReport(env, reportId);
+    crawled.push(...rounds);
+    for (const year of years) crawledYears.add(year);
+  }
+  const missing = missingQuestions(dedupe(crawled), MAX_MISSING_QUESTION_SHARE);
   if (missing.length) {
     const lines = missing.map(
       (m) => `${m.academicYear}/${m.academicYear + 1} ${m.question}: missing in ${m.missing} of ${m.rounds} rounds`,
     );
     throw new Error(`Unrecognised standard questions. Check QUESTION_TEXT in scripts/evaluation-pages.ts.\n${lines.join("\n")}`);
   }
+  const rounds = mergeRounds(kept, crawled, crawledYears);
   await writeJsonLines(env.OUT_FILE, { fetchedAt: new Date().toISOString() }, "rounds", rounds);
   console.log(`Wrote ${rounds.length} rounds for ${new Set(rounds.map((r) => r.code)).size} courses to ${env.OUT_FILE}`);
   for (const question of QUESTIONS) {

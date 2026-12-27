@@ -29,8 +29,8 @@ const ANSWER_OPTIONS = ANSWER_SCALE.max - ANSWER_SCALE.min + 1;
 /** Workload runs from too low to too high, so the middle is best and it stays out of the score. */
 export const BALANCED_WORKLOAD = (ANSWER_SCALE.min + ANSWER_SCALE.max) / 2;
 
-/** Academic years of course surveys that `pnpm evaluations` fetches. The trend and the course page show them all. */
-export const EVALUATION_YEARS = 5;
+/** The newest academic years of course surveys that the trend in the course list covers, so its rows compare. */
+export const LIST_TREND_YEARS = 5;
 
 /** The newest academic years of course surveys that ratings use. Courses change, so older rounds stay out. */
 export const RATING_YEARS = 3;
@@ -136,18 +136,41 @@ export function summarizeEvaluations(rounds: readonly EvaluationRound[]) {
   return { ...stats, answers: scored.rawCount, rounds: scoredRounds, overallAnswers: scored.counts };
 }
 
-/** The rounds of the last {@link RATING_YEARS} academic years up to `latestYear`, the newest year with surveys. */
-export const ratedRounds = (rounds: readonly EvaluationRound[], latestYear: number) =>
-  rounds.filter((r) => r.academicYear > latestYear - RATING_YEARS);
+/** The rounds of the last `years` academic years up to `latestYear`, the newest year with surveys. */
+const roundsOfLast = (rounds: readonly EvaluationRound[], years: number, latestYear: number) =>
+  rounds.filter((r) => r.academicYear > latestYear - years);
 
-/** Mean overall impression per academic year, oldest first. Years with too few answers to score are left out. */
+/** The rounds that count towards the rating when `latestYear` is the newest year with surveys. */
+export const ratedRounds = (rounds: readonly EvaluationRound[], latestYear: number) => roundsOfLast(rounds, RATING_YEARS, latestYear);
+
+/**
+ * Mean overall impression per academic year, oldest first. Years with too few answers to score are left out. It goes by
+ * the means, since many reports of 2014/15 have a mean but no readable chart of the answers.
+ */
 export function ratingTrend(rounds: readonly EvaluationRound[]): TrendPoint[] {
-  return [...Map.groupBy(rounds, (r) => r.academicYear)]
+  const asked = rounds.filter((r) => r.means.overall !== undefined);
+  return [...Map.groupBy(asked, (r) => r.academicYear)]
     .flatMap(([year, yearRounds]): TrendPoint[] => {
-      const scored = scoredSpread(yearRounds, "overall");
-      return scored ? [[year, scored.spread.mean]] : [];
+      const answers = yearRounds.reduce((sum, r) => sum + r.answers, 0);
+      const rating = questionMean(yearRounds, "overall");
+      return rating !== null && answers >= MIN_SCORE_ANSWERS ? [[year, rating]] : [];
     })
     .toSorted(([a], [b]) => a - b);
+}
+
+/** The trend that the course list shows, over the last {@link LIST_TREND_YEARS} academic years up to `latestYear`. */
+export const listTrend = (rounds: readonly EvaluationRound[], latestYear: number) =>
+  ratingTrend(roundsOfLast(rounds, LIST_TREND_YEARS, latestYear));
+
+/** Splits a trend into runs of consecutive years, so a line breaks where a year has no rating. */
+export function yearRuns(trend: readonly TrendPoint[]): TrendPoint[][] {
+  const runs: TrendPoint[][] = [];
+  for (const point of trend) {
+    const run = runs.at(-1);
+    if (run?.at(-1)?.[0] === point[0] - 1) run.push(point);
+    else runs.push([point]);
+  }
+  return runs;
 }
 
 /** Newest round first, then by study period. */
