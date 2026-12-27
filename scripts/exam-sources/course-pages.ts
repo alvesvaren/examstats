@@ -1,7 +1,7 @@
 /** Reads the exams that teachers link to on their own course pages, in files named by date. */
 import type { SourcedPaper } from "../../src/domain/exam-papers.ts";
 import { fetchText } from "../http.ts";
-import { pairFiles, readFileName } from "./file-name.ts";
+import { pairFiles, readFileName, readMockName, type LinkedPaper } from "./file-name.ts";
 import { withoutComments } from "./page-links.ts";
 import type { ExamSource } from "./source.ts";
 
@@ -35,11 +35,11 @@ const LINK = /href="([^"]*?)([^"/]+\.pdf)"/g;
 /** The exams that `html` links to. A teacher comments out the ones that should not show. */
 export const papersOfPage = (html: string, { codes, page, together }: CoursePage): Omit<SourcedPaper, "source">[] =>
   pairFiles(
-    [...withoutComments(html).matchAll(LINK)].flatMap(([, folder = "", name = ""]) => {
+    [...withoutComments(html).matchAll(LINK)].flatMap(([, folder = "", name = ""]): LinkedPaper[] => {
       const fileName = decodeURIComponent(name);
-      const file = !together || together.test(fileName) ? readFileName([fileName]) : null;
+      const file = !together || together.test(fileName) ? (readFileName([fileName]) ?? readMockName([fileName])) : null;
       const both = together && { hasPaper: true, hasSolution: true };
-      return file ? codes.map((code) => ({ ...file, ...both, code, url: new URL(folder + name, page).href })) : [];
+      return file ? codes.map((code) => ({ ...file, ...both, code, url: new URL(folder + name, page).href, page })) : [];
     }),
   );
 

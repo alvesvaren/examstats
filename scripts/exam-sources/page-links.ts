@@ -2,7 +2,7 @@
  * Generic HTML link, table, heading, and sitting extraction shared across course pages, department pages, teacher
  * pages, and Canvas pages.
  */
-import { PAPER_LINKS } from "../../src/domain/exam-papers.ts";
+import { isMock, PAPER_LINKS } from "../../src/domain/exam-papers.ts";
 import type { Access } from "../http.ts";
 import { mapConcurrent } from "../map-concurrent.ts";
 import { textOf } from "../plain-text.ts";
@@ -12,11 +12,15 @@ import {
   isDocument,
   isPractice,
   mentionsExams,
+  mockKeyOf,
   pairFiles,
   readFileName,
+  readMockName,
   YEAR_LENGTH,
   type ExamFile,
-  type LinkedFile,
+  type LinkedMock,
+  type LinkedPaper,
+  type MockFile,
 } from "./file-name.ts";
 
 /** How many file access checks to run in parallel. */
@@ -196,6 +200,10 @@ const SAYS_NOTHING =
 /** Ends the words before a link when its file has the solutions too, as in "Tenta 14/03/09 med lösningar PDF". */
 const WITH_SOLUTIONS = /(?<![a-zåäö])(med|with) (lösning|solution)[a-zåäö]*:?$/i;
 
+/** What teachers call the solutions beside a mock, which its line names. */
+const ONLY_SOLUTIONS =
+  /^\(?(?:(?:med|with|inkl\.?|och|and) )?(?:lösning[a-zåäö]*|facit|svar|solutions?|answers?)(?: (?:till|to))?[ \d]*[a-d]?\)?[.,:]?$/i;
+
 /** Says when the exam that a link names was, as in "Here is the exam from 29 October 2026". */
 const FROM_DAY = /^\s*(från|from|given|den|for|för)(?![a-zåäö])|^\s*[,:]\s*\d\d[.-]?\d\d[.-]?\d\d(?!\d)/i;
 
@@ -272,8 +280,8 @@ const MAX_YEARS_OF_USE = 5;
  */
 const monthAfterExamsOf = (date: string) => `${yearsAfter(date, 2)}-02`;
 
-interface NamedLink {
-  file: ExamFile;
+interface NamedLink<T extends ExamFile | MockFile> {
+  file: T;
   /** The courses among those that share the page that the file or its line names. */
   named: readonly string[];
 }
@@ -282,7 +290,7 @@ interface NamedLink {
  * Whether the course `code` has a file of its own in place of `one`. Courses that share a page mostly share their exams too,
  * whichever of them a file names, but some have one each, as in "tes TMV137, tes MVE630".
  */
-const hasOwnFile = (code: string, one: NamedLink, all: readonly NamedLink[]) =>
+const hasOwnFile = <T extends ExamFile | MockFile>(code: string, one: NamedLink<T>, all: readonly NamedLink<T>[]) =>
   one.named.length > 0 &&
   !one.named.includes(code) &&
   all.some(
@@ -296,17 +304,50 @@ export interface CourseContext {
   course_code?: string | null;
   name?: string | null;
   created_at?: string | null;
+  /** Tells the course's page of one year from those of others in the same source. */
+  page?: string;
+}
+
+/** The names of a link that say something, or an empty list. */
+const tellingNamesOf = ({ names }: FileLink) => names.filter((name) => !SAYS_NOTHING.test(name));
+
+/**
+ * The course codes in a link that `names` describe: every code that the file can be of, and those among `ownCodes` that the
+ * file, its column or its line names.
+ */
+function codesOfLink({ column = "", line }: FileLink, names: readonly string[], ownCodes: readonly string[]) {
+  const text = names.join(", ");
+  const [named = []] = [text, column, line]
+    .map((part) => courseCodesIn(part).filter((code) => ownCodes.includes(code)))
+    .filter((found) => found.length > 0);
+  return { codes: [...new Set([...ownCodes, ...courseCodesIn(text)])], named };
+}
+
+/** The mocks among `links`, for every course code that the course goes by or that a file's name mentions. */
+function mocksOf(links: readonly FileLink[], ownCodes: readonly string[], page: string, lastYear: string): LinkedMock[] {
+  const linked = links.flatMap((link) => {
+    const names = tellingNamesOf(link);
+    const said = link.names.at(-1) ?? "";
+    const isVague = SAYS_NOTHING.test(said) || ONLY_SOLUTIONS.test(said.trim());
+    const file = readMockName(names, isVague ? link.line : "");
+    // Six digits can say a year after the page was in use, such as "200910ovningstenta.pdf" of October 2009.
+    const isMisread = lastYear && (file?.date ?? "") > lastYear;
+    return file ? [{ file: isMisread ? { ...file, date: null } : file, url: link.url, ...codesOfLink(link, names, ownCodes) }] : [];
+  });
+  return linked.flatMap(({ codes, ...one }) =>
+    codes.filter((code) => !hasOwnFile(code, one, linked)).map((code) => ({ ...one.file, code, url: one.url, page })),
+  );
 }
 
 /**
  * The exam files among `links`, for every course code that the course goes by or that a file's name mentions. When most
  * files of a folder are named with the day first, a name that can mean two days most likely has the day first too.
  */
-export function examFilesOf(links: readonly FileLink[], course: CourseContext): LinkedFile[] {
+export function examFilesOf(links: readonly FileLink[], course: CourseContext): LinkedPaper[] {
   const ownCodes = courseCodesIn([course.course_code, course.name].join(" "));
   const linked = links.flatMap((link) => {
     const { url, names: given, context, line, after = "" } = link;
-    const telling = given.filter((name) => !SAYS_NOTHING.test(name));
+    const telling = tellingNamesOf(link);
     // Canvas cuts long link texts short, so one that only starts the file's name says nothing more.
     const names = [...new Set(telling.length > 0 ? telling : [line])].filter(
       (name, _, all) => !all.some((other) => other !== name && other.startsWith(name)),
@@ -321,14 +362,15 @@ export function examFilesOf(links: readonly FileLink[], course: CourseContext): 
     // A link such as "Series solutions" on a line with a year is seldom of an exam.
     const isVague = file?.date.length === YEAR_LENGTH && !mentionsExams([...names, line].join(" "));
     if (!file || isVague || !mentionsExams([...names, context].join(" "))) return [];
-    const codes = [...new Set([...ownCodes, ...courseCodesIn(names.join(", "))])];
-    const [named = []] = [names.join(", "), link.column ?? "", line]
-      .map((text) => courseCodesIn(text).filter((code) => ownCodes.includes(code)))
-      .filter((found) => found.length > 0);
     const said = given.at(-1);
     // A link without words of its own can come after the line of another file.
     const isWithSolutions = said && SAYS_NOTHING.test(said) && WITH_SOLUTIONS.test(line.trim());
-    return { name: names.join(" "), file: isWithSolutions ? { ...file, hasSolution: true } : file, codes, named, url };
+    return {
+      name: names.join(" "),
+      file: isWithSolutions ? { ...file, hasSolution: true } : file,
+      ...codesOfLink(link, names, ownCodes),
+      url,
+    };
   });
   const files = linked.map((one) => ({ ...one, codes: one.codes.filter((code) => !hasOwnFile(code, one, linked)) }));
   const latest = course.created_at ? monthAfterExamsOf(course.created_at) : "";
@@ -336,8 +378,16 @@ export function examFilesOf(links: readonly FileLink[], course: CourseContext): 
   // A page can link to a file twice, and only one of the links need say when its exam was.
   const dated = new Set(files.flatMap(({ file, url }) => (!file.otherDate && file.date.length > YEAR_LENGTH ? [url] : [])));
   const settledFiles = files.filter(({ file, url }) => !file.otherDate || !dated.has(url));
+  // Another link to the same file can give the day that it was a real exam.
+  const exams = new Set(linked.map(({ url }) => url));
+  const mocks = mocksOf(
+    links.filter(({ url }) => !exams.has(url)),
+    ownCodes,
+    course.page ?? "",
+    abandoned || "",
+  );
   // A course can link to files of other courses and sites, which can have another order.
-  return [...Map.groupBy(settledFiles, ({ url }) => url.slice(0, url.lastIndexOf("/"))).values()].flatMap((folder) => {
+  const dayed = [...Map.groupBy(settledFiles, ({ url }) => url.slice(0, url.lastIndexOf("/"))).values()].flatMap((folder) => {
     const isDayFirst = digitOrderOf(folder, latest) === "day";
     return folder.flatMap(({ file, codes, url }) => {
       const { date, otherDate } = file;
@@ -348,31 +398,41 @@ export function examFilesOf(links: readonly FileLink[], course: CourseContext): 
       return codes.map((code) => ({ ...settled, code, url }));
     });
   });
+  return [...dayed, ...mocks];
 }
 
 /**
  * `files` without those that only have the year of what another page or link to the same file has the month or day of. An
  * exam and solutions in files of their own stay, since the other link can be to only one of them.
  */
-function withoutVaguerDates(files: readonly LinkedFile[]): LinkedFile[] {
-  const sameFile = Map.groupBy(files, ({ code, url }) => `${code} ${url}`);
-  return files.filter(
-    ({ code, url, date, sitting, hasPaper, hasSolution }) =>
+function withoutVaguerDates(files: readonly LinkedPaper[]): LinkedPaper[] {
+  const sameFile = Map.groupBy(
+    files.flatMap((file) => (isMock(file) ? [] : [file])),
+    ({ code, url }) => `${code} ${url}`,
+  );
+  return files.filter((file) => {
+    if (isMock(file)) return true;
+    const { code, url, date, sitting, hasPaper, hasSolution } = file;
+    return (
       !((sitting ?? (hasPaper && hasSolution)) && date.length === YEAR_LENGTH) ||
       // The re-exam of a year can be in the next one.
-      !sameFile.get(`${code} ${url}`)?.some((other) => other.date.length > YEAR_LENGTH && (sitting ?? other.date.startsWith(date))),
-  );
+      !sameFile.get(`${code} ${url}`)?.some((other) => other.date.length > YEAR_LENGTH && (sitting ?? other.date.startsWith(date)))
+    );
+  });
 }
 
 /** Files of the same exam have the same key. Without a day, only their labels tell exams apart. */
-const examKeyOf = ({ code, date, kind, variant, label }: LinkedFile) =>
-  `${code} ${date} ${kind} ${date.length === YEAR_LENGTH ? label : (variant ?? "")}`;
+const examKeyOf = (file: LinkedPaper) => {
+  if (isMock(file)) return mockKeyOf(file);
+  const { code, date, kind, variant, label } = file;
+  return `${code} ${date} ${kind} ${date.length === YEAR_LENGTH ? label : (variant ?? "")}`;
+};
 
 /**
  * The papers in `linked` that `check` can reach. A teacher can lock a module that is still listed, and an older course can
  * have the same exam open, so a file that needs a login makes way for the next one, and stays only when no other has as much.
  */
-export async function papersWithAccess(linked: readonly LinkedFile[], check: (url: string) => Promise<Access>) {
+export async function papersWithAccess(linked: readonly LinkedPaper[], check: (url: string) => Promise<Access>) {
   const files = withoutVaguerDates(linked);
   const access = new Map<string, Access>();
   const accessOf = (url: string | null) => (url === null ? undefined : access.get(url));

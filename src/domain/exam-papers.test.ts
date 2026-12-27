@@ -196,6 +196,52 @@ describe("papersOf", () => {
   });
 });
 
+const mock = (variant: string | undefined, date: string | null, overrides: Partial<ExamPaper> = {}) =>
+  paper(date, { kind: "mock-exam", variant, paper: `https://a.example/${variant}-${date}.pdf`, ...overrides });
+
+describe("papersOf with mocks", () => {
+  it("lists them after the exams, by kind, year and number", () => {
+    const papers = [
+      mock("10", null),
+      mock("2", null),
+      mock("1A", null, { kind: "mock-quiz" }),
+      mock("2", "2024"),
+      mock("1", "2024"),
+      mock("1", "2026"),
+      paper("2019-01-15"),
+    ];
+    expect(papersOf(papers, []).map((p) => [p.kind, p.date, p.variant])).toEqual([
+      ["exam", "2019-01-15", undefined],
+      ["mock-exam", "2026", "1"],
+      ["mock-exam", "2024", "1"],
+      ["mock-exam", "2024", "2"],
+      ["mock-exam", null, "2"],
+      ["mock-exam", null, "10"],
+      ["mock-quiz", null, "1A"],
+    ]);
+  });
+
+  it("takes the first source with both the paper and solutions, and never joins two", () => {
+    const solution = "https://b.example/sol.pdf";
+    const onlyPaper = mock("1", null);
+    const onlySolution = mock("1", null, { paper: null, solution });
+    const complete = mock("1", null, { paper: "https://b.example/1.pdf", solution });
+    expect(papersOf([onlyPaper, onlySolution], [])).toEqual([onlyPaper]);
+    expect(papersOf([onlyPaper, { ...complete, needsLogin: ["paper"] }, complete], [])).toEqual([complete]);
+  });
+
+  it("keeps their years away from the days of the exams", () => {
+    const parts = [part("Tentamen", "2012-01-09", 7)];
+    const early = paper("2009-01-12", { otherDate: "2012-01-09", paper: "https://a.example/090112.pdf" });
+    expect(papersOf([early, mock("1", "2008")], parts)[0]!.date).toBe("2012-01-09");
+  });
+
+  it("leaves out a real exam that a page gives as an example", () => {
+    const real = paper("2019-01-15");
+    expect(papersOf([real, mock(undefined, "2019", { paper: real.paper })], [])).toEqual([real]);
+  });
+});
+
 describe("directPaperUrl", () => {
   it("points Canvas file links at their direct download address", () => {
     expect(directPaperUrl("https://canvas.chalmers.se/courses/40888/files/5064621")).toBe(

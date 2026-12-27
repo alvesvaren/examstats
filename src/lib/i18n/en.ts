@@ -199,10 +199,16 @@ export const en = {
 
   papers: {
     title: "Old exams",
+    /** Over the list of a course that also has mock exams, or has only those. */
+    titleWithMocks: "Old exams and mock exams",
+    mockTitle: "Mock exams",
     count: (value: number) => counted(value, "old exam", "old exams"),
     countShort: (value: number) => f.count(value),
-    /** The switch between a course's exams and quizzes. */
-    kinds: { exam: "Exams", quiz: "Quizzes" },
+    /** The switch between a course's exams, quizzes and mock exams. */
+    kinds: { exam: "Exams", quiz: "Quizzes", mock: "Mock exams" },
+    /** Names a mock by its number, as in "Mock exam 1, 2024". */
+    mocks: { "mock-exam": "Mock exam", "mock-quiz": "Practice quiz" },
+    mockNote: "Written for practice, so they have no results.",
     date: "Date",
     attempts: "Attempts",
     unknownDate: "Unknown date",
