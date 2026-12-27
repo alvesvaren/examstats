@@ -143,17 +143,12 @@ const roundsOfLast = (rounds: readonly EvaluationRound[], years: number, latestY
 /** The rounds that count towards the rating when `latestYear` is the newest year with surveys. */
 export const ratedRounds = (rounds: readonly EvaluationRound[], latestYear: number) => roundsOfLast(rounds, RATING_YEARS, latestYear);
 
-/**
- * Mean overall impression per academic year, oldest first. Years with too few answers to score are left out. It goes by
- * the reported means, so a round whose chart of the answers cannot be read still counts.
- */
+/** Mean overall impression per academic year, oldest first. Years with too few answers to score are left out. */
 export function ratingTrend(rounds: readonly EvaluationRound[]): TrendPoint[] {
-  const asked = rounds.filter((r) => r.means.overall !== undefined);
-  return [...Map.groupBy(asked, (r) => r.academicYear)]
+  return [...Map.groupBy(rounds, (r) => r.academicYear)]
     .flatMap(([year, yearRounds]): TrendPoint[] => {
-      const answers = yearRounds.reduce((sum, r) => sum + r.answers, 0);
-      const rating = questionMean(yearRounds, "overall");
-      return rating !== null && answers >= MIN_SCORE_ANSWERS ? [[year, rating]] : [];
+      const scored = scoredSpread(yearRounds, "overall");
+      return scored ? [[year, scored.spread.mean]] : [];
     })
     .toSorted(([a], [b]) => a - b);
 }
@@ -161,17 +156,6 @@ export function ratingTrend(rounds: readonly EvaluationRound[]): TrendPoint[] {
 /** The trend that the course list shows, over the last {@link LIST_TREND_YEARS} academic years up to `latestYear`. */
 export const listTrend = (rounds: readonly EvaluationRound[], latestYear: number) =>
   ratingTrend(roundsOfLast(rounds, LIST_TREND_YEARS, latestYear));
-
-/** Splits a trend into runs of consecutive years, so a line breaks where a year has no rating. */
-export function yearRuns(trend: readonly TrendPoint[]): TrendPoint[][] {
-  const runs: TrendPoint[][] = [];
-  for (const point of trend) {
-    const run = runs.at(-1);
-    if (run?.at(-1)?.[0] === point[0] - 1) run.push(point);
-    else runs.push([point]);
-  }
-  return runs;
-}
 
 /** Newest round first, then by study period. */
 export const compareRounds = (a: EvaluationRound, b: EvaluationRound) =>

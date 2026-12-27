@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { meanAnswer, type EvaluationFile } from "../src/domain/evaluation.ts";
+import type { EvaluationFile } from "../src/domain/evaluation.ts";
 import type { NamesFile } from "../src/domain/names.ts";
 import { publishedPlanSchema, type DatedPlan, type PlanCourse, type ProgrammePlansFile } from "../src/domain/programme-plans.ts";
 import type { Part, ResultsFile } from "../src/domain/course-stats.ts";
@@ -58,25 +58,12 @@ const round = (
   academicYear: number,
   periods: string | null,
   answerCounts: EvaluationFile["rounds"][number]["answerCounts"],
-) => {
-  const { overall: counts } = answerCounts;
-  const mean = counts && meanAnswer(counts);
-  return {
-    code,
-    ...evalRound({
-      academicYear,
-      periods,
-      answers: counts?.reduce((sum, count) => sum + count, 0) ?? 5,
-      means: mean ? { overall: mean } : {},
-      answerCounts,
-    }),
-  };
-};
+) => ({ code, ...evalRound({ academicYear, periods, answers: 5, answerCounts }) });
 
 const evaluations: EvaluationFile = {
   fetchedAt: FETCHED_AT,
   rounds: [
-    round("TDA357", 2021, "LP2", overall(6, 0, 0, 0, 0)),
+    round("TDA357", 2021, "LP2", overall(0, 0, 0, 0, 0)),
     round("TDA357", 2022, "LP2", overall(0, 0, 2, 2, 1)),
     round("TDA357", 2023, "LP2", overall(1, 0, 0, 0, 4)),
     round("TDA357", 2024, "LP2", overall(0, 0, 0, 2, 2)),
@@ -357,13 +344,24 @@ describe("buildSnapshot", () => {
       ]);
     });
 
+    it("keeps years before the last five out of the trend, but lists their rounds", () => {
+      // The newest survey year is 2026.
+      const old = round("TDA357", 2021, "LP3", overall(0, 0, 0, 0, 9));
+      const { index, courses } = buildSnapshot(
+        { ...inputs(), evaluations: { ...evaluations, rounds: [...evaluations.rounds, old] } },
+        TODAY,
+      );
+      expect(index.courses.find((c) => c.code === "TDA357")!.trend.map(([year]) => year)).toEqual([2022, 2023, 2025]);
+      expect(courses.find((c) => c.code === "TDA357")!.evaluations.map((r) => `${r.academicYear} ${r.periods}`)).toContain("2021 LP3");
+    });
+
     it("has no rounds and no answers for a course without surveys", () => {
       expect(detailOf("ABC123").evaluations).toEqual([]);
       expect(summaryOf("ABC123")).toMatchObject({ surveyAnswers: {}, trend: [] });
     });
 
-    it("trends the rating of the last five years with enough answers, rated or not", () => {
-      // The newest survey year is 2026, so 2021 is too old. 2024 has four answers, which is too few.
+    it("trends the rating of every year with enough answers, rated or not", () => {
+      // 2021 has no answers and 2024 has four, which is too few.
       expect(summaryOf("TDA357").trend).toEqual([
         [2022, 3.8],
         [2023, 4.2],

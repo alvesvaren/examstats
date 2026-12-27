@@ -127,9 +127,6 @@ export const sv: Messages = {
     hints: HINTS,
     workloadScale: `${ANSWER_SCALE.min} för låg, ${BALANCED_WORKLOAD} lagom, ${ANSWER_SCALE.max} för hög`,
     none: "Inga kursenkäter.",
-    trend: "Helhetsintryck per läsår",
-    trendSummary: ([firstYear, firstRating], [lastYear, lastRating]) =>
-      `Helhetsintryck per läsår: ${f.score(firstRating)} ${f.academicYear(firstYear)}, ${f.score(lastRating)} ${f.academicYear(lastYear)}`,
     rounds: (count) => `${f.count(count)} omgångar`,
     answered: (answers, respondents) => `${f.count(answers)} av ${f.count(respondents)} svarade`,
     answers: (count) => counted(count, "svar", "svar"),

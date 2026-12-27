@@ -20,7 +20,6 @@ import { useMessages } from "@/hooks/use-messages";
 import { useRowLink } from "@/hooks/use-row-link";
 import { SectionTitle } from "./course-sections";
 import { ExaminerNames } from "./examiner-names";
-import { SurveyTrend } from "./survey-trend";
 
 const QUESTION_GRID = "grid grid-cols-[minmax(0,1fr)_2rem_5rem] items-center gap-x-3";
 
@@ -56,13 +55,10 @@ export function CourseSurvey({ rounds, selected, onSelect }: CourseSurveyProps) 
       {!shown.length ? (
         <p className="text-sm text-muted-foreground">{t.survey.none}</p>
       ) : (
-        <>
-          <SurveyTrend rounds={rounds} />
-          <div className="grid gap-8 md:grid-cols-2 md:gap-10">
-            <SurveyRounds rounds={rounds} shown={shown} onSelect={onSelect} />
-            <SurveySummary rounds={shown} />
-          </div>
-        </>
+        <div className="grid gap-8 md:grid-cols-2 md:gap-10">
+          <SurveyRounds rounds={rounds} shown={shown} onSelect={onSelect} />
+          <SurveySummary rounds={shown} />
+        </div>
       )}
     </section>
   );

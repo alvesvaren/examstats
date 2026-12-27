@@ -137,10 +137,6 @@ export const en = {
     hints: HINTS,
     workloadScale: `${ANSWER_SCALE.min} too low, ${BALANCED_WORKLOAD} balanced, ${ANSWER_SCALE.max} too high`,
     none: "No course surveys.",
-    /** The chart of the overall impression in each year with surveys. */
-    trend: "Overall impression per academic year",
-    trendSummary: ([firstYear, firstRating]: TrendPoint, [lastYear, lastRating]: TrendPoint) =>
-      `Overall impression per academic year: ${f.score(firstRating)} in ${f.academicYear(firstYear)}, ${f.score(lastRating)} in ${f.academicYear(lastYear)}`,
     rounds: (count: number) => `${f.count(count)} rounds`,
     answered: (answers: number, respondents: number) => `${f.count(answers)} of ${f.count(respondents)} answered`,
     answers: (count: number) => counted(count, "answer", "answers"),
