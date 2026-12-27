@@ -11,12 +11,13 @@ import {
   digitOrderOf,
   isDocument,
   isPractice,
+  isSameDate,
   mentionsExams,
-  mockKeyOf,
   pairFiles,
   readFileName,
   readMockName,
   YEAR_LENGTH,
+  yearKeyOf,
   type ExamFile,
   type LinkedMock,
   type LinkedPaper,
@@ -280,6 +281,9 @@ const MAX_YEARS_OF_USE = 5;
  */
 const monthAfterExamsOf = (date: string) => `${yearsAfter(date, 2)}-02`;
 
+/** The words before a link that say which mock it is to, as in "En andra övningstentamen" with a link on the last word. */
+const ORDINAL_BEFORE = /(?<![a-zåäö])(?:första|andra|tredje|first|second|third)\s*$/i;
+
 interface NamedLink<T extends ExamFile | MockFile> {
   file: T;
   /** The courses among those that share the page that the file or its line names. */
@@ -326,12 +330,13 @@ function codesOfLink({ column = "", line }: FileLink, names: readonly string[], 
 /** The mocks among `links`, for every course code that the course goes by or that a file's name mentions. */
 function mocksOf(links: readonly FileLink[], ownCodes: readonly string[], page: string, lastYear: string): LinkedMock[] {
   const linked = links.flatMap((link) => {
-    const names = tellingNamesOf(link);
     const said = link.names.at(-1) ?? "";
+    const [ordinal = ""] = ORDINAL_BEFORE.exec(link.line) ?? [];
+    const names = tellingNamesOf(link).map((name) => (name === said ? `${ordinal} ${name}`.trim() : name));
     const isVague = SAYS_NOTHING.test(said) || ONLY_SOLUTIONS.test(said.trim());
     const file = readMockName(names, isVague ? link.line : "");
     // Six digits can say a year after the page was in use, such as "200910ovningstenta.pdf" of October 2009.
-    const isMisread = lastYear && (file?.date ?? "") > lastYear;
+    const isMisread = lastYear && (file?.date ?? "").slice(0, YEAR_LENGTH) > lastYear;
     return file ? [{ file: isMisread ? { ...file, date: null } : file, url: link.url, ...codesOfLink(link, names, ownCodes) }] : [];
   });
   return linked.flatMap(({ codes, ...one }) =>
@@ -421,9 +426,9 @@ function withoutVaguerDates(files: readonly LinkedPaper[]): LinkedPaper[] {
   });
 }
 
-/** Files of the same exam have the same key. Without a day, only their labels tell exams apart. */
+/** Files of the same exam have the same key, and so do mocks of a year. Without a day, only their labels tell exams apart. */
 const examKeyOf = (file: LinkedPaper) => {
-  if (isMock(file)) return mockKeyOf(file);
+  if (isMock(file)) return yearKeyOf(file);
   const { code, date, kind, variant, label } = file;
   return `${code} ${date} ${kind} ${date.length === YEAR_LENGTH ? label : (variant ?? "")}`;
 };
@@ -443,7 +448,11 @@ export async function papersWithAccess(linked: readonly LinkedPaper[], check: (u
       examKeyOf,
     );
     const usable = existing.filter((file) => {
-      const others = accessOf(file.url) === "login" ? (openByExam.get(examKeyOf(file)) ?? []) : [];
+      const open = accessOf(file.url) === "login" ? (openByExam.get(examKeyOf(file)) ?? []) : [];
+      // A page can have several mocks with the same number, so only another page has a copy.
+      const others = open.filter(
+        (other) => !isMock(file) || !isMock(other) || (other.page !== file.page && isSameDate(other.date, file.date)),
+      );
       return !(["hasPaper", "hasSolution"] as const).every((part) => !file[part] || others.some((other) => other[part]));
     });
     const papers = pairFiles(usable);

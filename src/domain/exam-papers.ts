@@ -20,7 +20,7 @@ export type RealKind = (typeof REAL_KINDS)[number];
 export type MockKind = (typeof MOCK_KINDS)[number];
 
 export const examPaperSchema = z.object({
-  /** Null when the source does not say when the exam was. A mock has at most the year that it was written for. */
+  /** Null when the source does not say when the exam was. A mock has the year it was written for, and its day only when the course has others like it from that year. */
   date: paperDate.nullable(),
   /** The other day that a name such as "180820" can mean, or one with two years. It counts when only that day had an exam. */
   otherDate: z.iso.date().optional(),
@@ -118,6 +118,7 @@ export function directPaperUrl(url: string): string {
 const FULL_DATE_LENGTH = 10;
 /** The length of a date without its day, such as "2026-01". */
 const MONTH_LENGTH = 7;
+const YEAR_LENGTH = 4;
 
 const has = ({ paper, solution }: ExamPaper) => Number(paper !== null) + Number(solution !== null);
 
@@ -275,22 +276,38 @@ const withDirectUrls = (paper: ExamPaper): ExamPaper => ({
   solution: paper.solution === null ? null : directPaperUrl(paper.solution),
 });
 
+/** A paper of one course, with the source that has it. */
+type OwnPaper = Omit<SourcedPaper, "code">;
+
+/** Whether `mock` has a number but no year, and one other source has the only mock with its number that has a year. */
+function isDatedElsewhere({ date, kind, variant, source }: OwnPaper, mocks: readonly OwnPaper[]): boolean {
+  if (date !== null || !variant) return false;
+  const [dated, ...others] = mocks.filter((other) => other.date !== null && other.kind === kind && other.variant === variant);
+  return dated !== undefined && others.length === 0 && dated.source !== source;
+}
+
 /**
  * One of each mock among `papers`: the first with both the paper and solutions, best without a login. Teachers reuse the
- * numbers for new mocks, so the solutions of one source never go with the paper of another.
+ * numbers for new mocks, so the solutions of one source never go with the paper of another, and all stay when a source has
+ * several with the same number and date.
  */
-const mocksOf = (papers: readonly ExamPaper[]): ExamPaper[] =>
+const mocksOf = (papers: readonly OwnPaper[]): OwnPaper[] =>
   [...Map.groupBy(papers, ({ date, kind, variant = "" }) => `${date} ${kind} ${variant}`).values()]
     .flatMap((same) => {
+      if (new Set(same.map(({ source }) => source)).size < same.length) return same;
       const complete = same.filter((paper) => has(paper) === PAPER_LINKS.length);
       return complete.find((paper) => !paper.needsLogin) ?? complete[0] ?? same[0] ?? [];
     })
+    .filter((mock, _, all) => !isDatedElsewhere(mock, all))
     .toSorted(
       (a, b) =>
         a.kind.localeCompare(b.kind) ||
-        (b.date ?? "").localeCompare(a.date ?? "") ||
-        (a.variant ?? "").localeCompare(b.variant ?? "", "sv", { numeric: true }),
+        yearOf(b).localeCompare(yearOf(a)) ||
+        (a.variant ?? "").localeCompare(b.variant ?? "", "sv", { numeric: true }) ||
+        (b.date ?? "").localeCompare(a.date ?? ""),
     );
+
+const yearOf = ({ date }: OwnPaper) => date?.slice(0, YEAR_LENGTH) ?? "";
 
 /**
  * A course's papers. Its exams and quizzes come first, newest first and those without a date last, with one per exam. When
@@ -298,14 +315,16 @@ const mocksOf = (papers: readonly ExamPaper[]): ExamPaper[] =>
  * first that has it. A link that needs a login only shows when no source has an open one. Its mocks come after, by kind,
  * year and number.
  */
-export function papersOf(papers: readonly ExamPaper[], parts: readonly Part[]): ExamPaper[] {
+export function papersOf(papers: readonly OwnPaper[], parts: readonly Part[]): ExamPaper[] {
   // The year of a mock says nothing of the days of the exams.
   const { mock = [], real = [] } = Object.groupBy(papers, (paper) => (isMock(paper) ? "mock" : "real"));
-  const exams = realPapersOf(real, parts);
+  const exams = realPapersOf(real.map(withoutSource), parts);
   // Teachers also hand out a real exam as an example.
   const links = new Set(real.map(linkOf));
-  return [...exams, ...mocksOf(mock.filter((paper) => !links.has(linkOf(paper))))].map(withDirectUrls);
+  return [...exams, ...mocksOf(mock.filter((paper) => !links.has(linkOf(paper)))).map(withoutSource)].map(withDirectUrls);
 }
+
+const withoutSource = ({ source: _, ...paper }: OwnPaper): ExamPaper => paper;
 
 function realPapersOf(papers: readonly ExamPaper[], parts: readonly Part[]): ExamPaper[] {
   const info = papers.some((paper) => paper.sitting && paper.date) ? examDays(parts) : undefined;

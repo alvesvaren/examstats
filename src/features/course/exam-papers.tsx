@@ -10,6 +10,7 @@ import type { ExaminersByDay } from "@/domain/examiners";
 import { gradesOfPaper, isMock, linkOf, listOf, PAPER_LISTS, type ExamPaper, type MockKind, type PaperList } from "@/domain/exam-papers";
 import { attemptsOf, passRateOf, type GradeCounts } from "@/domain/grades";
 import { useMessages } from "@/hooks/use-messages";
+import type { Messages } from "@/lib/i18n/en";
 import { SectionTitle } from "./course-sections";
 import { ExaminerNames } from "./examiner-names";
 import { PaperLinks } from "./paper-links";
@@ -65,7 +66,7 @@ export function ExamPapers({ papers, parts, examiners, selected, list: picked, o
           size="sm"
           value={list}
           onValueChange={(value) => onList(lists.find((one) => one === value) ?? list)}
-          className="mb-3"
+          className="mb-3 flex-wrap"
         >
           {lists.map((one) => (
             <ToggleItem key={one} value={one}>
@@ -93,6 +94,7 @@ function PaperTable({ papers, parts, examiners, selected }: PaperTableProps) {
   const examinersOf = ({ kind, date }: ExamPaper) => (kind === "exam" && date && examiners[date]) || [];
   // An older exam picked in the timeline shows too, after the newest ones.
   const shown = papers.filter((paper, index) => expanded || index < MAX_COLLAPSED || isSelected(paper));
+  const mockNames = mockNamesOf(papers.filter(isMock), t);
   const examinerTitle = shown.some((paper) => examinersOf(paper).length > 0) && t.course.examiner(1);
   return (
     <>
@@ -112,7 +114,7 @@ function PaperTable({ papers, parts, examiners, selected }: PaperTableProps) {
       <ul className="flex flex-col text-sm tabular-nums">
         {shown.map((paper) => {
           const key = `${paper.date} ${paper.variant} ${linkOf(paper)}`;
-          if (isMock(paper)) return <MockRow key={key} mock={paper} />;
+          if (isMock(paper)) return <MockRow key={key} mock={paper} name={mockNames.get(paper) ?? ""} />;
           return (
             <PaperRow
               key={key}
@@ -133,11 +135,23 @@ function PaperTable({ papers, parts, examiners, selected }: PaperTableProps) {
   );
 }
 
-function MockRow({ mock }: { mock: ExamPaper & { kind: MockKind } }) {
-  const t = useMessages();
-  // "Mock exam 1, 2024", but "Mock exam 2024" without a number.
-  const numbered = [t.papers.mocks[mock.kind], mock.variant].filter(Boolean).join(" ");
-  const name = [numbered, mock.date].filter(Boolean).join(mock.variant ? ", " : " ");
+type Mock = ExamPaper & { kind: MockKind };
+
+/** "Mock exam 1, 2024", but "Mock exam 2024" without a number. */
+function mockNameOf({ kind, variant, date }: Mock, t: Messages): string {
+  const numbered = [t.papers.mocks[kind], variant].filter(Boolean).join(" ");
+  return [numbered, date && t.format.partialDate(date)].filter(Boolean).join(variant ? ", " : " ");
+}
+
+/** The name of each mock. When a site says nothing that tells some apart, they count up, as in "Mock exam 1 (2)". */
+function mockNamesOf(mocks: readonly Mock[], t: Messages): ReadonlyMap<ExamPaper, string> {
+  const byName = Map.groupBy(mocks, (mock) => mockNameOf(mock, t));
+  return new Map(
+    [...byName].flatMap(([name, same]) => same.map((mock, i): [Mock, string] => [mock, same.length > 1 ? `${name} (${i + 1})` : name])),
+  );
+}
+
+function MockRow({ mock, name }: { mock: Mock; name: string }) {
   return (
     <li className={cn(MOCK_GRID, "border-b py-2")}>
       <span>{name}</span>

@@ -23,13 +23,17 @@ export interface ExamFile {
 
 /** A mock exam or a mock quiz, which a teacher wrote for practice and nobody has sat. */
 export interface MockFile {
-  /** The year it was written for, or null when nothing says. */
+  /** The day, month or year that its names say, or null when they say none. `pairFiles` keeps only the year when that tells it apart. */
   date: string | null;
   kind: MockKind;
   hasPaper: boolean;
   hasSolution: boolean;
   /** Its number, as in "1" and "2A". */
   variant?: string;
+  /** Whether only the line before its link names it, as in "Övningstenta med lösningar". */
+  isOnLine?: true;
+  /** Whether its names say that it lacks the solutions, as in "tenta 1 w/o answers". Another copy then has them. */
+  isWithoutSolution?: true;
   otherDate?: never;
   sitting?: never;
 }
@@ -133,9 +137,10 @@ const TRIAL_EXAM = /(?<![a-z])trial[-_ ]*exam/;
 const YEAR_BEFORE_EXAM = /^(1\d|2\d)[-_ ](?:re-?)?(?:exam|tenta)/;
 /** Says that the date of a line is not that of its exam, as in "Dec 10: went through last year's exam". */
 const LAST_YEARS = /last year|förra året/i;
+/** Says that a file lacks the solutions, as in "utan facit" and "w/o answers". */
+const WITHOUT_SOLUTION = /(without|w\/o|utan|inga|ingen|ej|no)[-_ ]*(lös|los|l_s|svar|facit|sol|ans)[a-zåäö]*/;
 /** The solutions or formulas that a file says it lacks or comes with, which are no reason to take it for something else. */
-const ASIDE =
-  /(without|w\/o|utan|inga|ingen|ej|no)[-_ ]*(lös|los|l_s|svar|facit|sol|ans)[a-zåäö]*|(med|with|and|och|inkl)[-_ ]*form(el|ul)[-_ ]?[a-zåäö]*/g;
+const ASIDE = new RegExp(`${WITHOUT_SOLUTION.source}|(med|with|and|och|inkl)[-_ ]*form(el|ul)[-_ ]?[a-zåäö]*`, "g");
 const SOLUTION =
   /(l(ö|oe|o|_|o_)?sn(ing)?|solution|(?<![a-z])soln?s?(?![a-z])|(?<![a-z])l(ö|oe?)s(?![a-zåäö])|(?<![a-z])lsgt?(?![a-z])|(?<!un)solved|rättningsmall|svar|facit|(?<![a-z])ans(?=wer|[^a-z]|$))[a-zåäö]*/g;
 const EXAM =
@@ -432,12 +437,18 @@ const NOT_ONE_MOCK = /tentor|amina|duggor|exams(?!ol)|quizz|examin|examensarb|up
 /** Files that name a mock without being one, or with only a part of it. */
 const NOT_A_MOCK =
   /samling|derivat|(?:tentamens|examens)[-_ ]*(?:uppg|fråg|problem)|demonstration|partiell|partial|formel|formula|instru[ck]tion|(?<![a-z])info/;
+/** The digits of a number up to 19, since larger ones are years, and its letter. Two digits right after a word are a year too. */
+const NUMBER = "0?(?<number>(?:(?<=[-_ .]|nr)1)?\\d(?:[a-d](?![a-zåäö]))?)";
+/** What makes the number before it a day, as in "12 maj", "12:e maj" and "12 05 2023". */
+const REST_OF_DATE = `[/.:o]\\d|-\\d\\d|(?::?[ae])?[-_ ]+(?:${MONTH_NAMES})(?![a-zåäö])|(?<=\\d\\d)[-_. ]\\d\\d[-_. ]20\\d\\d`;
 /** The number of a mock, right after the words for it or after its year: "exempeltenta 1", "Övningsdugga 2A" and "demo_exam_HT26_1". */
 const MOCK_NUMBER = new RegExp(
-  `^[-_ ]*(?:(?:[hv]t?[-_ ]?\\d\\d|20\\d\\d)[-_ ]+)?(?:nr[-_. ]*)?(?:(?<number>\\d(?:[a-d](?![a-zåäö]))?)(?!\\d|[/.:o]\\d|[-_ ]+(?:${MONTH_NAMES})(?![a-zåäö]))|(?<=[-_ ])(?<letter>[a-d])(?![a-zåäö\\d])|(?<roman>iii?(?![a-zåäö])|i$))`,
+  `^[-_ ]*(?:(?:[hv]t?[-_ ]?\\d\\d|20\\d\\d)[-_ ]+)?(?:nr[-_. ]*)?(?:${NUMBER}(?!\\d|${REST_OF_DATE})|(?<=[-_ ])(?<letter>[a-d])(?![a-zåäö\\d])|(?<roman>iii?(?![a-zåäö])|i$))`,
 );
 /** "solutionv2" is the second version of the solutions. */
-const SOLUTION_NUMBER = new RegExp(`(?:${SOLUTION.source})[-_ ]*(?<!v)(\\d(?:[a-d](?![a-zåäö]))?)(?!\\d)`);
+const SOLUTION_NUMBER = new RegExp(`(?:${SOLUTION.source})[-_ ]*(?<!v)${NUMBER}(?!\\d)`);
+/** The number of a mock in words right before those for it, as in "En andra övningstentamen". */
+const ORDINALS = [/(?:första|first)[-_ ]*$/, /(?:andra|second)[-_ ]*$/, /(?:tredje|third)[-_ ]*$/];
 
 /** "Lösningar till exempelduggan finns här", which is a link to the solutions. */
 const SOLUTIONS_TO = new RegExp(`(?:${SOLUTION.source}) (?:till|to|for|för|på)(?: the| en| a)? $`);
@@ -466,11 +477,12 @@ function mockIn(text: string): NamedMock | undefined {
   if (!match) return undefined;
   const rest = text.slice(match.index + match[0].length);
   const start = text.slice(0, match.index);
+  const ordinal = ORDINALS.findIndex((word) => word.test(start)) + 1;
   return {
     kind: /dugg|quiz/.test(match[0]) ? "mock-quiz" : "mock-exam",
     start,
     rest,
-    number: numberAt(rest),
+    number: numberAt(rest) ?? (ordinal > 0 ? String(ordinal) : undefined),
   };
 }
 
@@ -480,7 +492,7 @@ function mockNumberIn(name: string): string | undefined {
   return (
     mockIn(name)?.number ??
     (test ? numberAt(name.slice(test.index + test[0].length)) : undefined) ??
-    SOLUTION_NUMBER.exec(name)?.at(-1)?.toUpperCase()
+    SOLUTION_NUMBER.exec(name)?.groups?.number?.toUpperCase()
   );
 }
 
@@ -501,17 +513,25 @@ export function readMockName(fileNames: readonly string[], line = ""): MockFile 
   const before = inLine && !mentionsExams(inLine.rest) ? inLine : undefined;
   const mock = named[0] ?? before;
   if (!mock) return null;
-  const variant = names.toReversed().map(mockNumberIn).find(Boolean) ?? before?.number;
-  const date = dateOf(names).date ?? termYearIn(all) ?? (before && (onlyDateIn(line) ?? termYearIn(plainName(line))));
+  const { date: day, otherDate } = dateOf(names);
+  // Digits that can mean two days say only the year.
+  const ownDate = otherDate ? day?.slice(0, YEAR_LENGTH) : day;
+  const date = ownDate ?? termYearIn(all) ?? (before && (onlyDateIn(line) ?? termYearIn(plainName(line)))) ?? null;
+  const numbers = [...names.toReversed().map(mockNumberIn), before?.number];
+  const variant = numbers.find(Boolean);
   const isSolution = all.search(SOLUTION) >= 0;
   const isTogether = isSolution ? TOGETHER.test(all) || INCLUDED.test(all) : before && LINE_TOGETHER.test(before.rest);
   const hasSolution = isSolution || (before !== undefined && (before.rest.search(SOLUTION) >= 0 || SOLUTIONS_TO.test(before.start)));
+  // In "ovningstent1dec18" the digit is the number, and not the day.
+  const isNumberAsDay = date !== null && Number(date.slice(MONTH_LENGTH + 1)) === Number(variant);
   return {
-    date: date?.slice(0, YEAR_LENGTH) ?? null,
+    date: isNumberAsDay ? date.slice(0, MONTH_LENGTH) : date,
     kind: mock.kind,
     ...(variant && { variant }),
     hasPaper: !hasSolution || Boolean(isTogether),
     hasSolution,
+    ...(named.length === 0 && { isOnLine: true }),
+    ...(fileNames.some((name) => WITHOUT_SOLUTION.test(name.toLowerCase())) && { isWithoutSolution: true }),
   };
 }
 
@@ -534,11 +554,19 @@ export interface LinkedMock extends MockFile {
 
 export type LinkedPaper = LinkedFile | LinkedMock;
 
+/** The key of a mock with only the year of its date, which is all that some pages say. */
+export const yearKeyOf = ({ code, date, kind, variant = "" }: Pick<SourcedPaper, "code" | "date" | "kind" | "variant">) =>
+  `${code} ${date?.slice(0, YEAR_LENGTH)} ${kind} ${variant}`;
+
+/** Whether two dates can be the same one, when one of them can lack its day or month. */
+export const isSameDate = (a: string | null, b: string | null) =>
+  a === b || (a !== null && b !== null && (a.startsWith(b) || b.startsWith(a)));
+
 /** Mocks of a course with the same key are the same one. */
-export const mockKeyOf = ({ code, date, kind, variant = "" }: LinkedMock) => `${code} ${date} ${kind} ${variant}`;
+const mockKeyOf = ({ code, date, kind, variant = "" }: LinkedMock) => `${code} ${date} ${kind} ${variant}`;
 
 /**
- * Whether `solution` can be of `paper` on the same page. Solutions often lack the number or the year, and the first mock
+ * Whether `solution` can be of `paper` on the same page. Solutions often lack the number or the day, and the first mock
  * often gets its number only when there is a second one.
  */
 const canBeOf = (solution: LinkedMock, paper: LinkedMock) => {
@@ -546,12 +574,49 @@ const canBeOf = (solution: LinkedMock, paper: LinkedMock) => {
   return (
     solution.kind === paper.kind &&
     (isNumber || !solution.variant || (solution.variant === "1" && !paper.variant)) &&
-    (solution.date === paper.date || solution.date === null || (paper.date === null && isNumber && solution.variant !== undefined))
+    (solution.date === null || (paper.date === null && isNumber && solution.variant !== undefined) || isSameDate(solution.date, paper.date))
   );
 };
 
+/** `files` with the number and the day that any link to the same file says. */
+function withAllSaid(files: readonly LinkedMock[]): LinkedMock[] {
+  const links = Map.groupBy(files, ({ code, kind, url }) => `${code} ${kind} ${url}`);
+  return files.map((file) => {
+    const same = links.get(`${file.code} ${file.kind} ${file.url}`) ?? [];
+    const variant = file.variant ?? same.find((other) => other.variant)?.variant;
+    const [date = null] = same
+      .flatMap((other) => (other.date?.startsWith(file.date ?? "") ? [other.date] : []))
+      .toSorted((a, b) => b.length - a.length);
+    return { ...file, date, ...(variant && { variant }) };
+  });
+}
+
+/** The files of one page. When a paper has a copy without solutions, the only other copy has them. */
+function withSolutionsSaid(files: readonly LinkedMock[]): LinkedMock[] {
+  const without = files.filter((file) => file.hasPaper && file.isWithoutSolution);
+  const links = new Set(without.map(({ url }) => url));
+  const others = files.filter(({ hasPaper, url }) => hasPaper && !links.has(url));
+  const copies = new Map(
+    without.flatMap((file) => {
+      const same = others.filter(
+        ({ kind, variant, date }) => kind === file.kind && variant === file.variant && (file.date === null || isSameDate(file.date, date)),
+      );
+      return new Set(same.map(({ url }) => url)).size === 1 ? [[file, same[0]!] as const] : [];
+    }),
+  );
+  const solved = new Set([...copies.values()].map(({ url }) => url));
+  return files.map((file) => ({
+    ...file,
+    date: copies.get(file)?.date ?? file.date,
+    hasSolution: file.hasSolution || solved.has(file.url),
+  }));
+}
+
+type PageMock = Omit<SourcedPaper, "source"> & Pick<LinkedMock, "page">;
+
 /** The mocks that one page has of a course. */
-function mocksOfPage(files: readonly LinkedMock[]): Omit<SourcedPaper, "source">[] {
+function mocksOfPage(linked: readonly LinkedMock[]): PageMock[] {
+  const files = withSolutionsSaid(linked);
   const papers = new Map(files.filter(({ hasPaper }) => hasPaper).map((file) => [mockKeyOf(file), file]));
   const [exact = [], partly = []] = [true, false].map((isExact) =>
     files.filter((file) => (file.hasPaper || papers.has(mockKeyOf(file))) === isExact),
@@ -560,32 +625,58 @@ function mocksOfPage(files: readonly LinkedMock[]): Omit<SourcedPaper, "source">
     const [paper, ...others] = [...papers.values()].filter((one) => canBeOf(file, one));
     return paper && others.length === 0 ? { ...file, date: paper.date, variant: paper.variant } : file;
   });
-  return [...Map.groupBy([...exact, ...placed], mockKeyOf).values()].map((same) => {
-    const { code, date, kind, variant } = same[0]!;
-    const both = same.find((file) => file.hasPaper && file.hasSolution)?.url;
-    // A page can have a mock 1 for each of several quizzes, and then nothing says whose the solutions are.
-    const isUnclear = new Set(same.flatMap((file) => (file.hasSolution ? [] : [file.url]))).size > 1;
-    return {
-      code,
-      date,
-      kind,
-      ...(variant && { variant }),
-      paper: same.find((file) => !file.hasSolution)?.url ?? both ?? null,
-      solution: (isUnclear ? undefined : same.find((file) => !file.hasPaper)?.url) ?? both ?? null,
-    };
+  return [...Map.groupBy([...exact, ...placed], mockKeyOf).values()].flatMap((same) => {
+    const { code, date, kind, variant, page } = same[0]!;
+    const urlsOf = (hasPaper: boolean, hasSolution: boolean) => [
+      ...new Set(same.flatMap((file) => (file.hasPaper === hasPaper && file.hasSolution === hasSolution ? [file.url] : []))),
+    ];
+    const mock = { code, date, kind, ...(variant && { variant }), page };
+    const [alone, together] = [urlsOf(true, false), urlsOf(true, true)];
+    // A page can have a mock 1 for each of several quizzes. Only the line of the solutions then says whose they are.
+    if (alone.length > 1 || together.length > 1) {
+      const isAfter = (url: string) => (file: LinkedMock, i: number) =>
+        !file.hasPaper && file.isOnLine && files.slice(0, i).findLast(({ hasPaper }) => hasPaper)?.url === url;
+      return [
+        ...alone.map((url) => ({ ...mock, paper: url, solution: files.find(isAfter(url))?.url ?? null })),
+        ...together.map((url) => ({ ...mock, paper: url, solution: url })),
+      ];
+    }
+    const [both = null] = together;
+    return [{ ...mock, paper: alone[0] ?? both, solution: urlsOf(false, true)[0] ?? both }];
+  });
+}
+
+const isComplete = ({ paper, solution }: PageMock) => paper !== null && solution !== null;
+
+/** `mocks` with the month or day that another page says, when that page and the others have only one of the same year and number. */
+function withExactDates(mocks: readonly PageMock[]): PageMock[] {
+  const sameYear = Map.groupBy(mocks, yearKeyOf);
+  return mocks.map((mock) => {
+    const same = sameYear.get(yearKeyOf(mock)) ?? [];
+    const [date, ...others] = new Set(same.flatMap((other) => (other.date !== mock.date && other.date ? [other.date] : [])));
+    const isOnPage = same.some((other) => other.page === mock.page && other.date === date);
+    return date && mock.date && others.length === 0 && !isOnPage && date.startsWith(mock.date) ? { ...mock, date } : mock;
   });
 }
 
 /**
- * One paper per mock: the first page's with both the paper and its solutions, or else the first page's. Teachers write new
- * mocks under the same numbers, so a paper never goes with the solutions on another page.
+ * The mocks of every page, once each: those of the first page with both a paper and its solutions, or else of the first
+ * page. Teachers write new mocks under the same numbers, so a paper never goes with the solutions on another page.
  */
-const pairMocks = (files: readonly LinkedMock[]): Omit<SourcedPaper, "source">[] => {
-  const mocks = [...Map.groupBy(files, ({ code, page }) => `${code} ${page}`).values()].flatMap(mocksOfPage);
-  return [...Map.groupBy(mocks, ({ code, date, kind, variant }) => `${code} ${date} ${kind} ${variant}`).values()].flatMap(
-    (same) => same.find(({ paper, solution }) => paper && solution) ?? same[0] ?? [],
-  );
-};
+function pairMocks(files: readonly LinkedMock[]): Omit<SourcedPaper, "source">[] {
+  const pages = Map.groupBy(withAllSaid(files), ({ code, page }) => `${code} ${page}`);
+  const listed = withExactDates([...pages.values()].flatMap(mocksOfPage));
+  const sameNumber = Map.groupBy(listed, ({ code, date, kind, variant }) => `${code} ${date} ${kind} ${variant}`);
+  const mocks = [...sameNumber.values()].flatMap((same) => {
+    const copies = [...Map.groupBy(same, ({ page }) => page).values()];
+    return copies.find((page) => page.some(isComplete)) ?? copies[0] ?? [];
+  });
+  const sameYear = Map.groupBy(mocks, yearKeyOf);
+  return mocks.map(({ page: _, ...mock }) => {
+    const isOnly = sameYear.get(yearKeyOf(mock))?.length === 1;
+    return isOnly ? { ...mock, date: mock.date?.slice(0, YEAR_LENGTH) ?? null } : mock;
+  });
+}
 
 /** One paper per exam and per mock among `files`. */
 export const pairFiles = (files: readonly LinkedPaper[]): Omit<SourcedPaper, "source">[] => [
