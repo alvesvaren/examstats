@@ -1,7 +1,7 @@
 /** Reads the exam archives that teachers and students keep in public GitHub repositories, from each repository's list of files. */
 import { z } from "zod";
 import { fetchJson } from "../http.ts";
-import { courseCodesIn, knownDate, pairFiles, readFileName, type LinkedFile } from "./file-name.ts";
+import { courseCodesIn, knownDate, pairFiles, readFileName, type LinkedFile, type LinkedMock } from "./file-name.ts";
 import type { ExamSource } from "./source.ts";
 
 const treeSchema = z.object({ truncated: z.literal(false), tree: z.array(z.object({ path: z.string(), type: z.string() })) });
@@ -18,7 +18,8 @@ async function listFiles(repository: string): Promise<string[]> {
 const linkTo = (repository: string, path: string) =>
   `https://github.com/${repository}/blob/HEAD/${path.split("/").map(encodeURIComponent).join("/")}`;
 
-type ReadPath = (path: string) => Omit<LinkedFile, "url">[];
+type PathFile = Omit<LinkedFile, "url"> | Omit<LinkedMock, "url">;
+type ReadPath = (path: string) => PathFile[];
 
 const exam = (
   codes: readonly string[],
@@ -26,6 +27,9 @@ const exam = (
   hasSolution: boolean,
   extra?: Partial<Omit<LinkedFile, "url">>,
 ): Omit<LinkedFile, "url">[] => codes.map((code) => ({ code, date, kind: "exam", hasPaper: !hasSolution, hasSolution, ...extra }));
+
+const mockExam = (codes: readonly string[], date: string, extra?: Partial<Omit<LinkedMock, "url">>): Omit<LinkedMock, "url">[] =>
+  codes.map((code) => ({ code, date, kind: "mock-exam", hasPaper: true, hasSolution: false, page: "", ...extra }));
 
 const githubSource = (name: string, repository: string, readPath: ReadPath): ExamSource => ({
   name,
@@ -39,14 +43,17 @@ const OFFICIAL = /off\w*al/;
 
 /**
  * "exams/DIT392/2023-08-17/Combined-TDA384_DIT392-230817-official.pdf". Answers that are not official are what a student
- * handed in, and are left out.
+ * handed in, and are left out. A practice exam has a day that does not exist, as in "2023-03-99".
  */
 export const readSkipPath: ReadPath = (path) => {
   const [, year, month, day, content, rest = ""] = SKIP_PATH.exec(path) ?? [];
-  if (!year || rest.includes("practice") || (content !== "Exam" && !OFFICIAL.test(rest))) return [];
-  const [codes = ""] = rest.split("-");
-  return exam(courseCodesIn(codes.replaceAll("_", " ")), knownDate(year, month, day), content !== "Exam", {
-    hasPaper: content !== "Answer",
+  if (!year) return [];
+  const codes = courseCodesIn((rest.split("-")[0] ?? "").replaceAll("_", " "));
+  const isAnswer = content === "Answer";
+  if (rest.includes("practice")) return mockExam(codes, year, { hasPaper: !isAnswer, hasSolution: content !== "Exam" });
+  if (content !== "Exam" && !OFFICIAL.test(rest)) return [];
+  return exam(codes, knownDate(year, month, day), content !== "Exam", {
+    hasPaper: !isAnswer,
   });
 };
 
@@ -91,8 +98,12 @@ export const readPythonPath: ReadPath = (path) => {
 const ADVANCED_PYTHON = ["DAT515", "DAT516", "DAT690"];
 const ADVANCED_PYTHON_PATH = /^exams\/(exam|solutions)_(\d{4})_(\d\d)\.(pdf|py)$/;
 
-/** "exams/exam_2026_08.pdf" and "exams/solutions_2026_08.py". */
+const ADVANCED_PYTHON_DEMO = /^exams\/demo_exam_[HV]T(\d\d)_(\d)\.md$/;
+
+/** "exams/exam_2026_08.pdf", "exams/solutions_2026_08.py" and "exams/demo_exam_HT26_1.md", a mock. */
 export const readAdvancedPythonPath: ReadPath = (path) => {
+  const [, demoYear, variant] = ADVANCED_PYTHON_DEMO.exec(path) ?? [];
+  if (demoYear) return mockExam(ADVANCED_PYTHON, `20${demoYear}`, { variant });
   const [, content, year, month] = ADVANCED_PYTHON_PATH.exec(path) ?? [];
   return year ? exam(ADVANCED_PYTHON, knownDate(year, month), content === "solutions") : [];
 };
@@ -107,8 +118,17 @@ const monthlyPapers =
 
 /** "previous_exams/exam_2024-08/exam_2024-08.md". The repository also has problems for exams to come, which stay unlinked. */
 export const readScientificPythonPath = monthlyPapers("DAT171", /^previous_exams\/exam_[\d-]+\/exam_(\d{4})-(\d\d)\.md$/);
-/** "Exam/2024-03/Solution_2024-03.pdf". Most solutions are one file per problem, and those are left out. */
-export const readDslPath = monthlyPapers("DAT326", /^Exam\/[\d-]+\/(?:Exam|Sol\w*)[-_](\d{4})[-_](\d\d)(?:\.lhs)?\.pdf$/);
+const DSL_PRACTICE = /^Exam\/(\d{4})-Practice\/PracticeExam\.pdf$/;
+const readDslExam = monthlyPapers("DAT326", /^Exam\/[\d-]+\/(?:Exam|Sol\w*)[-_](\d{4})[-_](\d\d)(?:\.lhs)?\.pdf$/);
+
+/**
+ * "Exam/2024-03/Solution_2024-03.pdf", or "Exam/2016-Practice/PracticeExam.pdf", a mock. Most solutions are one file
+ * per problem, and those are left out.
+ */
+export const readDslPath: ReadPath = (path) => {
+  const year = DSL_PRACTICE.exec(path)?.[1];
+  return year ? mockExam(["DAT326"], year) : readDslExam(path);
+};
 /** "lout/assets/exams/2026-03-solved.pdf", or in a folder of its own before 2016. */
 export const readAfpPath = monthlyPapers("TDA342", /^lout\/assets\/exams\/(?:[\d-]+\/)?(\d{4})-(\d\d)(?:-solved)?\.pdf$/);
 

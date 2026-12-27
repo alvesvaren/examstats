@@ -71,6 +71,46 @@ const datesOf = (names: string[], created_at?: string) =>
     { course_code: "TMV211", name: "", created_at },
   ).map((f) => f.date);
 
+const papersOn = (html: string, course_code: string) => examFilesOf(linksOfText(html, "Tentor", SITE), { course_code, name: "" });
+
+describe("mock exams on Canvas", () => {
+  it("reads each with its solutions, which the line before the link names", () => {
+    // From a page of MVE780.
+    const html = `<h3>Övningstentor</h3>
+      <ul><li><a class="instructure_file_link" href="/courses/36/files/11?wrap=1">Övningstenta 1</a> <a href="/courses/36/files/12">Lösningar</a></li>
+      <li><a href="/courses/36/files/21">Övningstenta 2</a> <a href="/courses/36/files/22">Lösningar</a></li></ul>
+      <p><a title="MVE770:MVE780 Övningsdugga 1A.pdf" href="/courses/36/files/31">Övningsdugga 1A</a>, <a title="Formler.pdf" href="/courses/36/files/32">Formler</a></p>`;
+    const papers = pairFiles(papersOn(html, "MVE780")).filter((p) => p.code === "MVE780");
+    expect(papers.map(({ kind, variant, paper, solution }) => [kind, variant, paper, solution])).toEqual([
+      ["mock-exam", "1", fileUrl(11, 36), fileUrl(12, 36)],
+      ["mock-exam", "2", fileUrl(21, 36), fileUrl(22, 36)],
+      ["mock-quiz", "1A", fileUrl(31, 36), null],
+    ]);
+  });
+
+  it("keeps the real exams that teachers list as practice exams", () => {
+    // From the modules of EDA452.
+    const html = module(
+      "Övningstentor med lösningar",
+      item("attachment Attachment_1", "EDA433_EDA452_DIT792_Tentamen_2025_01_18_utan_lösningar.pdf"),
+      item("attachment Attachment_2", "Tentamen_2023_04_03_med_lösning.pdf"),
+      item("attachment Attachment_3", "Exempeltentamen1.pdf"),
+      item("attachment Attachment_4", "Exempel tentamensuppgifter maskininstruktioner.pdf"),
+    );
+    const read = examFilesOf(itemsOfModules(html, `${SITE}/courses/41345`).files, { course_code: "EDA452", name: "" });
+    expect(read.filter((f) => f.code === "EDA452").map((f) => [f.kind, f.date, f.hasSolution])).toEqual([
+      ["exam", "2025-01-18", false],
+      ["exam", "2023-04-03", true],
+      ["mock-exam", null, false],
+    ]);
+  });
+
+  it("takes a file that another link dates for the real exam that it is", () => {
+    const html = `<p>${linkTo(1, "Tentamen 2023-01-10")}</p><p>Övningstenta: ${linkTo(1, "här")}</p>`;
+    expect(papersOn(html, "MVE780").map((f) => [f.kind, f.date])).toEqual([["exam", "2023-01-10"]]);
+  });
+});
+
 describe("examFilesOf", () => {
   const course = { course_code: "TDA357 / DIT622", name: "Databaser" };
   const read = (names: string[], context = "", line = "") =>
@@ -103,7 +143,7 @@ describe("examFilesOf", () => {
 
   it("reads the line when the link says nothing itself", () => {
     expect(read(["Länk", "pdf-fil"], "", "MVE635-tenta 2 juni 2023 med lösningar")[0]).toEqual(["TDA357", "2023-06-02", true, true]);
-    expect(read(["Länk", "pdf-fil"], "", "Övningstenta 27 april 2024 med lösningar")).toEqual([]);
+    expect(read(["Länk", "pdf-fil"], "", "Övningstenta 27 april 2024 med lösningar")[0]).toEqual(["TDA357", "2024", true, true]);
   });
 
   it("takes a file named by its date for an exam only when its place or name says so", () => {
@@ -186,6 +226,8 @@ describe("examFilesOf", () => {
       ["4", "2021", 3, false],
       ["5", "2021", 3, false],
       ["9", "2024", 2, true],
+      // The solutions of a mock exam, which has no year or number of its own.
+      ["6", null, undefined, undefined],
     ]);
   });
 

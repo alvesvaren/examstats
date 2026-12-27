@@ -7,7 +7,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { accessTo, fetchText, openText } from "../http.ts";
 import { readMost } from "../map-concurrent.ts";
 import { textOf } from "../plain-text.ts";
-import type { LinkedFile } from "./file-name.ts";
+import type { LinkedPaper } from "./file-name.ts";
 import { attribute, canHaveExams, examFilesOf, LINK, linksOfText, papersWithAccess, withoutComments, type FileLink } from "./page-links.ts";
 import type { ExamSource, OnLeftOut } from "./source.ts";
 
@@ -56,7 +56,7 @@ interface CourseYear {
   folder: string;
 }
 
-async function filesOfYear({ code, year, folder }: CourseYear): Promise<LinkedFile[]> {
+async function filesOfYear({ code, year, folder }: CourseYear): Promise<LinkedPaper[]> {
   const pages = new Set([folder]);
   const links: FileLink[] = [];
   // A set goes on to what is added while it is read.
@@ -65,7 +65,7 @@ async function filesOfYear({ code, year, folder }: CourseYear): Promise<LinkedFi
     if (!IS_LISTING.test(html)) links.push(...linksOfText(html, textOf(/<title>(.*?)<\/title>/is.exec(html)?.[1] ?? ""), page));
     for (const linked of pagesOf(html, page, folder)) pages.add(linked);
   }
-  return examFilesOf(links, { course_code: code, name: "", created_at: `${year}-08-01T00:00:00Z` });
+  return examFilesOf(links, { course_code: code, name: "", created_at: `${year}-08-01T00:00:00Z`, page: folder });
 }
 
 const coursesIn = (listing: string, index: string) =>

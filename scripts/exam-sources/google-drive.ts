@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import { fetchJson } from "../http.ts";
-import { examFilesIn, pairFiles, type LinkedFile } from "./file-name.ts";
+import { examFilesIn, pairFiles, type LinkedPaper } from "./file-name.ts";
 import type { ExamSource } from "./source.ts";
 
 const FOLDER = "application/vnd.google-apps.folder";
@@ -22,7 +22,7 @@ export interface DriveItem {
 }
 
 /** The exam files among `items` in the folder at `path`. */
-export const examFilesOf = (items: readonly DriveItem[], path: readonly string[]): LinkedFile[] =>
+export const examFilesOf = (items: readonly DriveItem[], path: readonly string[]): LinkedPaper[] =>
   examFilesIn(
     items
       .filter(({ type }) => DOCUMENTS.includes(type))
@@ -58,7 +58,7 @@ async function itemsOf(id: string): Promise<DriveItem[]> {
   return items;
 }
 
-async function readFolder(id: string, path: readonly string[]): Promise<LinkedFile[]> {
+async function readFolder(id: string, path: readonly string[]): Promise<LinkedPaper[]> {
   const items = await itemsOf(id);
   const files = examFilesOf(items, path);
   for (const folder of items.filter((item) => item.type === FOLDER)) files.push(...(await readFolder(folder.id, [...path, folder.name])));
@@ -69,7 +69,7 @@ const driveSource = (name: string, folders: Readonly<Record<string, string>>): E
   name,
   needs: ["GOOGLE_API_KEY"],
   async fetchPapers() {
-    const files: LinkedFile[] = [];
+    const files: LinkedPaper[] = [];
     for (const [folder, id] of Object.entries(folders)) files.push(...(await readFolder(id, [folder])));
     return pairFiles(files);
   },

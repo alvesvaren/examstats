@@ -188,9 +188,13 @@ export const sv: Messages = {
 
   papers: {
     title: "Gamla tentor",
+    titleWithMocks: "Gamla tentor och övningstentor",
+    mockTitle: "Övningstentor",
     count: (value) => counted(value, "gammal tenta", "gamla tentor"),
     countShort: (value) => `${f.count(value)} st`,
-    kinds: { exam: "Tentor", quiz: "Duggor" },
+    kinds: { exam: "Tentor", quiz: "Duggor", mock: "Övningstentor" },
+    mocks: { "mock-exam": "Övningstenta", "mock-quiz": "Övningsdugga" },
+    mockNote: "Skrivna för att öva på, så de har inga resultat.",
     date: "Datum",
     attempts: "Försök",
     unknownDate: "Okänt datum",

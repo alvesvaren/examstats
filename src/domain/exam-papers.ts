@@ -12,17 +12,21 @@ const paperDate = z.union([z.iso.date(), z.string().regex(/^\d{4}(-(0[1-9]|1[0-2
 export const PAPER_LINKS = ["paper", "solution"] as const;
 type PaperLink = (typeof PAPER_LINKS)[number];
 
-export const PAPER_KINDS = ["exam", "quiz"] as const;
-export type PaperKind = (typeof PAPER_KINDS)[number];
+/** The kinds of real papers, which were given on a day. */
+export const REAL_KINDS = ["exam", "quiz"] as const;
+/** The kinds of papers that teachers write for practice, which nobody has sat. */
+export const MOCK_KINDS = ["mock-exam", "mock-quiz"] as const;
+export type RealKind = (typeof REAL_KINDS)[number];
+export type MockKind = (typeof MOCK_KINDS)[number];
 
 export const examPaperSchema = z.object({
-  /** Null when the source does not say when the exam was. */
+  /** Null when the source does not say when the exam was. A mock has at most the year that it was written for. */
   date: paperDate.nullable(),
   /** The other day that a name such as "180820" can mean, or one with two years. It counts when only that day had an exam. */
   otherDate: z.iso.date().optional(),
   /** A quiz is a "dugga", a smaller test during the course. */
-  kind: z.enum(PAPER_KINDS),
-  /** Tells exams of the same day apart, such as "FM" and "EM" for a morning and an afternoon. */
+  kind: z.enum([...REAL_KINDS, ...MOCK_KINDS]),
+  /** Tells exams of the same day apart, such as "FM" and "EM" for a morning and an afternoon. The number of a mock, such as "1" or "2A". */
   variant: z.string().optional(),
   /**
    * Which of its year's exams it is, the first being the regular one, when the source says only that. `date` is then a
@@ -46,6 +50,15 @@ export const examPapersFileSchema = z.object({
 export type ExamPaper = z.infer<typeof examPaperSchema>;
 export type ExamPapersFile = z.infer<typeof examPapersFileSchema>;
 export type SourcedPaper = ExamPapersFile["papers"][number];
+
+/** Whether something is a mock, by its kind. */
+export const isMock = <T extends { kind: RealKind | MockKind }>(one: T): one is T & { kind: MockKind } =>
+  one.kind === "mock-exam" || one.kind === "mock-quiz";
+
+/** The lists that the course page shows a course's papers in, one at a time. Mock exams and mock quizzes share one. */
+export const PAPER_LISTS = [...REAL_KINDS, "mock"] as const;
+export type PaperList = (typeof PAPER_LISTS)[number];
+export const listOf = ({ kind }: ExamPaper): PaperList => (kind === "exam" || kind === "quiz" ? kind : "mock");
 
 /** The committed file of exams that several courses sat together, as their first pages say. Sites mostly list each under one course. */
 export const sharedExamsFileSchema = z.object({
@@ -256,12 +269,45 @@ function merged(same: readonly ExamPaper[]): ExamPaper {
   };
 }
 
+const withDirectUrls = (paper: ExamPaper): ExamPaper => ({
+  ...paper,
+  paper: paper.paper === null ? null : directPaperUrl(paper.paper),
+  solution: paper.solution === null ? null : directPaperUrl(paper.solution),
+});
+
 /**
- * A course's papers, newest first and those without a date last, with one per exam. When sources share
- * an exam, the first one with both the paper and solutions wins. When none has both, each link comes from the first that
- * has it. A link that needs a login only shows when no source has an open one.
+ * One of each mock among `papers`: the first with both the paper and solutions, best without a login. Teachers reuse the
+ * numbers for new mocks, so the solutions of one source never go with the paper of another.
+ */
+const mocksOf = (papers: readonly ExamPaper[]): ExamPaper[] =>
+  [...Map.groupBy(papers, ({ date, kind, variant = "" }) => `${date} ${kind} ${variant}`).values()]
+    .flatMap((same) => {
+      const complete = same.filter((paper) => has(paper) === PAPER_LINKS.length);
+      return complete.find((paper) => !paper.needsLogin) ?? complete[0] ?? same[0] ?? [];
+    })
+    .toSorted(
+      (a, b) =>
+        a.kind.localeCompare(b.kind) ||
+        (b.date ?? "").localeCompare(a.date ?? "") ||
+        (a.variant ?? "").localeCompare(b.variant ?? "", "sv", { numeric: true }),
+    );
+
+/**
+ * A course's papers. Its exams and quizzes come first, newest first and those without a date last, with one per exam. When
+ * sources share an exam, the first one with both the paper and solutions wins. When none has both, each link comes from the
+ * first that has it. A link that needs a login only shows when no source has an open one. Its mocks come after, by kind,
+ * year and number.
  */
 export function papersOf(papers: readonly ExamPaper[], parts: readonly Part[]): ExamPaper[] {
+  // The year of a mock says nothing of the days of the exams.
+  const { mock = [], real = [] } = Object.groupBy(papers, (paper) => (isMock(paper) ? "mock" : "real"));
+  const exams = realPapersOf(real, parts);
+  // Teachers also hand out a real exam as an example.
+  const links = new Set(real.map(linkOf));
+  return [...exams, ...mocksOf(mock.filter((paper) => !links.has(linkOf(paper))))].map(withDirectUrls);
+}
+
+function realPapersOf(papers: readonly ExamPaper[], parts: readonly Part[]): ExamPaper[] {
   const info = papers.some((paper) => paper.sitting && paper.date) ? examDays(parts) : undefined;
   return byExam(
     withDays(
@@ -271,11 +317,6 @@ export function papersOf(papers: readonly ExamPaper[], parts: readonly Part[]): 
     parts,
   )
     .map(merged)
-    .map((paper) => ({
-      ...paper,
-      paper: paper.paper === null ? null : directPaperUrl(paper.paper),
-      solution: paper.solution === null ? null : directPaperUrl(paper.solution),
-    }))
     .toSorted((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || a.kind.localeCompare(b.kind));
 }
 

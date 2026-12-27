@@ -110,7 +110,7 @@ async function papersOfCourses(courses: readonly Course[], siteUrl: string, onLe
   // Teachers copy their files to each new course, and the newest copy stays the longest.
   const newestFirst = courses.toSorted((a, b) => b.id - a.id);
   const files = await readMost(newestFirst, CONCURRENCY, onLeftOut, async (course) =>
-    examFilesOf(await linksOfCourse(course, siteUrl), course),
+    examFilesOf(await linksOfCourse(course, siteUrl), { ...course, page: String(course.id) }),
   );
   return papersWithAccess(files.flat(), async (url) => {
     const access = await accessTo(url);

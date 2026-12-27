@@ -4,7 +4,7 @@
  * the file when the links change, and `pnpm snapshot` reads it.
  */
 import { z } from "zod";
-import { examPapersFileSchema, type SourcedPaper } from "../src/domain/exam-papers.ts";
+import { examPapersFileSchema, isMock, type SourcedPaper } from "../src/domain/exam-papers.ts";
 import { canvas, guCanvas } from "./exam-sources/canvas.ts";
 import { chalmerstenta } from "./exam-sources/chalmerstenta.ts";
 import { coursePages } from "./exam-sources/course-pages.ts";
@@ -69,7 +69,8 @@ export interface Refresh {
   failures: string[];
 }
 
-const keyOf = ({ code, date, kind }: SourcedPaper) => `${code} ${date} ${kind}`;
+/** The number of a mock is all that tells it from the others of its course, and a page numbers its real exams in its own way. */
+const keyOf = ({ code, date, kind, variant = "" }: SourcedPaper) => `${code} ${date} ${kind} ${isMock({ kind }) ? variant : ""}`;
 
 /**
  * The papers of every source, by course code and date. The sites are small and run by students, so one that is down or

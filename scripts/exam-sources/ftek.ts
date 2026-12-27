@@ -4,11 +4,11 @@
  * named by its date and what it holds: "mek2_2010-05-25_TL.pdf" is an exam (T) with solutions (L).
  */
 import { setTimeout as sleep } from "node:timers/promises";
-import type { SourcedPaper } from "../../src/domain/exam-papers.ts";
+import type { RealKind, SourcedPaper } from "../../src/domain/exam-papers.ts";
 import { fetchText } from "../http.ts";
 import { readMost } from "../map-concurrent.ts";
 import { decodeHtml } from "../plain-text.ts";
-import { knownDate } from "./file-name.ts";
+import { knownDate, pairFiles, readMockName, type LinkedMock } from "./file-name.ts";
 import type { ExamSource } from "./source.ts";
 
 const BASE_URL = "https://ftek.se";
@@ -28,28 +28,44 @@ const FOREIGN_FOLDER = /KTH/;
 const NAME =
   /[_ ](\d{4})(?:[-_]?(0[1-9]|1[0-2]|xx))?(?:[-_]?(0[1-9]|[12]\d|3[01]|\d|xx))?(?:[-_](dugga))?(?:[-_ ]+(T|D)?(L|S)?S?\d?)?(?:\.pdf)?$/i;
 
+/** What a mock holds, after its name and year: "momm_2012_exempeltenta_TL.pdf" and "regler_2022_TL(exempeltenta).pdf". */
+const MOCK_CONTENT = /_(T|D)?(L|S)?S?(?=\(|$)/i;
+
 export const coursePagesOf = (index: string) => [...new Set([...index.matchAll(COURSE_LINK)].map(([, code]) => code!))];
 
 interface CourseFile {
   code: string;
   date: string;
-  kind: SourcedPaper["kind"];
+  kind: RealKind;
   url: string;
   hasPaper: boolean;
   /** Solutions (L) or only the answers (S). */
   hasSolution: boolean;
 }
 
+const isPaper = ([, , , path = ""]: RegExpExecArray) => PAPER_FOLDER.test(path) && !FOREIGN_FOLDER.test(path);
+const urlOf = (href: string) => new URL(decodeHtml(href), BASE_URL).href;
+
+/** The mock that a file is. Its name can have a day too, but no exam was given on it. */
+function toMock([, href = "", code = "", path = ""]: RegExpExecArray): LinkedMock[] {
+  const name = path.split("/").at(-1) ?? "";
+  const mock = readMockName([name.replace(MOCK_CONTENT, "")]);
+  if (!mock) return [];
+  const [, paper, solution] = MOCK_CONTENT.exec(name) ?? [];
+  const content = paper || solution ? { hasPaper: Boolean(paper), hasSolution: Boolean(solution) } : {};
+  return [{ ...mock, ...content, code: code.toUpperCase(), url: urlOf(href), page: "" }];
+}
+
 function toFile([, href = "", code = "", path = ""]: RegExpExecArray): CourseFile[] {
   const name = NAME.exec(path);
-  if (!name || !PAPER_FOLDER.test(path) || FOREIGN_FOLDER.test(path)) return [];
+  if (!name) return [];
   const [, year, month, day, quiz, paper, solution] = name;
   return [
     {
       code: code.toUpperCase(),
       date: knownDate(year!, month, day),
       kind: quiz || paper?.toUpperCase() === "D" || /(^|\/)dugg/i.test(path) ? "quiz" : "exam",
-      url: new URL(decodeHtml(href), BASE_URL).href,
+      url: urlOf(href),
       hasPaper: Boolean(paper) || !solution,
       hasSolution: Boolean(solution),
     },
@@ -58,18 +74,21 @@ function toFile([, href = "", code = "", path = ""]: RegExpExecArray): CourseFil
 
 /**
  * The papers a course page links to. Solutions in a file of their own go with the paper of the same day, and a file
- * without a date in its name, such as an example exam, is left out.
+ * without a date in its name is left out, unless the name says that it is a mock exam.
  */
 export function papersOfPage(html: string): Omit<SourcedPaper, "source">[] {
   // A page can list the same folder twice.
-  const files = [...new Map([...html.matchAll(FILE)].flatMap(toFile).map((file) => [file.url, file])).values()];
+  const listed = [...new Map([...html.matchAll(FILE)].filter(isPaper).map((match) => [match[1], match])).values()];
+  const { mocks = [], others = [] } = Object.groupBy(listed, (match) => (toMock(match).length > 0 ? "mocks" : "others"));
+  const files = others.flatMap(toFile);
   const solutions = files.filter((file) => !file.hasPaper);
-  return files
+  const exams = files
     .filter((file) => file.hasPaper)
     .map(({ code, date, kind, url, hasSolution }) => {
       const separate = solutions.find((s) => s.date === date && s.kind === kind);
       return { code, date, kind, paper: url, solution: hasSolution ? url : (separate?.url ?? null) };
     });
+  return [...exams, ...pairFiles(mocks.flatMap(toMock))];
 }
 
 export const ftek: ExamSource = {

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { AppLayout, CourseNotFound, ErrorState, PageNotFound, PageSkeleton } from "@/components/app-layout";
 import { courseQuery, eligibilityQuery, plansQuery, queryClient, snapshotQuery, wrappedQuery } from "@/data/queries";
 import { SORT_KEYS, toCatalogCourse } from "@/domain/catalog";
+import { PAPER_LISTS } from "@/domain/exam-papers";
 import { plannerSearchSchema } from "@/domain/planner-state";
 import { OTHER_QUESTIONS } from "@/domain/evaluation";
 import { cohortOf, STUDY_PERIODS } from "@/domain/programme-plans";
@@ -54,6 +55,8 @@ const courseSearchSchema = z.object({
   survey: opt(z.coerce.string()),
   /** The day of the exam picked in the timeline. */
   sitting: opt(z.iso.date()),
+  /** Which list of the course's papers is open. A course without it, or a link that names none, shows the first one. */
+  papers: opt(z.enum(PAPER_LISTS)),
 });
 
 const courseRoute = createRoute({

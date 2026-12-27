@@ -13,7 +13,7 @@ interface PaperLinksProps {
 /** Links to a paper and its solutions on another site, or one link when both are in the same file. */
 export function PaperLinks({ paper: { paper, solution, kind, needsLogin = [] }, day, className }: PaperLinksProps) {
   const t = useMessages();
-  const isQuiz = kind === "quiz";
+  const isQuiz = kind === "quiz" || kind === "mock-quiz";
   if (paper && paper === solution) {
     const label = isQuiz ? t.papers.quizWithSolution : t.papers.examWithSolution;
     return <PaperLink href={paper} label={label} day={day} locked={needsLogin.includes("paper")} className={cn("col-span-2", className)} />;
