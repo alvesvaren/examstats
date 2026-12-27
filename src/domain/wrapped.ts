@@ -134,7 +134,7 @@ export interface WrappedInputs {
   results: ResultsFile;
   plans: Pick<ProgrammePlansFile, "programmes">;
   names: NamesFile;
-  papersByCourse: ReadonlyMap<string, readonly Pick<SourcedPaper, "date">[]>;
+  papersByCourse: ReadonlyMap<string, readonly Pick<SourcedPaper, "date" | "kind">[]>;
 }
 
 /** The year's two papers, or null when `data/` has too little of the year to ask every question. */
@@ -142,7 +142,8 @@ export function wrappedOf({ results, plans, names, papersByCourse }: WrappedInpu
   const courseNames = new Map(names.courses.map(({ code, ...named }) => [code, named]));
   const everyExam: WrappedExam[] = results.courses.flatMap(({ code, name, parts }) => {
     const course = { code, ...nameOf(courseNames.get(code), name) };
-    const paperDates = new Set((papersByCourse.get(code) ?? []).map(({ date }) => date));
+    const papers = (papersByCourse.get(code) ?? []).filter(({ kind }) => kind === "exam");
+    const paperDates = new Set(papers.map(({ date }) => date));
     return parts
       .filter(isExam)
       .flatMap(({ sittings }) => sittings.map(({ date, grades }) => ({ course, date, grades, hasPaper: paperDates.has(date) })));

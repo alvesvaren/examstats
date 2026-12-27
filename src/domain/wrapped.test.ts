@@ -50,7 +50,7 @@ const inputs = (): WrappedInputs => ({
     programmes: { TKONE: { en: "One", sv: "Ett" } },
     courses: [{ code: "TOUGH1", en: "Tough", sv: "Svår", lastOffered: null }],
   },
-  papersByCourse: new Map([["TOUGH1", [{ date: "2026-10-29" }]]]),
+  papersByCourse: new Map([["TOUGH1", [{ date: "2026-10-29", kind: "exam" }]]]),
 });
 
 describe("wrappedOf", () => {
@@ -106,6 +106,11 @@ describe("wrappedOf", () => {
     expect(regular.curve.map(({ at }) => at)).toEqual(["2025", "2026"]);
     expect(regular.curve[0]?.passRate).toBe(1);
     expect(reExam.curve.map(({ at }) => at)).toEqual(["2026-01", "2026-03", "2026-05", "2026-08", "2026-10"]);
+  });
+
+  it.each(["quiz", "mock-exam", "mock-quiz"] as const)("does not take a %s of the same day for the exam", (kind) => {
+    input.papersByCourse = new Map([["TOUGH1", [{ date: "2026-10-29", kind }]]]);
+    expect(wrapped().regular.toughest).toMatchObject({ course: { code: "TOUGH1" }, hasPaper: false });
   });
 
   it("pairs a programme's compulsory courses, never two with close fail rates or one course twice", () => {
