@@ -145,7 +145,7 @@ export const ratedRounds = (rounds: readonly EvaluationRound[], latestYear: numb
 
 /**
  * Mean overall impression per academic year, oldest first. Years with too few answers to score are left out. It goes by
- * the means, since many reports of 2014/15 have a mean but no readable chart of the answers.
+ * the reported means, so a round whose chart of the answers cannot be read still counts.
  */
 export function ratingTrend(rounds: readonly EvaluationRound[]): TrendPoint[] {
   const asked = rounds.filter((r) => r.means.overall !== undefined);

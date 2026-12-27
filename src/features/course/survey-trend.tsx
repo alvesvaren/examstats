@@ -16,6 +16,8 @@ const MIN_YEARS = 3;
 const MAX_YEAR_WIDTH = 96;
 /** A label such as "2014/15" and some space before the next one. */
 const YEAR_LABEL_WIDTH = 56;
+/** A label at the right edge moves in by as much as it would stick out. */
+const HALF_YEAR_LABEL = 24;
 const DOT_RADIUS = 4;
 /** The space between a dot and the value above it. */
 const VALUE_GAP = 10;
@@ -86,7 +88,13 @@ export function SurveyTrend({ rounds }: { rounds: readonly EvaluationRound[] }) 
             </g>
           ))}
           {labelled.map((year) => (
-            <text key={year} x={x(year)} y={HEIGHT - 6} textAnchor="middle" className="fill-muted-foreground tabular-nums">
+            <text
+              key={year}
+              x={Math.min(x(year), chartWidth - HALF_YEAR_LABEL)}
+              y={HEIGHT - 6}
+              textAnchor="middle"
+              className="fill-muted-foreground tabular-nums"
+            >
               {t.format.academicYear(year)}
             </text>
           ))}

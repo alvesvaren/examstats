@@ -15,8 +15,8 @@ const QUESTION_TEXT: Record<Question, RegExp> = {
   literature: /^(Kurslitteraturen|The course literature)/i,
   assessment: /^(Examinationen|The assessment)/i,
   administration: /^(Kursadministrationen|The course administration)/i,
-  learningOutcomes: /^(Lärandemålen|The learning outcomes)/i,
-  prerequisites: /^(Jag hade tillräckliga förkunskaper|I had enough prior knowledge)/i,
+  learningOutcomes: /^(Lärandemålen|The (learning outcomes|intended learning outcome))/i,
+  prerequisites: /^(Jag hade tillräckliga förkunskaper|I had enough (prior )?knowledge)/i,
   workload: /^(Kursens arbetsbelastning|The course workload)/i,
 };
 
@@ -107,8 +107,10 @@ export function parseReport(html: string) {
 export const CHART_WIDTH = 930;
 const BAR_COLOR = [46, 139, 87];
 /** Bars for answers 1 to 5 are centred on these rows, top to bottom. */
-const FIRST_BAR_Y = 86;
-const BAR_STEP = 28;
+const BAR_ROWS = { first: 86, step: 28 };
+/** Surveys of autumn 2014 have a chart of this height, with its bars further apart. */
+const TALL_CHART_HEIGHT = 372;
+const TALL_BAR_ROWS = { first: 106, step: 42.4 };
 /** Reports round means to two decimals. */
 const MEAN_TOLERANCE = 0.006;
 /** Bars are whole pixels long and start a little off the axis, so each may be off by this much from a straight line. */
@@ -123,12 +125,13 @@ export function parseAnswerChart(png: Buffer, answers: number, reportedMean: num
   const { width, height, data } = PNG.sync.read(png);
   const options = ANSWER_SCALE.max - ANSWER_SCALE.min + 1;
   const barEnds = Array.from({ length: options }, () => -1);
+  const rows = height === TALL_CHART_HEIGHT ? TALL_BAR_ROWS : BAR_ROWS;
   let axis = width;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const i = (y * width + x) * 4;
       if (data[i] !== BAR_COLOR[0] || data[i + 1] !== BAR_COLOR[1] || data[i + 2] !== BAR_COLOR[2]) continue;
-      const option = Math.round((y - FIRST_BAR_Y) / BAR_STEP);
+      const option = Math.round((y - rows.first) / rows.step);
       if (option < 0 || option >= options) return null;
       axis = Math.min(axis, x);
       barEnds[option] = Math.max(barEnds[option]!, x);
