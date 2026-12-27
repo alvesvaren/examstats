@@ -9,7 +9,7 @@ GitHub Actions fetch the sources and commit them to `data/`:
 - `data/results.json`: a nightly Action runs `pnpm fetch-results` and commits when results change, a few times per study period.
 - `data/evaluations.json`: a monthly Action runs `pnpm evaluations`. The survey site is slow to crawl and changes rarely.
 - `data/programme-plans.json`: a weekly Action runs `pnpm programme-plans` and commits when a plan changes. It holds every academic year since 2021/2022. The current one switches in July.
-- `data/exams.json`: a weekly Action runs `pnpm exams`. It holds links to old exams and solutions that students and teachers share on other sites, not the papers themselves.
+- `data/exams.json`: a weekly Action runs `pnpm exams`. It holds links to old exams, mock exams and solutions that students and teachers share on other sites, not the papers themselves.
 - `data/names.json`: the Action of the programme plans writes the English and Swedish names of every course and programme on chalmers.se since 2021/2022, and the newest academic year chalmers.se offers each course in.
 - `data/examiners.json`: the same Action writes who examined each course round since 2021/2022, with any change of examiner during it, and the days of its exams.
 
@@ -64,5 +64,6 @@ These files are in `src/domain` unless the path says otherwise.
 - To add a UI word, add it to `src/lib/i18n/en.ts`, then to `sv.ts`. The type checker finds a missing translation.
 - To add a data source, write a script under `scripts/` that writes a file to `data/`, a schema for the file in `src/domain`, an input to `buildSnapshot` and a workflow in `.github/workflows`.
 - To add a site of old exams, write a module in `scripts/exam-sources` that returns its papers, and add it to `SOURCES` in `scripts/exams.ts`.
+- To read a new name for a mock exam, add its word to `PRACTICE` in `scripts/exam-sources/file-name.ts` and a real file name to the test of `readMockName`.
 - To read a new phrasing of the eligibility guide, add its pattern to `scripts/eligibility.ts`. Test it in `scripts/eligibility.test.ts` on the recorded guide in `scripts/fixtures`.
 - To fix a typo in the eligibility guide, add a correction to `data/eligibility-corrections.json` and run `pnpm eligibility`.

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ToggleGroup } from "@/components/ui/toggle-group";
 import type { Part } from "@/domain/course-stats";
 import type { ExaminersByDay } from "@/domain/examiners";
-import { gradesOfPaper, linkOf, PAPER_KINDS, type ExamPaper, type PaperKind } from "@/domain/exam-papers";
+import { gradesOfPaper, isMock, linkOf, listOf, PAPER_LISTS, type ExamPaper, type MockKind, type PaperList } from "@/domain/exam-papers";
 import { attemptsOf, passRateOf, type GradeCounts } from "@/domain/grades";
 import { useMessages } from "@/hooks/use-messages";
 import { SectionTitle } from "./course-sections";
@@ -16,10 +16,12 @@ import { PaperLinks } from "./paper-links";
 
 const MAX_COLLAPSED = 8;
 
+/** Mocks have no results, so their links stand where those of the exams do, without the columns between. */
+const MOCK_GRID = "grid grid-cols-[minmax(0,1fr)_4rem_5rem] items-center gap-x-3 sm:grid-cols-[minmax(0,1fr)_4.5rem_5rem] sm:gap-x-4";
 const PAPER_GRID =
   "grid grid-cols-[minmax(0,1fr)_4rem_5rem] items-center gap-x-3 sm:grid-cols-[minmax(0,1fr)_3rem_4rem_3.5rem_4.5rem_5rem] sm:gap-x-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_3rem_4rem_3.5rem_4.5rem_5rem]";
 
-interface ExamPapersProps {
+interface PaperTableProps {
   /** Newest first. */
   papers: readonly ExamPaper[];
   parts: readonly Part[];
@@ -28,60 +30,63 @@ interface ExamPapersProps {
   selected: string | undefined;
 }
 
-/** Old exams of the course, newest first, with how each exam went. */
-export function ExamPapers({ papers, parts, examiners, selected }: ExamPapersProps) {
+interface ExamPapersProps extends PaperTableProps {
+  /** The list picked in the URL. A course without it shows its first one. */
+  list: PaperList | undefined;
+  onList: (list: PaperList) => void;
+}
+
+/**
+ * Links to the course's papers and their solutions on other sites, one list at a time: its exams with how each went, its
+ * quizzes, or the mocks that teachers wrote for practice.
+ */
+export function ExamPapers({ papers, parts, examiners, selected, list: picked, onList }: ExamPapersProps) {
   const t = useMessages();
-  if (!papers.length) return null;
+  const byList = Map.groupBy(papers, listOf);
+  const lists = PAPER_LISTS.filter((list) => byList.has(list));
+  const [first] = lists;
+  if (!first) return null;
+  const list = lists.find((one) => one === picked) ?? first;
+  const hasMocks = byList.has("mock");
+  const title = first === "mock" ? t.papers.mockTitle : hasMocks ? t.papers.titleWithMocks : t.papers.title;
   return (
     <section>
       <SectionTitle>
-        {t.papers.title} <span className="font-normal text-muted-foreground tabular-nums">({t.papers.countShort(papers.length)})</span>
+        {title}
+        {/* Mocks are no old exams, so with both only the switch counts them. */}
+        {(!hasMocks || lists.length === 1) && (
+          <span className="font-normal text-muted-foreground tabular-nums"> ({t.papers.countShort(papers.length)})</span>
+        )}
       </SectionTitle>
-      <PaperList papers={papers} parts={parts} examiners={examiners} selected={selected} />
-    </section>
-  );
-}
-
-type PaperListProps = ExamPapersProps;
-
-/** Links to papers and their solutions on other sites, with how each exam went. Quizzes have a list of their own. */
-function PaperList({ papers, parts, examiners, selected }: PaperListProps) {
-  const t = useMessages();
-  const [pickedKind, setPickedKind] = useState<PaperKind>("exam");
-  const byKind = Map.groupBy(papers, (paper) => paper.kind);
-  const kinds = PAPER_KINDS.filter((kind) => byKind.has(kind));
-  const kind = kinds.includes(pickedKind) ? pickedKind : kinds[0]!;
-  return (
-    <>
-      {kinds.length > 1 && (
+      {lists.length > 1 && (
         <ToggleGroup
           type="single"
           variant="outline"
           size="sm"
-          value={kind}
-          onValueChange={(value) => setPickedKind(kinds.find((k) => k === value) ?? kind)}
+          value={list}
+          onValueChange={(value) => onList(lists.find((one) => one === value) ?? list)}
           className="mb-3"
         >
-          {kinds.map((k) => (
-            <ToggleItem key={k} value={k}>
-              {t.papers.kinds[k]}
-              <ToggleDetail>{t.format.count(byKind.get(k)?.length ?? 0)}</ToggleDetail>
+          {lists.map((one) => (
+            <ToggleItem key={one} value={one}>
+              {t.papers.kinds[one]}
+              <ToggleDetail>{t.format.count(byList.get(one)?.length ?? 0)}</ToggleDetail>
             </ToggleItem>
           ))}
         </ToggleGroup>
       )}
-      <PaperTable key={kind} papers={byKind.get(kind) ?? []} parts={parts} examiners={examiners} selected={selected} />
+      <PaperTable key={list} papers={byList.get(list) ?? []} parts={parts} examiners={examiners} selected={selected} />
       {papers.some((paper) => paper.needsLogin) && (
         <p className="mt-2 text-xs text-muted-foreground">
           <LockIcon className="mr-1 inline size-3 align-[-0.125em]" aria-hidden />
           {t.papers.loginNote}
         </p>
       )}
-    </>
+    </section>
   );
 }
 
-function PaperTable({ papers, parts, examiners, selected }: PaperListProps) {
+function PaperTable({ papers, parts, examiners, selected }: PaperTableProps) {
   const t = useMessages();
   const [expanded, setExpanded] = useState(false);
   const isSelected = (paper: ExamPaper) => paper.kind === "exam" && paper.date !== null && paper.date === selected;
@@ -91,25 +96,33 @@ function PaperTable({ papers, parts, examiners, selected }: PaperListProps) {
   const examinerTitle = shown.some((paper) => examinersOf(paper).length > 0) && t.course.examiner(1);
   return (
     <>
-      <div className={cn(PAPER_GRID, "border-b pb-2 text-xs text-muted-foreground")}>
-        <span>
-          {t.papers.date}
-          {examinerTitle && <span className="md:hidden"> · {examinerTitle}</span>}
-        </span>
-        <span className="hidden md:block">{examinerTitle}</span>
-        <span className="col-span-2 hidden sm:block">{t.course.passRate}</span>
-        <span className="hidden text-right sm:block">{t.papers.attempts}</span>
-      </div>
+      {papers.some(isMock) ? (
+        <p className="border-b pb-2 text-xs text-muted-foreground">{t.papers.mockNote}</p>
+      ) : (
+        <div className={cn(PAPER_GRID, "border-b pb-2 text-xs text-muted-foreground")}>
+          <span>
+            {t.papers.date}
+            {examinerTitle && <span className="md:hidden"> · {examinerTitle}</span>}
+          </span>
+          <span className="hidden md:block">{examinerTitle}</span>
+          <span className="col-span-2 hidden sm:block">{t.course.passRate}</span>
+          <span className="hidden text-right sm:block">{t.papers.attempts}</span>
+        </div>
+      )}
       <ul className="flex flex-col text-sm tabular-nums">
-        {shown.map((paper) => (
-          <PaperRow
-            key={`${paper.date} ${paper.variant} ${linkOf(paper)}`}
-            paper={paper}
-            grades={gradesOfPaper(paper, parts)}
-            examiners={examinersOf(paper)}
-            selected={isSelected(paper)}
-          />
-        ))}
+        {shown.map((paper) => {
+          const key = `${paper.date} ${paper.variant} ${linkOf(paper)}`;
+          if (isMock(paper)) return <MockRow key={key} mock={paper} />;
+          return (
+            <PaperRow
+              key={key}
+              paper={paper}
+              grades={gradesOfPaper(paper, parts)}
+              examiners={examinersOf(paper)}
+              selected={isSelected(paper)}
+            />
+          );
+        })}
       </ul>
       {papers.length > shown.length && (
         <Button variant="ghost" size="sm" className="mt-2 -ml-2" onClick={() => setExpanded(true)}>
@@ -117,6 +130,19 @@ function PaperTable({ papers, parts, examiners, selected }: PaperListProps) {
         </Button>
       )}
     </>
+  );
+}
+
+function MockRow({ mock }: { mock: ExamPaper & { kind: MockKind } }) {
+  const t = useMessages();
+  // "Mock exam 1, 2024", but "Mock exam 2024" without a number.
+  const numbered = [t.papers.mocks[mock.kind], mock.variant].filter(Boolean).join(" ");
+  const name = [numbered, mock.date].filter(Boolean).join(mock.variant ? ", " : " ");
+  return (
+    <li className={cn(MOCK_GRID, "border-b py-2")}>
+      <span>{name}</span>
+      <PaperLinks paper={mock} day={name} className="py-1 sm:py-0" />
+    </li>
   );
 }
 

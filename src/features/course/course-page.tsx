@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { catalogQuery, courseQuery } from "@/data/queries";
 import { isExam, latestExam, type Part } from "@/domain/course-stats";
-import { papersOfPart } from "@/domain/exam-papers";
+import { papersOfPart, type PaperList } from "@/domain/exam-papers";
 import { attemptsOf, passRateOf, sumCounts } from "@/domain/grades";
 import { normalize } from "@/domain/names";
 import { roundsThisYear } from "@/domain/programme-plans";
@@ -29,7 +29,7 @@ const COLUMNS = "lg:grid-cols-[minmax(0,8fr)_minmax(0,5fr)]";
 
 export function CoursePage() {
   const { code } = route.useParams();
-  const { part: partIndex = 0, survey, sitting } = route.useSearch();
+  const { part: partIndex = 0, survey, sitting, papers } = route.useSearch();
   const language = useLanguage();
   const t = useMessages();
   const { data: snapshot } = useSuspenseQuery(catalogQuery(language));
@@ -60,6 +60,7 @@ export function CoursePage() {
     navigate({ search: (prev) => ({ ...prev, part: index, sitting: undefined }), replace: true, resetScroll: false });
   const setSitting = (date: string | undefined) =>
     navigate({ search: (prev) => ({ ...prev, sitting: date }), replace: true, resetScroll: false });
+  const setPapers = (list: PaperList) => navigate({ search: (prev) => ({ ...prev, papers: list }), replace: true, resetScroll: false });
   const goBack = () => (canGoBack ? router.history.back() : navigate({ to: "/" }));
 
   return (
@@ -125,7 +126,15 @@ export function CoursePage() {
       </div>
 
       <CourseSurvey rounds={detail.evaluations} selected={survey} onSelect={setSurvey} />
-      <ExamPapers key={code} papers={detail.papers} parts={detail.parts} examiners={detail.examExaminers} selected={sitting} />
+      <ExamPapers
+        key={code}
+        papers={detail.papers}
+        parts={detail.parts}
+        examiners={detail.examExaminers}
+        selected={sitting}
+        list={papers}
+        onList={setPapers}
+      />
       <OtherInstances courses={otherInstances} programmes={snapshot.programmes} />
     </div>
   );

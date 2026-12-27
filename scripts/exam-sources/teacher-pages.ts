@@ -56,9 +56,11 @@ export const teacherPages: ExamSource = {
     const papers = await readMost(PAGES, CONCURRENCY, onLeftOut, async ({ code, year, page }) => {
       const html = await fetchText(page);
       await sleep(PAUSE_MS);
-      const files = examFilesOf(linksOfText(html, "", page), { course_code: code, name: "", created_at: `${year}-08-01T00:00:00Z` });
+      const files = examFilesOf(linksOfText(html, "", page), { course_code: code, name: "", created_at: `${year}-08-01T00:00:00Z`, page });
       // A page can link to a file twice, and one of the links can say less of its date.
-      return files.filter((file) => !files.some(({ url, date }) => url === file.url && date !== file.date && date.startsWith(file.date)));
+      return files.filter(
+        (file) => !files.some(({ url, date }) => url === file.url && file.date && date !== file.date && date?.startsWith(file.date)),
+      );
     });
     return papersWithAccess(papers.flat(), async (url) => {
       const access = await accessTo(url);

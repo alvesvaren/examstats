@@ -9,7 +9,7 @@ import {
   type EvaluationRound,
 } from "../src/domain/evaluation.ts";
 import { examinersOfRound, examinersOnDate, type ExaminedCourseYear, type ExaminersFile } from "../src/domain/examiners.ts";
-import { papersByCourse, papersOf, type ExamPaper, type ExamPapersFile, type SharedExamsFile } from "../src/domain/exam-papers.ts";
+import { isMock, papersByCourse, papersOf, type ExamPaper, type ExamPapersFile, type SharedExamsFile } from "../src/domain/exam-papers.ts";
 import { nameOf, type NamesFile } from "../src/domain/names.ts";
 import {
   allCourses,
@@ -111,7 +111,7 @@ export function buildSnapshot(
       surveyAnswers: surveyAnswersOf(rounds),
       trend: ratingTrend(allRounds),
       ...courseThisYear(coursePlacements),
-      paperCount: papers.length,
+      paperCount: papers.filter((paper) => !isMock(paper)).length,
     });
   }
 

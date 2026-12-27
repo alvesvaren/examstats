@@ -6,7 +6,13 @@ const COURSE = "Elektromagentiska fält EEM015";
 /** What the Dropbox API lists in each folder, one page at a time. */
 const FOLDERS: Record<string, { tag: string; name: string }[][]> = {
   "": [[{ tag: "folder", name: COURSE }]],
-  [`/${COURSE}`]: [[{ tag: "file", name: "eem015_tenta_20200819.pdf" }], [{ tag: "file", name: "Formelsamling 2020.pdf" }]],
+  [`/${COURSE}`]: [
+    [{ tag: "file", name: "eem015_tenta_20200819.pdf" }],
+    [
+      { tag: "file", name: "Formelsamling 2020.pdf" },
+      { tag: "file", name: "Övningstenta 1.pdf" },
+    ],
+  ],
 };
 
 const questionSchema = z.object({ path: z.string().optional(), cursor: z.string().optional() });
@@ -39,7 +45,15 @@ describe("eSection", () => {
         paper: `https://www.dropbox.com/file${encodeURI(`/${COURSE}/eem015_tenta_20200819.pdf`)}`,
         solution: null,
       },
+      {
+        code: "EEM015",
+        date: null,
+        kind: "mock-exam",
+        variant: "1",
+        paper: `https://www.dropbox.com/file${encodeURI(`/${COURSE}/Övningstenta 1.pdf`)}`,
+        solution: null,
+      },
     ]);
-    expect(fetched.mock.calls.filter(([url]) => url.endsWith("metadata"))).toHaveLength(1);
+    expect(fetched.mock.calls.filter(([url]) => url.endsWith("metadata"))).toHaveLength(2);
   });
 });

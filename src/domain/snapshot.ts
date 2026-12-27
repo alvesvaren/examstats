@@ -42,7 +42,7 @@ export const courseSummarySchema = namedSchema.extend({
   periods: z.array(z.enum(STUDY_PERIODS)),
   /** Examiners of the course's rounds this academic year. Empty when no plan has it. */
   examiners: z.array(z.string()),
-  /** How many old exams the course page links to. */
+  /** How many old exams the course page links to, without the mock exams. */
   paperCount: z.int(),
 });
 

@@ -154,6 +154,7 @@ const exams: ExamPapersFile = {
     { code: "TDA357", source: "first", date: "2005-01-10", kind: "exam", paper: paperUrl("old"), solution: null },
     { code: "TDA357", source: "first", date: "2026-03-20", kind: "exam", paper: paperUrl("bare"), solution: null },
     { code: "TDA357", source: "second", date: "2026-03-20", kind: "exam", paper: paperUrl("solved"), solution: paperUrl("solved") },
+    { code: "TDA357", source: "second", date: null, kind: "mock-exam", variant: "1", paper: paperUrl("mock"), solution: null },
   ],
 };
 
@@ -228,10 +229,11 @@ describe("buildSnapshot", () => {
   });
 
   describe("exam papers", () => {
-    it("lists a course's papers newest first, one per exam, from the source that has its solutions", () => {
+    it("lists a course's papers newest first, one per exam, from the source that has its solutions, and its mocks last", () => {
       expect(detailOf("TDA357").papers).toEqual([
         { date: "2026-03-20", kind: "exam", paper: paperUrl("solved"), solution: paperUrl("solved") },
         { date: "2005-01-10", kind: "exam", paper: paperUrl("old"), solution: null },
+        { date: null, kind: "mock-exam", variant: "1", paper: paperUrl("mock"), solution: null },
       ]);
     });
 
@@ -245,7 +247,7 @@ describe("buildSnapshot", () => {
       expect(detailOf("ABC123").papers).toEqual([]);
     });
 
-    it("counts a course's papers in the course list, so other courses can say where there are more", () => {
+    it("counts a course's old exams and not its mocks in the course list, so other courses can say where there are more", () => {
       expect(["TDA357", "ABC123"].map((code) => summaryOf(code).paperCount)).toEqual([2, 0]);
     });
   });
