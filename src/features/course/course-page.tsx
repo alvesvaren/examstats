@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { catalogQuery, courseQuery } from "@/data/queries";
-import { latestExam, type Part } from "@/domain/course-stats";
+import { isExam, latestExam, type Part } from "@/domain/course-stats";
 import { papersOfPart } from "@/domain/exam-papers";
 import { attemptsOf, passRateOf, sumCounts } from "@/domain/grades";
 import { normalize } from "@/domain/names";
@@ -113,6 +113,8 @@ export function CoursePage() {
               key={`${code} ${selected}`}
               part={part}
               papers={papersOfPart(detail.papers, part)}
+              // Results of labs and hand-ins can come on the day of an exam that someone else examined.
+              examiners={isExam(part) ? detail.examExaminers : {}}
               selected={sitting}
               onSelect={setSitting}
             />
@@ -123,7 +125,7 @@ export function CoursePage() {
       </div>
 
       <CourseSurvey rounds={detail.evaluations} selected={survey} onSelect={setSurvey} />
-      <ExamPapers key={code} papers={detail.papers} parts={detail.parts} selected={sitting} />
+      <ExamPapers key={code} papers={detail.papers} parts={detail.parts} examiners={detail.examExaminers} selected={sitting} />
       <OtherInstances courses={otherInstances} programmes={snapshot.programmes} />
     </div>
   );

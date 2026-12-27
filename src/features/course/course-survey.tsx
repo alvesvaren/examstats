@@ -12,10 +12,12 @@ import {
   summarizeEvaluations,
   type EvaluationRound,
 } from "@/domain/evaluation";
+import type { ExaminedSurvey } from "@/domain/snapshot";
 import { useCanHover } from "@/hooks/use-media-query";
 import { useMessages } from "@/hooks/use-messages";
 import { useRowLink } from "@/hooks/use-row-link";
 import { SectionTitle } from "./course-sections";
+import { ExaminerNames } from "./examiner-names";
 
 const QUESTION_GRID = "grid grid-cols-[minmax(0,1fr)_2rem_5rem] items-center gap-x-3";
 
@@ -29,7 +31,7 @@ const ALL_ROUNDS = "all";
 
 interface CourseSurveyProps {
   /** Newest first. */
-  rounds: readonly EvaluationRound[];
+  rounds: readonly ExaminedSurvey[];
   /** The key of the picked round, or all of them. The newest round when missing or unknown. */
   selected: string | undefined;
   onSelect: (key: string) => void;
@@ -59,7 +61,7 @@ export function CourseSurvey({ rounds, selected, onSelect }: CourseSurveyProps) 
 }
 
 /** The rating and the standard questions, pooled over `rounds`. */
-function SurveySummary({ rounds }: { rounds: readonly EvaluationRound[] }) {
+function SurveySummary({ rounds }: { rounds: readonly ExaminedSurvey[] }) {
   const t = useMessages();
   const { format } = t;
   const evaluation = summarizeEvaluations(rounds);
@@ -74,6 +76,8 @@ function SurveySummary({ rounds }: { rounds: readonly EvaluationRound[] }) {
         .filter(Boolean)
         .join(", ")
     : t.survey.rounds(rounds.length);
+  // Over several rounds, the list beside the summary shows who examined which.
+  const examiners = rounds.length === 1 ? rounds[0]!.examiners : [];
   const breakdown = OTHER_QUESTIONS.flatMap((question) => {
     const mean = questionMean(rounds, question);
     return mean === null ? [] : [{ question, mean, counts: pooledAnswerCounts(rounds, question) }];
@@ -82,10 +86,17 @@ function SurveySummary({ rounds }: { rounds: readonly EvaluationRound[] }) {
   return (
     <div className="flex flex-col gap-4 self-start rounded-lg border p-4">
       <div className="flex items-baseline justify-between gap-3 border-b pb-3">
-        <h3 className="font-medium tabular-nums">
-          {title} <span className="font-normal text-muted-foreground">{detail}</span>
-        </h3>
-        <span className="text-xs text-muted-foreground tabular-nums">
+        <div className="min-w-0">
+          <h3 className="font-medium tabular-nums">
+            {title} <span className="font-normal text-muted-foreground">{detail}</span>
+          </h3>
+          {examiners.length > 0 && (
+            <p className="text-sm text-muted-foreground">
+              {t.course.examiner(examiners.length)}: <ExaminerNames names={examiners} linkClassName="hover:text-foreground" />
+            </p>
+          )}
+        </div>
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
           {t.survey.answered(sumOf(rounds, "answers"), sumOf(rounds, "respondents"))}
         </span>
       </div>
@@ -138,9 +149,9 @@ const ROUND_GRID = "grid grid-cols-[minmax(0,1fr)_4rem_3.5rem] items-center gap-
 
 interface SurveyRoundsProps {
   /** Newest first. */
-  rounds: readonly EvaluationRound[];
+  rounds: readonly ExaminedSurvey[];
   /** The rounds the summary shows. */
-  shown: readonly EvaluationRound[];
+  shown: readonly ExaminedSurvey[];
   onSelect: (key: string) => void;
 }
 
@@ -162,6 +173,7 @@ function SurveyRounds({ rounds, shown, onSelect }: SurveyRoundsProps) {
             key={roundKey(round)}
             label={t.format.academicYear(round.academicYear)}
             detail={periodsLabel(round.periods)}
+            examiners={round.examiners}
             mean={round.means.overall ?? null}
             counts={round.answerCounts.overall ?? null}
             answers={round.answers}
@@ -191,6 +203,7 @@ function SurveyRounds({ rounds, shown, onSelect }: SurveyRoundsProps) {
 interface RoundRowProps {
   label: string;
   detail?: string;
+  examiners?: readonly string[];
   mean: number | null;
   counts: readonly number[] | null;
   answers: number;
@@ -204,7 +217,7 @@ interface RoundRowProps {
  * The whole row picks the round. The overall cell and the minutes link sit above it with `relative z-10`.
  * A picked row gets a bar on its left edge and, beside the summary, an arrow pointing at it.
  */
-function RoundRow({ label, detail, mean, counts, answers, respondents, minutes, selected, onSelect }: RoundRowProps) {
+function RoundRow({ label, detail, examiners = [], mean, counts, answers, respondents, minutes, selected, onSelect }: RoundRowProps) {
   const t = useMessages();
   const canHover = useCanHover();
   const { linkRef, onClick } = useRowLink<HTMLButtonElement>();
@@ -231,6 +244,12 @@ function RoundRow({ label, detail, mean, counts, answers, respondents, minutes, 
         )}
       >
         {label} {detail && <span className="font-normal text-muted-foreground">{detail}</span>}
+        {examiners.length > 0 && (
+          <span className="block text-xs font-normal text-muted-foreground">
+            <span className="sr-only">{t.course.examiner(examiners.length)}: </span>
+            {t.format.list(examiners)}
+          </span>
+        )}
       </button>
       {counts ? (
         <DistributionCell

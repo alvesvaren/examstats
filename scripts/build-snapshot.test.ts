@@ -3,6 +3,7 @@ import type { EvaluationFile } from "../src/domain/evaluation.ts";
 import type { NamesFile } from "../src/domain/names.ts";
 import { publishedPlanSchema, type DatedPlan, type PlanCourse, type ProgrammePlansFile } from "../src/domain/programme-plans.ts";
 import type { Part, ResultsFile } from "../src/domain/course-stats.ts";
+import type { ExaminersFile } from "../src/domain/examiners.ts";
 import type { ExamPapersFile } from "../src/domain/exam-papers.ts";
 import { publishedEligibilitySchema, type EligibilityFile } from "../src/domain/eligibility.ts";
 import { courseDetailSchema, snapshotSchema } from "../src/domain/snapshot.ts";
@@ -156,6 +157,20 @@ const exams: ExamPapersFile = {
   ],
 };
 
+/** TDA357's round of LP3 in 2025/2026 lists its exam in March, and its round of LP2 has another examiner. */
+const examiners: ExaminersFile = {
+  courseYears: [
+    {
+      code: "TDA357",
+      academicYear: 2025,
+      rounds: [
+        { periods: ["LP2"], exams: ["2026-01-14"], examiners: [{ names: ["Ada Examiner"] }] },
+        { periods: ["LP3"], exams: ["2026-03-20"], examiners: [{ names: ["Grace Examiner"] }] },
+      ],
+    },
+  ],
+};
+
 const inputs = (upcoming: UpcomingMastersFile | null = null): SnapshotInputs => ({
   results,
   evaluations,
@@ -165,6 +180,7 @@ const inputs = (upcoming: UpcomingMastersFile | null = null): SnapshotInputs => 
   eligibility,
   exams,
   sharedExams: { exams: [{ date: "2026-03-20", codes: ["DAT405", "TDA357"] }] },
+  examiners,
 });
 
 const build = (upcoming?: UpcomingMastersFile | null) => buildSnapshot(inputs(upcoming), TODAY);
@@ -234,6 +250,16 @@ describe("buildSnapshot", () => {
     });
   });
 
+  describe("exam examiners", () => {
+    it("names the examiners of the days that a course has an exam or an old exam of", () => {
+      expect(detailOf("TDA357").examExaminers).toEqual({ "2026-03-20": ["Grace Examiner"] });
+    });
+
+    it("has none for a course whose own rounds do not list the exam", () => {
+      expect(detailOf("DAT405").examExaminers).toEqual({});
+    });
+  });
+
   describe("programme names", () => {
     it("takes the names.json name, then the results name, then the code, over every code in either file", () => {
       expect(build().index.programmes).toEqual({
@@ -258,7 +284,15 @@ describe("buildSnapshot", () => {
 
     it("leaves the course code out of a round", () => {
       expect(detailOf("NEW001").evaluations).toEqual([
-        { academicYear: 2026, periods: null, respondents: 50, answers: 5, minutes: null, means: {}, answerCounts: {} },
+        { academicYear: 2026, periods: null, respondents: 50, answers: 5, minutes: null, means: {}, answerCounts: {}, examiners: [] },
+      ]);
+    });
+
+    it("names the examiners of each round in its study periods, and nobody when that is unknown", () => {
+      expect(detailOf("TDA357").evaluations.map((r) => [r.academicYear, r.periods, r.examiners])).toEqual([
+        [2025, "LP2", ["Ada Examiner"]],
+        [2025, "LP1", []],
+        [2024, "LP2", []],
       ]);
     });
 

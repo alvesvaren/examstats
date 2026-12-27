@@ -1,0 +1,66 @@
+{
+  "search": {
+    "results": [
+      {
+        "courseCode": "TMA227",
+        "changes": [
+          {
+            "code": "EXAMINATOR",
+            "decisionDate": "2022-11-14T00:00:00",
+            "newValue": "Examiner2 Number1 (exam2)",
+            "oldValue": "Examiner1 Number1 (exam1)",
+            "presInfo": "[Course round 1]"
+          },
+          {
+            "code": "LITTERATURE",
+            "decisionDate": "2023-01-20T00:00:00",
+            "newValue": null,
+            "oldValue": null,
+            "presInfo": null
+          },
+          {
+            "code": "EXAMINATOR",
+            "decisionDate": "2023-04-06T00:00:00",
+            "newValue": "Examiner3 Number1 (exam3)",
+            "oldValue": "Examiner2 Number1 (exam2)",
+            "presInfo": "[Course round 1]"
+          }
+        ],
+        "courseRounds": [
+          {
+            "round": 2,
+            "cancelled": 1,
+            "blockSchedule": "",
+            "maxAmount": -1,
+            "moments": [],
+            "examiners": [{ "fName": "Examiner4", "lName": "Number1" }]
+          },
+          {
+            "round": 1,
+            "cancelled": 0,
+            "blockSchedule": "",
+            "maxAmount": -1,
+            "moments": [
+              {
+                "mCode": "0197",
+                "credit": 3,
+                "distribution": [
+                  { "code": "LP3", "credit": null },
+                  { "code": "LP4", "credit": 3 }
+                ],
+                "examOccasions": [
+                  { "exam": "02 Maj 2023 am J", "cancelled": 1 },
+                  { "exam": "23 Aug 2023 pm J", "cancelled": 0 },
+                  { "exam": "07 Okt 2022 am J", "cancelled": 0 },
+                  { "exam": "02 Jun 2023 am J_DATA", "cancelled": 0 },
+                  { "exam": "  J", "cancelled": 0 }
+                ]
+              }
+            ],
+            "examiners": [{ "fName": "Examiner3", "lName": "Number1" }]
+          }
+        ]
+      }
+    ]
+  }
+}
