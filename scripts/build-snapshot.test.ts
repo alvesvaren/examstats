@@ -257,6 +257,36 @@ describe("buildSnapshot", () => {
       expect(detailOf("TDA357").examExaminers).toEqual({ "2026-03-20": ["Grace Examiner"] });
     });
 
+    it("leaves out the days of other examinations, such as labs and quizzes", () => {
+      const [LAB_DAY, QUIZ_DAY] = ["2026-02-10", "2026-02-20"];
+      const { courses } = buildSnapshot(
+        {
+          ...inputs(),
+          results: {
+            ...results,
+            courses: results.courses.map((c) => ({
+              ...c,
+              parts: [...c.parts, { ...exam(LAB_DAY, { U: 0, "3": 1, "4": 0, "5": 0 }), type: "Laboration", code: "0206" }],
+            })),
+          },
+          exams: {
+            papers: [
+              ...exams.papers,
+              { code: "TDA357", source: "second", date: QUIZ_DAY, kind: "quiz", paper: paperUrl("quiz"), solution: null },
+            ],
+          },
+          examiners: {
+            courseYears: examiners.courseYears.map((year) => ({
+              ...year,
+              rounds: year.rounds.map((r) => ({ ...r, exams: [LAB_DAY, QUIZ_DAY, ...r.exams] })),
+            })),
+          },
+        },
+        TODAY,
+      );
+      expect(courses.find((c) => c.code === "TDA357")!.examExaminers).toEqual({ "2026-03-20": ["Grace Examiner"] });
+    });
+
     it("has none for a course whose own rounds do not list the exam", () => {
       expect(detailOf("DAT405").examExaminers).toEqual({});
     });

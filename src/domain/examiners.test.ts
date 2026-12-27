@@ -62,6 +62,86 @@ describe("examinersOnDate", () => {
   });
 });
 
+describe("an exam day that several rounds list", () => {
+  const shared = ["2025-10-28", "2026-01-13", "2026-03-19", "2026-06-01", "2026-08-28"];
+  const years = [
+    courseYear(
+      2025,
+      round(["LP1"], "First", shared),
+      round(["LP2"], "Second", shared),
+      round(["LP3"], "Third", shared),
+      round(["LP4"], "Fourth", shared),
+    ),
+  ];
+
+  it.each([
+    ["2025-10-28", "First"],
+    ["2026-01-13", "Second"],
+    ["2026-03-19", "Third"],
+    ["2026-06-01", "Fourth"],
+  ])("names only the examiner of the round that %s ends", (day, name) => {
+    expect(examinersOnDate(years, day)).toEqual([name]);
+  });
+
+  it("names everyone in August, when it is a re-exam for all", () => {
+    expect(examinersOnDate(years, "2026-08-28")).toEqual(["First", "Second", "Third", "Fourth"]);
+  });
+
+  it("names everyone in April, which is too early for the exam of LP4", () => {
+    const april = [courseYear(2025, round(["LP2"], "Second", ["2026-04-09"]), round(["LP4"], "Fourth", ["2026-04-09"]))];
+    expect(examinersOnDate(april, "2026-04-09")).toEqual(["Second", "Fourth"]);
+  });
+
+  it("goes by the last study period of a round that runs over several", () => {
+    const long = [courseYear(2025, round(["LP1", "LP2"], "Long", shared), round(["LP1"], "Short", shared))];
+    expect(examinersOnDate(long, "2025-10-28")).toEqual(["Short"]);
+    expect(examinersOnDate(long, "2026-01-13")).toEqual(["Long"]);
+  });
+
+  it("does not take a round outside the study periods to end with an exam", () => {
+    const outside = [courseYear(2025, round(["LP3"], "Third", shared), round(["Other"], "Outside", shared))];
+    expect(examinersOnDate(outside, "2026-06-01")).toEqual(["Third", "Outside"]);
+  });
+});
+
+/** The first and the last days that Chalmers had the exams of each study period on, over all years. */
+describe("the days between study periods", () => {
+  it.each([
+    ["LP1", "2022-10-21", "2024-11-02"],
+    ["LP2", "2022-01-03", "2025-01-18"],
+    ["LP3", "2024-03-09", "2025-03-22"],
+    ["LP4", "2024-05-25", "2025-06-13"],
+  ] as const)("count the exams from the first to the last day as the exams of %s", (period, first, last) => {
+    for (const day of [first, last]) {
+      const start = Number(day.slice(0, 4)) - (period === "LP1" ? 0 : 1);
+      const periods = (["LP1", "LP2", "LP3", "LP4"] as const).filter((p) => p <= period);
+      const listing = courseYear(start, ...periods.map((p) => round([p], p, [day])));
+      expect(examinersOnDate([listing], day)).toEqual([period]);
+    }
+  });
+
+  it.each([
+    ["LP2", "2024-11-02"],
+    ["LP3", "2025-01-18"],
+    ["LP4", "2025-03-22"],
+    ["Summer", "2025-06-13"],
+  ] as const)("do not start %s before the last exam of the study period before it", (period, day) => {
+    const years = [courseYear(2023, round([period], "Old")), courseYear(2024, round([period], "New", [day]))];
+    expect(examinersOnDate(years, day)).toEqual(["Old"]);
+  });
+
+  it.each([
+    ["LP1", "2024-10-06"],
+    ["LP2", "2024-11-28"],
+    ["LP3", "2025-02-10"],
+    ["LP4", "2025-03-31"],
+    ["Summer", "2025-08-14"],
+  ] as const)("start %s before the first exam after them", (period, day) => {
+    const years = [courseYear(2023, round([period], "Old")), courseYear(2024, round([period], "New", [day]))];
+    expect(examinersOnDate(years, day)).toEqual(["New"]);
+  });
+});
+
 describe("examinersOfRound", () => {
   const years = [courseYear(2024, round(["LP1"], "Ada"), round(["LP2", "LP3"], "Grace"), round(["LP2", "LP3"], "Alan"))];
 
@@ -81,8 +161,16 @@ describe("examinersOfRound", () => {
     expect(examinersOfRound(same, { academicYear: 2024, periods: "LP1-LP2" })).toEqual(["Ada"]);
   });
 
-  it("names who examined the round when its teaching ended", () => {
-    const examiners = [{ names: ["Planned"] }, { from: "2024-11-14", names: ["Taught"] }, { from: "2025-03-17", names: ["Later"] }];
-    expect(examinersOfRound([courseYear(2024, round(["LP2"], examiners))], { academicYear: 2024, periods: "LP2" })).toEqual(["Taught"]);
+  it.each([
+    // An exam week follows the teaching, and a new examiner then has not examined the course.
+    [["LP1"], "2024-10-20", "2024-10-22"],
+    [["LP2"], "2024-12-15", "2025-01-03"],
+    [["LP3"], "2025-03-01", "2025-03-17"],
+    [["LP4"], "2025-05-20", "2025-05-27"],
+    [["LP1", "LP2"], "2024-12-15", "2025-01-08"],
+  ] satisfies [ExaminedRound["periods"], string, string][])("names who examined %s when its teaching ended", (periods, during, after) => {
+    const examiners = [{ names: ["Planned"] }, { from: during, names: ["Taught"] }, { from: after, names: ["Later"] }];
+    const changed = [courseYear(2024, round(periods, examiners))];
+    expect(examinersOfRound(changed, { academicYear: 2024, periods: periods.join("-") })).toEqual(["Taught"]);
   });
 });
