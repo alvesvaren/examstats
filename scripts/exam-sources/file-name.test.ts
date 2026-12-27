@@ -365,13 +365,13 @@ describe("readMockName", () => {
   it.each([
     [["MVE606:MVE775 Övningstenta 1.pdf", "Övningstenta 1"], { date: null, variant: "1", ...paper }],
     [["MVE606:MVE775 Övningsdugga 1A Lösningar (kopia).pdf", "Lösningar 1A"], { ...PRACTICE_QUIZ, variant: "1A", ...solution }],
-    [["oevnten24.pdf", "Övningstenta september 2024"], { date: "2024", ...paper }],
-    [["Dugga_2012.pdf", "Övningstenta september 2012"], { kind: "mock-exam", date: "2012" }],
+    [["oevnten24.pdf", "Övningstenta september 2024"], { date: "2024-09", ...paper }],
+    [["Dugga_2012.pdf", "Övningstenta september 2012"], { kind: "mock-exam", date: "2012-09" }],
     [["Exempeltenta_ 1_HT_19.pdf"], { date: "2019", variant: "1" }],
     [["MVE580-2025-exempeltenta-1-inkl-losn.pdf"], { date: "2025", variant: "1", ...both }],
-    [["mve545 övnings tentamen 4 - 2024-05-14 utan facit.pdf"], { date: "2024", variant: "4", ...paper }],
-    [["svarovningstent1dec18.pdf", "lösningar"], { date: "2018", variant: "1", ...solution }],
-    [["ovningstentnr2jan19.pdf", "tes"], { date: "2019", variant: "2", ...paper }],
+    [["mve545 övnings tentamen 4 - 2024-05-14 utan facit.pdf"], { date: "2024-05-14", variant: "4", ...paper }],
+    [["svarovningstent1dec18.pdf", "lösningar"], { date: "2018-12", variant: "1", ...solution }],
+    [["ovningstentnr2jan19.pdf", "tes"], { date: "2019-01", variant: "2", ...paper }],
     [["provtenta5.pdf", "Exempeltenta 1"], { date: null, variant: "1" }],
     [["Övningstenta-H20-facit.pdf"], { date: "2020", ...solution }],
     [["Link", "Typtenta med lösningsförslag"], { date: null, ...both }],
@@ -387,7 +387,14 @@ describe("readMockName", () => {
     [["Exempel på Sals-Dugga 1.pdf"], { ...PRACTICE_QUIZ, variant: "1" }],
     [["LösningarModellExamen_1_Ver2.pdf", "Lösningar"], { variant: "1", ...solution }],
     [["odematmod_2026_modelltenta1.pdf"], { date: "2026", variant: "1" }],
-    [["Övningstenta 2 maj 2023.pdf"], { date: "2023", variant: undefined }],
+    [["Övningstenta 2 maj 2023.pdf"], { date: "2023-05-02", variant: undefined }],
+    [["Andravningstentamen.pdf", "andra övningstentamen"], { variant: "2" }],
+    [["Övningstenta 10.pdf"], { variant: "10" }],
+    [["Övningstenta_01.pdf"], { variant: "1" }],
+    [["Övningstenta 24.pdf"], { variant: undefined }],
+    [["Övningstenta 12 maj 2023.pdf"], { variant: undefined }],
+    // The year of the mock, and not its number.
+    [["oevnten15.pdf", "Övningstenta september 2015"], { date: "2015-09", variant: undefined }],
     [["Övningstenta i matematik.pdf"], { variant: undefined }],
   ])("reads %j", (names, said) => expect({ variant: undefined, ...readMockName(names) }).toMatchObject({ kind: "mock-exam", ...said }));
 
@@ -406,6 +413,7 @@ describe("readMockName", () => {
 
   it("reads the line before a link that says nothing itself, up to the next exam on it", () => {
     expect(readMockName(["Lösningar"], "Övningstenta 1")).toMatchObject({ variant: "1", ...solution });
+    expect(readMockName(["Andravningstentamenlosningar.pdf"], "En andra övningstentamen med")).toMatchObject({ variant: "2", ...solution });
     expect(readMockName([], "Exempeltenta 2023, med lösningar,")).toMatchObject({ date: "2023", ...both });
     expect(readMockName([], "A trial exam is available here, with suggested solutions")).toMatchObject(solution);
     expect(readMockName([], "Practice exam and the old exam:")).toBeNull();
@@ -434,9 +442,43 @@ describe("pairFiles of mocks", () => {
     ]);
   });
 
-  it("leaves out solutions that can be of several mocks with the same number", () => {
+  it("keeps each of several mocks with the same number, without the solutions that can be of any of them", () => {
     const quiz = (url: string) => ({ ...mock("", "Övningsdugga 1.pdf"), url });
-    expect(pairFiles([quiz("a"), quiz("b"), mock("", "Lösning övningsdugga 1.pdf")])).toMatchObject([{ paper: "a", solution: null }]);
+    expect(pairFiles([quiz("a"), quiz("b"), mock("", "Lösning övningsdugga 1.pdf")])).toMatchObject([
+      { paper: "a", solution: null },
+      { paper: "b", solution: null },
+    ]);
+  });
+
+  it("tells mocks of the same year apart by their days, on every page that has them", () => {
+    // From the pages of MVE635 of 2024 and 2025.
+    const [april, may, nextMay] = ["Exempeltenta 2024-04-27.pdf", "Exempeltenta 2024-05-18.pdf", "Exempeltenta 2025-05-23.pdf"];
+    const files = [mock("2025", nextMay), mock("2025", may), mock("2024", may), mock("2024", april)];
+    expect(pairFiles([...files, mock("2024", "Exempeltenta 2024-04-27 lösningar.pdf")])).toMatchObject([
+      { date: "2025", paper: `2025/${nextMay}` },
+      { date: "2024-05-18", paper: `2025/${may}` },
+      { date: "2024-04-27", paper: `2024/${april}`, solution: "2024/Exempeltenta 2024-04-27 lösningar.pdf" },
+    ]);
+  });
+
+  it("takes a mock of a year for the only one of that year on the other pages, which can say its month", () => {
+    // From the pages of TMA970.
+    const files = [mock("2025", "Övningstenta 2016.pdf"), mock("2024", "Övningstenta september 2016.pdf")];
+    expect(pairFiles(files)).toMatchObject([{ date: "2016", paper: "2025/Övningstenta 2016.pdf" }]);
+    const withOther = [...files, mock("2024", "Övningstenta oktober 2016.pdf")];
+    expect(pairFiles(withOther).map((p) => p.date)).toEqual(["2016", "2016-09", "2016-10"]);
+  });
+
+  it("gives a file one row, with the number that any link to it says", () => {
+    // From a page of LMA515, which links to its mock twice.
+    const said = [
+      ["exempeldugga", "exdugga.pdf"],
+      ["Exempeldugga 1", "exdugga.pdf"],
+      ["exempeldugga lösningar", "losn.pdf"],
+    ] as const;
+    expect(pairFiles(said.map(([name, url]) => ({ ...mock("1011", name), url })))).toEqual([
+      { code: "ABC123", date: null, kind: "mock-quiz", variant: "1", paper: "exdugga.pdf", solution: "losn.pdf" },
+    ]);
   });
 
   it("gives solutions without a number or year to the only mock that they can be of", () => {

@@ -412,6 +412,16 @@ describe("refreshPapers", () => {
     expect(papers.map((p) => p.paper)).toEqual(["https://a.example/new.pdf", "https://a.example/2.pdf"]);
   });
 
+  it("keeps every mock that it did not find among those with the same number", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const [first, second] = [mock("1", "https://a.example/1.pdf"), mock("1", "https://a.example/2.pdf")];
+    const partial = source("a", async (onLeftOut) => {
+      onLeftOut(new Error("500"));
+      return [first];
+    });
+    expect((await refreshPapers([partial], [first, second])).papers).toEqual([first, second]);
+  });
+
   it("keeps the previous papers of a source that fails, loses most of them or links to something other than the web", async () => {
     const previous = ["down", "shrunk", "odd"].flatMap((name) => ["A1", "A2", "A3"].map((code) => paper(name, code)));
     const sources = [

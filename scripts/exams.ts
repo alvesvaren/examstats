@@ -4,7 +4,7 @@
  * the file when the links change, and `pnpm snapshot` reads it.
  */
 import { z } from "zod";
-import { examPapersFileSchema, isMock, type SourcedPaper } from "../src/domain/exam-papers.ts";
+import { examPapersFileSchema, isMock, linkOf, type SourcedPaper } from "../src/domain/exam-papers.ts";
 import { canvas, guCanvas } from "./exam-sources/canvas.ts";
 import { chalmerstenta } from "./exam-sources/chalmerstenta.ts";
 import { coursePages } from "./exam-sources/course-pages.ts";
@@ -69,7 +69,7 @@ export interface Refresh {
   failures: string[];
 }
 
-/** The number of a mock is all that tells it from the others of its course, and a page numbers its real exams in its own way. */
+/** The number of a mock mostly tells it from the others of its course, and a page numbers its real exams in its own way. */
 const keyOf = ({ code, date, kind, variant = "" }: SourcedPaper) => `${code} ${date} ${kind} ${isMock({ kind }) ? variant : ""}`;
 
 /**
@@ -96,7 +96,12 @@ export async function refreshPapers(sources: readonly ExamSource[], previous: re
         for (const error of leftOut) console.warn(`${name}: went on without a page.`, error);
         // Nobody knows which papers a page that failed has, so none leave until all pages can be read.
         const read = new Set(papers.map(keyOf));
-        const unread = leftOut.length > 0 ? kept.filter((paper) => !read.has(keyOf(paper))) : [];
+        const links = new Set(papers.map(linkOf));
+        const mocks = Map.groupBy(kept.filter(isMock), keyOf);
+        // Only the links tell mocks with the same number apart.
+        const isRead = (paper: SourcedPaper) =>
+          read.has(keyOf(paper)) && ((mocks.get(keyOf(paper))?.length ?? 0) <= 1 || links.has(linkOf(paper)));
+        const unread = leftOut.length > 0 ? kept.filter((paper) => !isRead(paper)) : [];
         return { papers: examPapersFileSchema.parse({ papers: [...papers, ...unread] }).papers, failures: [] };
       } catch (error) {
         return { papers: kept, failures: [`${name}: ${error instanceof Error ? error.message : String(error)}`] };

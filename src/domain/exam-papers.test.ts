@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Part } from "./course-stats.ts";
-import { directPaperUrl, gradesOfPaper, papersByCourse, papersOf, papersOfPart, type ExamPaper } from "./exam-papers.ts";
+import { directPaperUrl, gradesOfPaper, papersByCourse, papersOf as papersOfSources, papersOfPart, type ExamPaper } from "./exam-papers.ts";
 
 const paper = (date: string | null, overrides: Partial<ExamPaper> = {}): ExamPaper => ({
   date,
@@ -9,6 +9,13 @@ const paper = (date: string | null, overrides: Partial<ExamPaper> = {}): ExamPap
   solution: null,
   ...overrides,
 });
+
+/** The papers of a course, all from one source unless they say another. */
+const papersOf = (papers: readonly (ExamPaper & { source?: string })[], parts: readonly Part[]) =>
+  papersOfSources(
+    papers.map((one) => ({ source: "a", ...one })),
+    parts,
+  );
 
 const grades = (U: number) => ({ U, "3": 1, "4": 0, "5": 0, G: 0, VG: 0, TG: 0 });
 const part = (type: string, date: string, U: number): Part => ({ type, code: type, sittings: [{ date, grades: grades(U) }] });
@@ -199,6 +206,8 @@ describe("papersOf", () => {
 const mock = (variant: string | undefined, date: string | null, overrides: Partial<ExamPaper> = {}) =>
   paper(date, { kind: "mock-exam", variant, paper: `https://a.example/${variant}-${date}.pdf`, ...overrides });
 
+const datesOf = (...papers: (ExamPaper & { source?: string })[]) => papersOf(papers, []).map((p) => p.date);
+
 describe("papersOf with mocks", () => {
   it("lists them after the exams, by kind, year and number", () => {
     const papers = [
@@ -226,8 +235,25 @@ describe("papersOf with mocks", () => {
     const onlyPaper = mock("1", null);
     const onlySolution = mock("1", null, { paper: null, solution });
     const complete = mock("1", null, { paper: "https://b.example/1.pdf", solution });
-    expect(papersOf([onlyPaper, onlySolution], [])).toEqual([onlyPaper]);
-    expect(papersOf([onlyPaper, { ...complete, needsLogin: ["paper"] }, complete], [])).toEqual([complete]);
+    const locked: ExamPaper = { ...complete, needsLogin: ["paper"] };
+    expect(papersOf([onlyPaper, { ...onlySolution, source: "b" }], [])).toEqual([onlyPaper]);
+    const sourced = [onlyPaper, { ...locked, source: "b" }, { ...complete, source: "c" }];
+    expect(papersOf(sourced, [])).toEqual([complete]);
+  });
+
+  it("keeps every mock when a source has several with the same number", () => {
+    const [first, second] = ["https://a.example/1.pdf", "https://a.example/2.pdf"].map((url) => mock("1", null, { paper: url }));
+    expect(papersOf([first!, second!], [])).toEqual([first, second]);
+  });
+
+  it("leaves out a numbered mock without a year when one other source has the only one with a year", () => {
+    // ftek.se and Canvas have the same mocks of MVE162.
+    const undated = { ...mock("2", null), source: "canvas" };
+    const dated = { ...mock("2", "2026"), source: "ftek" };
+    expect(datesOf(undated, dated)).toEqual(["2026"]);
+    expect(datesOf(undated, { ...dated, source: "canvas" })).toEqual(["2026", null]);
+    expect(datesOf(undated, dated, mock("2", "2025"))).toEqual(["2026", "2025", null]);
+    expect(datesOf({ ...undated, variant: undefined }, { ...dated, variant: undefined })).toEqual(["2026", null]);
   });
 
   it("keeps their years away from the days of the exams", () => {
