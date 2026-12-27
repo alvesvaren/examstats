@@ -12,7 +12,7 @@ import {
   summarizeEvaluations,
   type EvaluationRound,
 } from "@/domain/evaluation";
-import type { ExaminedSurvey } from "@/domain/snapshot";
+import type { ListedSurvey } from "@/domain/snapshot";
 import { useCanHover } from "@/hooks/use-media-query";
 import { useMessages } from "@/hooks/use-messages";
 import { useRowLink } from "@/hooks/use-row-link";
@@ -26,13 +26,13 @@ const sumOf = (rounds: readonly EvaluationRound[], key: "answers" | "respondents
 
 /** Names a round within a course, such as "2025-LP3". Picked rounds go by it in the URL. */
 const roundKey = ({ academicYear, periods }: EvaluationRound) => (periods ? `${academicYear}-${periods}` : String(academicYear));
-/** The key of all of them together. */
-const ALL_ROUNDS = "all";
+/** The key of the rounds that count towards the rating, together. */
+const RATED_ROUNDS = "all";
 
 interface CourseSurveyProps {
   /** Newest first. */
-  rounds: readonly ExaminedSurvey[];
-  /** The key of the picked round, or all of them. The newest round when missing or unknown. */
+  rounds: readonly ListedSurvey[];
+  /** The key of the picked round, or of the rated ones together. The newest round when missing or unknown. */
   selected: string | undefined;
   onSelect: (key: string) => void;
 }
@@ -40,7 +40,7 @@ interface CourseSurveyProps {
 /** What students answered in Chalmers course surveys: each round, and the rating and standard questions for the picked one. */
 export function CourseSurvey({ rounds, selected, onSelect }: CourseSurveyProps) {
   const t = useMessages();
-  const picked = selected === ALL_ROUNDS ? rounds : rounds.filter((r) => roundKey(r) === selected);
+  const picked = rounds.filter((r) => (selected === RATED_ROUNDS ? r.isRated : roundKey(r) === selected));
   const shown = picked.length ? picked : rounds.slice(0, 1);
 
   return (
@@ -61,7 +61,7 @@ export function CourseSurvey({ rounds, selected, onSelect }: CourseSurveyProps) 
 }
 
 /** The rating and the standard questions, pooled over `rounds`. */
-function SurveySummary({ rounds }: { rounds: readonly ExaminedSurvey[] }) {
+function SurveySummary({ rounds }: { rounds: readonly ListedSurvey[] }) {
   const t = useMessages();
   const { format } = t;
   const evaluation = summarizeEvaluations(rounds);
@@ -149,16 +149,18 @@ const ROUND_GRID = "grid grid-cols-[minmax(0,1fr)_4rem_3.5rem] items-center gap-
 
 interface SurveyRoundsProps {
   /** Newest first. */
-  rounds: readonly ExaminedSurvey[];
+  rounds: readonly ListedSurvey[];
   /** The rounds the summary shows. */
-  shown: readonly ExaminedSurvey[];
+  shown: readonly ListedSurvey[];
   onSelect: (key: string) => void;
 }
 
-/** Every round, newest first, then all of them together. Picking one shows it in the summary. */
+/** Every round, newest first, then the rated ones together, whose score is the course's rating. Picking one shows it in the summary. */
 function SurveyRounds({ rounds, shown, onSelect }: SurveyRoundsProps) {
   const t = useMessages();
-  const isAll = rounds.length > 1 && shown.length === rounds.length;
+  const rated = rounds.filter((r) => r.isRated);
+  // One round is picked at a time, or all the rated ones.
+  const isPooled = shown.length > 1;
   return (
     <div className="self-start">
       <div className={cn(ROUND_GRID, "border-b px-2 pb-2 text-xs text-muted-foreground")}>
@@ -179,20 +181,20 @@ function SurveyRounds({ rounds, shown, onSelect }: SurveyRoundsProps) {
             answers={round.answers}
             respondents={round.respondents}
             minutes={round.minutes}
-            selected={!isAll && shown.includes(round)}
+            selected={!isPooled && shown.includes(round)}
             onSelect={() => onSelect(roundKey(round))}
           />
         ))}
-        {rounds.length > 1 && (
+        {rated.length > 1 && (
           <RoundRow
-            label={t.survey.allRounds}
-            mean={questionMean(rounds, "overall")}
-            counts={pooledAnswerCounts(rounds, "overall")}
-            answers={sumOf(rounds, "answers")}
-            respondents={sumOf(rounds, "respondents")}
+            label={t.survey.ratedRounds}
+            mean={questionMean(rated, "overall")}
+            counts={pooledAnswerCounts(rated, "overall")}
+            answers={sumOf(rated, "answers")}
+            respondents={sumOf(rated, "respondents")}
             minutes={null}
-            selected={isAll}
-            onSelect={() => onSelect(ALL_ROUNDS)}
+            selected={isPooled}
+            onSelect={() => onSelect(RATED_ROUNDS)}
           />
         )}
       </ul>

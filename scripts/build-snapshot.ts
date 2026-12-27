@@ -85,7 +85,7 @@ export function buildSnapshot(
   const details: CourseDetail[] = [];
   for (const { parts, name, ...course } of results.courses) {
     const allRounds = roundsOf(course.code);
-    const rounds = ratedRounds(allRounds, latestSurveyYear);
+    const rated = ratedRounds(allRounds, latestSurveyYear);
     const coursePlacements = placements.get(course.code) ?? [];
     const listed = courseNames.get(course.code);
     const examinedYears = examinedByCode.get(course.code) ?? [];
@@ -96,7 +96,11 @@ export function buildSnapshot(
     details.push({
       code: course.code,
       parts,
-      evaluations: rounds.map((round) => ({ ...round, examiners: examinersOfRound(examinedYears, round) })),
+      evaluations: allRounds.map((round) => ({
+        ...round,
+        isRated: rated.includes(round),
+        examiners: examinersOfRound(examinedYears, round),
+      })),
       examExaminers: examExaminers(examinedYears, parts, papers),
       placements: coursePlacements,
       hasSyllabus: listed !== undefined,
@@ -108,7 +112,7 @@ export function buildSnapshot(
     courses.push({
       ...summary,
       ended: hasEnded(summary.lastResult, { planned: coursePlacements.length > 0, discontinued }, today),
-      surveyAnswers: surveyAnswersOf(rounds),
+      surveyAnswers: surveyAnswersOf(rated),
       trend: ratingTrend(allRounds),
       ...courseThisYear(coursePlacements),
       paperCount: papers.filter((paper) => !isMock(paper)).length,
