@@ -188,6 +188,7 @@ export const en = {
     allGrades: (attemptCount: number) => `Grades, all ${f.count(attemptCount)} attempts`,
     otherInstances: "Other instances",
     examiners: (academicYear: string) => `Examiners ${academicYear}`,
+    examiner: (count: number): string => (f.isOne(count) ? "Examiner" : "Examiners"),
     programmeYears: (name: string, years: readonly number[]) =>
       `${name}, ${years.length > 1 ? "years" : "year"} ${f.list(years.map(String))}`,
     sittings: (count: number, from: string, to: string) => `${f.count(count)} sittings from ${f.day(from)} to ${f.day(to)}`,

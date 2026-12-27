@@ -1,4 +1,4 @@
-import { hasEnded, summarizeCourse, type ResultsFile } from "../src/domain/course-stats.ts";
+import { hasEnded, isExam, summarizeCourse, type Part, type ResultsFile } from "../src/domain/course-stats.ts";
 import { guideCourses, type EligibilityFile, type PublishedEligibility } from "../src/domain/eligibility.ts";
 import {
   compareRounds,
@@ -8,7 +8,8 @@ import {
   type EvaluationFile,
   type EvaluationRound,
 } from "../src/domain/evaluation.ts";
-import { isMock, papersByCourse, papersOf, type ExamPapersFile, type SharedExamsFile } from "../src/domain/exam-papers.ts";
+import { examinersOfRound, examinersOnDate, type ExaminedCourseYear, type ExaminersFile } from "../src/domain/examiners.ts";
+import { isMock, papersByCourse, papersOf, type ExamPaper, type ExamPapersFile, type SharedExamsFile } from "../src/domain/exam-papers.ts";
 import { nameOf, type NamesFile } from "../src/domain/names.ts";
 import {
   allCourses,
@@ -34,6 +35,7 @@ export interface SnapshotInputs {
   eligibility: EligibilityFile;
   exams: ExamPapersFile;
   sharedExams: SharedExamsFile;
+  examiners: ExaminersFile;
 }
 
 export interface BuiltSnapshot {
@@ -44,9 +46,21 @@ export interface BuiltSnapshot {
   eligibility: PublishedEligibility;
 }
 
+/** The examiners of each exam in `parts` and `papers` that chalmers.se lists, by its day. */
+function examExaminers(courseYears: readonly ExaminedCourseYear[], parts: readonly Part[], papers: readonly ExamPaper[]) {
+  const sittings = parts.filter(isExam).flatMap((part) => part.sittings);
+  const days = [...sittings, ...papers.filter((paper) => paper.kind === "exam")].flatMap(({ date }) => date ?? []);
+  return Object.fromEntries(
+    [...new Set(days)].toSorted().flatMap((day) => {
+      const names = examinersOnDate(courseYears, day);
+      return names.length ? [[day, names] as const] : [];
+    }),
+  );
+}
+
 /** Joins the files of `data/` into what the app reads. Reads no clock and does no I/O. */
 export function buildSnapshot(
-  { results, evaluations, plans, names, upcoming: upcomingFile, eligibility, exams, sharedExams }: SnapshotInputs,
+  { results, evaluations, plans, names, upcoming: upcomingFile, eligibility, exams, sharedExams, examiners }: SnapshotInputs,
   today: Date,
 ): BuiltSnapshot {
   const courseNames = new Map(names.courses.map(({ code, ...n }) => [code, n]));
@@ -61,6 +75,7 @@ export function buildSnapshot(
   const starts = [...new Set(programmePlans.map((p) => startYearOf(p.academicYear)))].toSorted((a, b) => a - b);
   const roundsByCode = Map.groupBy(evaluations.rounds, (r) => r.code);
   const papersByCode = papersByCourse(exams.papers, sharedExams.exams);
+  const examinedByCode = Map.groupBy(examiners.courseYears, (courseYear) => courseYear.code);
   const latestSurveyYear = Math.max(...evaluations.rounds.map((r) => r.academicYear));
   /** Survey rounds of a course, newest first. */
   const roundsOf = (code: string): EvaluationRound[] =>
@@ -73,6 +88,7 @@ export function buildSnapshot(
     const rounds = ratedRounds(allRounds, latestSurveyYear);
     const coursePlacements = placements.get(course.code) ?? [];
     const listed = courseNames.get(course.code);
+    const examinedYears = examinedByCode.get(course.code) ?? [];
     const papers = papersOf(
       (papersByCode.get(course.code) ?? []).map(({ code: _, source: __, ...paper }) => paper),
       parts,
@@ -80,7 +96,8 @@ export function buildSnapshot(
     details.push({
       code: course.code,
       parts,
-      evaluations: rounds,
+      evaluations: rounds.map((round) => ({ ...round, examiners: examinersOfRound(examinedYears, round) })),
+      examExaminers: examExaminers(examinedYears, parts, papers),
       placements: coursePlacements,
       hasSyllabus: listed !== undefined,
       papers,

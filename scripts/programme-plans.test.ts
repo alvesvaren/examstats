@@ -1,5 +1,10 @@
-import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { examinersFileSchema, type ExaminedCourseYear } from "../src/domain/examiners.ts";
+import { readJson, writeJsonLines } from "./io.ts";
 import {
   courseListSchema,
   courseSchema,
@@ -8,8 +13,10 @@ import {
   toChoices,
   toCourseNames,
   toCourses,
+  toExaminedRounds,
   toRequirements,
   toRounds,
+  updateExaminers,
 } from "./programme-plans.ts";
 
 const fixture = (name: string): unknown => JSON.parse(readFileSync(new URL(`fixtures/${name}`, import.meta.url), "utf8"));
@@ -292,6 +299,116 @@ describe("toRounds", () => {
     const [first, second] = tda357!.courseRounds;
     expect(toRounds({ ...tda357!, courseRounds: [{ ...first!, cancelled: 1 }, second!] }).map((r) => r.seats)).toEqual([165]);
     expect(toRounds(undefined)).toEqual([]);
+  });
+});
+
+const change = (decisionDate: string, oldValue: string, newValue: string) => ({
+  code: "EXAMINATOR",
+  decisionDate,
+  oldValue,
+  newValue,
+  presInfo: "[Course round 1]",
+});
+
+describe("toExaminedRounds", () => {
+  const [tma227] = courseSchema.parse(fixture("chalmers-examiners.json")).search.results;
+  const examinersAfter = (...changes: ReturnType<typeof change>[]) => toExaminedRounds({ ...tma227!, changes })[0]!.examiners;
+
+  it("reads the exam days and the examiners of each round that ran, without their ids", () => {
+    expect(toExaminedRounds(tma227)).toEqual([
+      {
+        periods: ["LP4"],
+        exams: ["2022-10-07", "2023-06-02", "2023-08-23"],
+        examiners: [
+          { names: ["Examiner1 Number1"] },
+          { from: "2022-11-14", names: ["Examiner2 Number1"] },
+          { from: "2023-04-06", names: ["Examiner3 Number1"] },
+        ],
+      },
+    ]);
+  });
+
+  it("orders the changes of a day by who each hands over to", () => {
+    expect(
+      examinersAfter(
+        change("2023-03-09", "Ada", "Grace"),
+        change("2023-05-16", "Ada", "Examiner3 Number1"),
+        change("2023-03-09", "Grace", "Ada"),
+      ),
+    ).toEqual([{ names: ["Ada"] }, { from: "2023-05-16", names: ["Examiner3 Number1"] }]);
+  });
+
+  it("trusts the round's examiner when the log ends with someone else", () => {
+    expect(examinersAfter(change("2023-03-09", "Ada", "Grace"))).toEqual([{ names: ["Examiner3 Number1"] }]);
+  });
+
+  it("counts a round's first examiner from the start", () => {
+    expect(examinersAfter(change("2023-03-09", "", "Examiner3 Number1"))).toEqual([{ names: ["Examiner3 Number1"] }]);
+  });
+
+  it("ignores the changes of another round", () => {
+    const other = { ...change("2023-03-09", "Ada", "Examiner3 Number1"), presInfo: "[Course round 2]" };
+    expect(examinersAfter(other)).toEqual([{ names: ["Examiner3 Number1"] }]);
+  });
+
+  it("refuses an exam day it cannot read", () => {
+    const courseRounds = tma227!.courseRounds.map((r) => ({
+      ...r,
+      moments: r.moments.map((m) => ({ ...m, examOccasions: [{ exam: "7 Xyz 2022 am J", cancelled: 0 }] })),
+    }));
+    expect(() => toExaminedRounds({ ...tma227!, courseRounds })).toThrow("Unknown exam day");
+  });
+});
+
+const courseQuerySchema = z.object({
+  filter: z.object({ acYear: z.object({ _eq: z.string() }), courseCode: z.object({ _eq: z.string() }) }),
+});
+const row = (courseCode: string, start: number) => ({ courseCode, acYear: `${start}/${start + 1}` });
+const examinedBy = (code: string, academicYear: number, name: string): ExaminedCourseYear => ({
+  code,
+  academicYear,
+  rounds: [{ periods: ["LP4"], exams: [], examiners: [{ names: [name] }] }],
+});
+
+describe("updateExaminers", () => {
+  const [tma227] = courseSchema.parse(fixture("chalmers-examiners.json")).search.results;
+  const dir = mkdtempSync(path.join(tmpdir(), "examiners-"));
+  const env = {
+    API_URL: "https://api.example.com",
+    CONCURRENCY: 2,
+    EXAMINERS_FILE: path.join(dir, "examiners.json"),
+    ACADEMIC_YEAR: "2024/2025",
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    rmSync(dir, { recursive: true });
+  });
+
+  it("fetches the previous year and what the file lacks, and keeps the earlier years it has", async () => {
+    const kept = examinedBy("TMA227", 2022, "Ada");
+    await writeJsonLines(env.EXAMINERS_FILE, {}, "courseYears", [kept, examinedBy("TMA227", 2023, "Outdated")]);
+    const requested: string[] = [];
+    vi.stubGlobal("fetch", (url: string) => {
+      const query: unknown = JSON.parse(new URL(url).searchParams.get("variables") ?? "");
+      const {
+        acYear: { _eq: year },
+        courseCode: { _eq: courseCode },
+      } = courseQuerySchema.parse(query).filter;
+      requested.push(`${courseCode} ${year}`);
+      return Promise.resolve(Response.json({ search: { results: [{ ...tma227, courseCode }] } }));
+    });
+
+    const listed = [row("TMA227", 2022), row("ABC123", 2022), row("TMA227", 2023), row("TMA227", 2024)];
+    await updateExaminers(env, listed, new Map([["TMA227", tma227]]));
+
+    const rounds = toExaminedRounds(tma227);
+    expect(requested).toEqual(["TMA227 2023/2024", "ABC123 2022/2023"]);
+    expect((await readJson(env.EXAMINERS_FILE, examinersFileSchema)).courseYears).toEqual([
+      { code: "ABC123", academicYear: 2022, rounds },
+      kept,
+      { code: "TMA227", academicYear: 2023, rounds },
+      { code: "TMA227", academicYear: 2024, rounds },
+    ]);
   });
 });
 
