@@ -1,7 +1,7 @@
 /** Every word the site shows in Swedish, in the shape of the English messages. */
 import { LARGE_COURSE_ATTEMPTS, TREND_BASELINE_YEARS } from "@/domain/catalog";
 import { RECENT_YEARS } from "@/domain/course-stats";
-import { ANSWER_SCALE, BALANCED_WORKLOAD, EVALUATION_YEARS, RATING_YEARS, type Question } from "@/domain/evaluation";
+import { ANSWER_SCALE, BALANCED_WORKLOAD, LIST_TREND_YEARS, RATING_YEARS, type Question } from "@/domain/evaluation";
 import type { Requirement, Theme, TrackKind } from "@/domain/programme-plans";
 import { FORMATS, periodsWith } from "@/lib/format";
 import type { Messages } from "./en";
@@ -109,7 +109,7 @@ export const sv: Messages = {
       passRate: `Godkända försök på ${RECENT}. Omtentor räknas som nya försök.`,
       averageGrade: `Snitt av betyg 3–5 på ${RECENT}. Underkända räknas inte.`,
       attemptsPerYear: `Försök per år på ${RECENT}.`,
-      trend: `Helhetsintryck (${ANSWER_SCALE.min}–${ANSWER_SCALE.max}) per läsår de senaste ${EVALUATION_YEARS} åren. Siffran visar skillnaden mot snittet av de ${TREND_BASELINE_YEARS} åren före.`,
+      trend: `Helhetsintryck (${ANSWER_SCALE.min}–${ANSWER_SCALE.max}) per läsår de senaste ${LIST_TREND_YEARS} åren. Siffran visar skillnaden mot snittet av de ${TREND_BASELINE_YEARS} åren före.`,
       rating: `Helhetsintryck ${SURVEY_WINDOW}. ${SPREAD_HELP}`,
     },
     recent: `Ordinarie tenta, senaste ${RECENT_YEARS} åren`,
@@ -126,7 +126,7 @@ export const sv: Messages = {
     meanAnswer: `Medelsvar ${SURVEY_WINDOW}. ${SPREAD_HELP}`,
     hints: HINTS,
     workloadScale: `${ANSWER_SCALE.min} för låg, ${BALANCED_WORKLOAD} lagom, ${ANSWER_SCALE.max} för hög`,
-    none: `Inga kursenkäter under de senaste ${EVALUATION_YEARS} läsåren.`,
+    none: "Inga kursenkäter.",
     rounds: (count) => `${f.count(count)} omgångar`,
     answered: (answers, respondents) => `${f.count(answers)} av ${f.count(respondents)} svarade`,
     answers: (count) => counted(count, "svar", "svar"),
@@ -134,6 +134,7 @@ export const sv: Messages = {
     veryPoor: "Mycket dåligt",
     excellent: "Utmärkt",
     columns: { round: "Omgång", overall: "Helhet", answers: "Svar", minutes: "Protokoll" },
+    showAll: (count) => `Visa alla ${f.count(count)} omgångar`,
     ratedRounds: `Senaste ${RATING_YEARS} läsåren`,
   },
 

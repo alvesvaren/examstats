@@ -344,6 +344,17 @@ describe("buildSnapshot", () => {
       ]);
     });
 
+    it("keeps years before the last five out of the trend, but lists their rounds", () => {
+      // The newest survey year is 2026.
+      const old = round("TDA357", 2021, "LP3", overall(0, 0, 0, 0, 9));
+      const { index, courses } = buildSnapshot(
+        { ...inputs(), evaluations: { ...evaluations, rounds: [...evaluations.rounds, old] } },
+        TODAY,
+      );
+      expect(index.courses.find((c) => c.code === "TDA357")!.trend.map(([year]) => year)).toEqual([2022, 2023, 2025]);
+      expect(courses.find((c) => c.code === "TDA357")!.evaluations.map((r) => `${r.academicYear} ${r.periods}`)).toContain("2021 LP3");
+    });
+
     it("has no rounds and no answers for a course without surveys", () => {
       expect(detailOf("ABC123").evaluations).toEqual([]);
       expect(summaryOf("ABC123")).toMatchObject({ surveyAnswers: {}, trend: [] });

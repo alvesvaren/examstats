@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { evalRound } from "../src/domain/test-fixtures.ts";
-import { compareCopies, dedupe, type Round } from "./evaluations.ts";
+import { compareCopies, dedupe, mergeRounds, type Round } from "./evaluations.ts";
 
 const COUNTS = [1, 2, 3, 4, 5];
 
@@ -53,5 +53,15 @@ describe("dedupe", () => {
       ["TDA357", 2024, "LP2"],
       ["TDA357", 2024, "LP3"],
     ]);
+  });
+});
+
+describe("mergeRounds", () => {
+  it("keeps the rounds of years that the crawl did not cover, and replaces those of the years it did", () => {
+    const old = round({ academicYear: 2014 });
+    const stale = round({ academicYear: 2024, answers: 90 });
+    const removed = round({ academicYear: 2024, periods: "LP4" });
+    const crawled = [round({ academicYear: 2024, answers: 40 }), round({ academicYear: 2025 })];
+    expect(mergeRounds([old, stale, removed], crawled, new Set([2024, 2025]))).toEqual([old, ...crawled]);
   });
 });

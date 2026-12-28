@@ -7,7 +7,7 @@ Exam results come from the public [stats.ftek.se API](https://github.com/Fysikte
 GitHub Actions fetch the sources and commit them to `data/`:
 
 - `data/results.json`: a nightly Action runs `pnpm fetch-results` and commits when results change, a few times per study period.
-- `data/evaluations.json`: a monthly Action runs `pnpm evaluations`. The survey site is slow to crawl and changes rarely.
+- `data/evaluations.json`: a monthly Action runs `pnpm evaluations`. The survey site is slow to crawl and changes rarely. The file goes back to 2014/2015, and the Action fetches the five newest academic years again.
 - `data/programme-plans.json`: a weekly Action runs `pnpm programme-plans` and commits when a plan changes. It holds every academic year since 2021/2022. The current one switches in July.
 - `data/exams.json`: a weekly Action runs `pnpm exams`. It holds links to old exams, mock exams and solutions that students and teachers share on other sites, not the papers themselves.
 - `data/names.json`: the Action of the programme plans writes the English and Swedish names of every course and programme on chalmers.se since 2021/2022, and the newest academic year chalmers.se offers each course in.
