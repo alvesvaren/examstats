@@ -2673,7 +2673,7 @@
 {"code":"IEK415","academicYear":2023,"rounds":[{"periods":["LP3"],"exams":["2024-03-11","2024-06-07","2024-08-23"],"examiners":[{"names":["Hans Göran Löfsten"]}]}]},
 {"code":"IEK415","academicYear":2024,"rounds":[{"periods":["LP3"],"exams":["2025-03-17","2025-06-12","2025-08-22"],"examiners":[{"names":["Hans Göran Löfsten"]}]}]},
 {"code":"IEK415","academicYear":2025,"rounds":[{"periods":["LP3"],"exams":["2026-03-16","2026-06-11","2026-08-21"],"examiners":[{"names":["Hans Göran Löfsten"]}]}]},
-{"code":"IEK415","academicYear":2026,"rounds":[{"periods":["LP3"],"exams":["2027-03-15","2027-06-10","2027-08-20"],"examiners":[{"names":["Hans Göran Löfsten"]}]}]},
+{"code":"IEK415","academicYear":2026,"rounds":[{"periods":["LP3"],"exams":["2027-03-15","2027-06-10","2027-08-20"],"examiners":[{"names":["Hans Löfsten"]}]}]},
 {"code":"IKA097","academicYear":2021,"rounds":[{"periods":["LP3"],"exams":["2022-03-16","2022-06-09"],"examiners":[{"names":["Robin Teigland"]}]}]},
 {"code":"IKA097","academicYear":2022,"rounds":[{"periods":["LP3"],"exams":[],"examiners":[{"names":["Robin Teigland"]}]}]},
 {"code":"IKA097","academicYear":2023,"rounds":[{"periods":["LP3"],"exams":[],"examiners":[{"names":["Robin Teigland"]}]}]},
